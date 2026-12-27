@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="UnitData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ai/unit_data.gd" id="1_ud"]
+
+[resource]
+script = ExtResource("1_ud")
+unit_id = "ally_cavalry"
+display_name = "騎兵"
+faction = "ally"
+formation_row = "front"
+is_boss = false
+max_hp = 200.0
+base_damage = 25.0
+move_speed = 5.5
+collision_radius = 0.35
+collision_height = 1.5
+aoe_dodge_chance = 0.4
+can_evade_or_kite = true
+kite_range = 0.0
+prefer_backline = true
+attack_range = 1.8
+basic_attack_cooldown = 1.25
+basic_attack_stun_mult = 1.0
+is_ranged = false
+visual_mode = "placeholder"
+placeholder_style = "cavalry"
+placeholder_color = Color(0.22, 0.62, 1.0, 1)
+skills = {"charge": {"mult": 1.6, "cd": 6.0, "stun_mult": 2.0, "kb": 1.5}, "breakthrough": {"mult": 1.0, "speed_bonus": 0.4, "duration": 2.5, "cd": 8.0, "stun_mult": 1.0}}

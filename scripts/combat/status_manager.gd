@@ -1,0 +1,320 @@
+class_name StatusManager
+extends Node
+## 統一狀態系統（對齊企劃書 4.3 / 7.2 節）
+## - 全狀態共用 0.5 秒週期結算（delta 自動跟隨 Engine.time_scale）。
+## - 同 ID 狀態僅刷新時間並取較高傷害／治療基準，不疊加跳數。
+## - 友軍寒冰護甲／友軍寒冰解燃燒；敵方允許燃燒與冰緩／冰凍共存。
+## - 首領與玩家專屬 8.0 秒冰緩／冰凍遞減（100% → 50%［含冰緩倍率減半］→ 免疫）。
+
+signal status_applied(status_id: String, duration: float)
+signal status_removed(status_id: String)
+signal dot_tick(status_id: String, amount: float)
+signal hot_tick(status_id: String, amount: float)
+signal statuses_changed()
+
+const TICK_INTERVAL: float = 0.5
+const ICE_DR_WINDOW: float = 8.0
+const DEFAULT_ALCHEMY_REACTION_COOLDOWN: float = 3.0
+
+## 負面狀態清單（invincible_timer > 0 時一律免疫）
+const NEGATIVE_STATUSES: Array[String] = [
+	"burn", "poison", "poison_weaken", "ember", "alchemy_vulnerable", "chill", "freeze", "stun"
+]
+
+## 核心狀態基準預設值（對齊企劃書 5.4 / 7.2 節）
+const DEFAULT_SPECS: Dictionary = {
+	"burn":               {"duration": 5.0, "tick_damage": 3.0,   "tick_heal": 0.0,   "is_negative": true},
+	"poison":             {"duration": 6.0, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
+	"poison_weaken":      {"duration": 6.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"ember":              {"duration": 2.5, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
+	"alchemy_vulnerable": {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"chill":              {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"stun":               {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"potion_hot":         {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 11.25, "is_negative": false},
+	"regen_aura":         {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 4.0,   "is_negative": false},
+	"antidote_hot":       {"duration": 6.0, "tick_damage": 0.0,   "tick_heal": 2.5,   "is_negative": false},
+	"frost_armor":        {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"haste":              {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"empower":            {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+}
+
+## 是否為友軍／玩家（true：寒冰護甲解除燃燒；false：敵方允許冰火共存）
+@export var is_ally_or_player: bool = true
+## 是否啟用 8.0s 冰緩／冰凍遞減（僅玩家與首領「腐化守將」設為 true）
+@export var has_ice_cc_dr: bool = false
+## 增幅攻擊加成（友軍 +20%，敵方腐化 +25%）
+@export var empower_bonus: float = 0.20
+
+## 進行中狀態：status_id -> Dictionary{remaining, duration, tick_damage, tick_heal, intensity, is_negative}
+var active_statuses: Dictionary = {}
+
+## 冰控 8.0s 遞減追蹤
+var ice_dr_count: int = 0
+var ice_dr_timer: float = 0.0
+
+## 十字弓鍊金反應防無限引爆冷卻（預設 3.0s，跟隨 Engine.time_scale）
+var alchemy_reaction_cooldown: float = 0.0
+
+var _tick_accumulator: float = 0.0
+
+
+func _process(delta: float) -> void:
+	# delta 已受 Engine.time_scale 縮放，滿足 Phase 2 子彈時間計時器規範
+	if ice_dr_timer > 0.0:
+		ice_dr_timer = maxf(0.0, ice_dr_timer - delta)
+		if ice_dr_timer <= 0.0:
+			ice_dr_count = 0
+			statuses_changed.emit()
+
+	if alchemy_reaction_cooldown > 0.0:
+		alchemy_reaction_cooldown = maxf(0.0, alchemy_reaction_cooldown - delta)
+
+	if active_statuses.is_empty():
+		_tick_accumulator = 0.0
+		return
+
+	# 統一 0.5 秒週期 DoT / HoT 結算
+	_tick_accumulator += delta
+	while _tick_accumulator >= TICK_INTERVAL:
+		_tick_accumulator -= TICK_INTERVAL
+		_process_periodic_ticks()
+
+	# 遞減所有狀態剩餘時間
+	var expired: Array[String] = []
+	for status_id in active_statuses.keys():
+		var entry: Dictionary = active_statuses[status_id]
+		entry["remaining"] = float(entry["remaining"]) - delta
+		if float(entry["remaining"]) <= 0.0:
+			expired.append(status_id as String)
+
+	for status_id in expired:
+		remove_status(status_id)
+
+
+## 套用或刷新狀態；回傳 true 表示成功生效，false 表示被無敵或遞減免疫擋下
+func apply_status(
+	status_id: String,
+	duration_override: float = -1.0,
+	tick_amount_override: float = -1.0,
+	intensity: float = 1.0,
+	target_invincible: bool = false
+) -> bool:
+	var spec: Dictionary = DEFAULT_SPECS.get(status_id, {
+		"duration": 4.0,
+		"tick_damage": 0.0,
+		"tick_heal": 0.0,
+		"is_negative": status_id in NEGATIVE_STATUSES,
+	})
+	var is_neg: bool = bool(spec.get("is_negative", status_id in NEGATIVE_STATUSES))
+
+	# invincible_timer > 0 免疫所有新增負面狀態（企劃書 7.2 節）
+	if target_invincible and is_neg:
+		return false
+
+	var base_dur: float = duration_override if duration_override > 0.0 else float(spec["duration"])
+	var final_dur: float = base_dur
+	var final_intensity: float = intensity
+
+	# 玩家與首領專屬：8.0s 冰緩／冰凍遞減（第 1 次 100%、第 2 次 50% 含冰緩倍率減半、第 3 次免疫）
+	if has_ice_cc_dr and (status_id == "chill" or status_id == "freeze"):
+		if ice_dr_count >= 2:
+			return false
+		elif ice_dr_count == 1:
+			final_dur = base_dur * 0.5
+			final_intensity *= 0.5
+		ice_dr_count += 1
+		ice_dr_timer = ICE_DR_WINDOW
+
+	# 友軍寒冰護甲解除燃燒；敵方則允許燃燒與冰緩／冰凍共存
+	if is_ally_or_player and status_id == "frost_armor" and active_statuses.has("burn"):
+		remove_status("burn")
+
+	var tick_dmg: float = float(spec["tick_damage"])
+	var tick_heal: float = float(spec["tick_heal"])
+	if tick_amount_override >= 0.0:
+		if tick_dmg > 0.0 or is_neg:
+			tick_dmg = tick_amount_override
+		else:
+			tick_heal = tick_amount_override
+
+	if active_statuses.has(status_id):
+		# 同 ID 狀態不疊加：僅刷新時間並取較高傷害／治療基準
+		var existing: Dictionary = active_statuses[status_id]
+		existing["remaining"] = maxf(float(existing["remaining"]), final_dur)
+		if status_id == "potion_hot" or status_id == "regen_aura":
+			existing["remaining"] = final_dur
+		existing["duration"] = maxf(float(existing["duration"]), final_dur)
+		existing["tick_damage"] = maxf(float(existing["tick_damage"]), tick_dmg)
+		existing["tick_heal"] = maxf(float(existing["tick_heal"]), tick_heal)
+		existing["intensity"] = maxf(float(existing["intensity"]), final_intensity)
+	else:
+		active_statuses[status_id] = {
+			"remaining": final_dur,
+			"duration": final_dur,
+			"tick_damage": tick_dmg,
+			"tick_heal": tick_heal,
+			"intensity": final_intensity,
+			"is_negative": is_neg,
+		}
+
+	status_applied.emit(status_id, final_dur)
+	statuses_changed.emit()
+	return true
+
+
+func remove_status(status_id: String) -> void:
+	if not active_statuses.has(status_id):
+		return
+	active_statuses.erase(status_id)
+	status_removed.emit(status_id)
+	statuses_changed.emit()
+
+
+func clear_all() -> void:
+	var ids: Array = active_statuses.keys()
+	active_statuses.clear()
+	ice_dr_count = 0
+	ice_dr_timer = 0.0
+	alchemy_reaction_cooldown = 0.0
+	_tick_accumulator = 0.0
+	for id in ids:
+		status_removed.emit(id as String)
+	statuses_changed.emit()
+
+
+func can_trigger_alchemy_reaction() -> bool:
+	return alchemy_reaction_cooldown <= 0.0
+
+
+func start_alchemy_reaction_cooldown(duration: float = DEFAULT_ALCHEMY_REACTION_COOLDOWN) -> void:
+	alchemy_reaction_cooldown = maxf(alchemy_reaction_cooldown, duration)
+	statuses_changed.emit()
+
+
+## 刷新已存在之指定狀態時間（供十字弓無屬性貫穿弩箭穿透友軍使用）
+func refresh_existing_status(status_id: String, min_duration: float = -1.0) -> bool:
+	if not active_statuses.has(status_id):
+		return false
+	var entry: Dictionary = active_statuses[status_id]
+	var target_dur: float = min_duration if min_duration > 0.0 else float(entry["duration"])
+	entry["remaining"] = maxf(float(entry["remaining"]), target_dur)
+	statuses_changed.emit()
+	return true
+
+
+func has_status(status_id: String) -> bool:
+	return active_statuses.has(status_id)
+
+
+func get_remaining(status_id: String) -> float:
+	if not active_statuses.has(status_id):
+		return 0.0
+	return float(active_statuses[status_id]["remaining"])
+
+
+func is_hard_cc_locked() -> bool:
+	return active_statuses.has("stun") or active_statuses.has("freeze")
+
+
+## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、加速 +25%
+func get_move_speed_multiplier() -> float:
+	var mult: float = 1.0
+	if active_statuses.has("chill"):
+		var chill_scale: float = float(active_statuses["chill"]["intensity"])
+		mult *= (1.0 - 0.35 * chill_scale)
+	if active_statuses.has("haste"):
+		mult *= 1.25
+	return maxf(0.2, mult)
+
+
+## 攻速倍率：冰緩 -25%（遞減半效時 -12.5%）、加速 +25%
+func get_attack_speed_multiplier() -> float:
+	var mult: float = 1.0
+	if active_statuses.has("chill"):
+		var chill_scale: float = float(active_statuses["chill"]["intensity"])
+		mult *= (1.0 - 0.25 * chill_scale)
+	if active_statuses.has("haste"):
+		mult *= 1.25
+	return maxf(0.25, mult)
+
+
+## 輸出傷害倍率：增幅（友軍 +20% / 腐化 +25%）、毒弱化（降攻 -15%）
+func get_damage_dealt_multiplier() -> float:
+	var mult: float = 1.0
+	if active_statuses.has("empower"):
+		mult *= (1.0 + empower_bonus)
+	if active_statuses.has("poison_weaken"):
+		mult *= 0.85
+	return mult
+
+
+## 承受傷害倍率：燃燒易傷 +15%、毒弱化降防 +15%、鍊金脆弱 +20%、冰霜護甲減傷 30%
+## ignore_reduction = true（真實衝擊傷，如煉獄崩解 3.2x）時忽略減傷，保留易傷增幅
+func get_damage_taken_multiplier(ignore_reduction: bool = false) -> float:
+	var mult: float = 1.0
+	if active_statuses.has("burn"):
+		mult *= 1.15
+	if active_statuses.has("poison_weaken"):
+		mult *= 1.15
+	if active_statuses.has("alchemy_vulnerable"):
+		mult *= 1.20
+	if not ignore_reduction and active_statuses.has("frost_armor"):
+		mult *= 0.70
+	return mult
+
+
+func get_active_status_summary() -> String:
+	var parts: Array[String] = []
+	for status_id in active_statuses.keys():
+		var rem: float = float(active_statuses[status_id]["remaining"])
+		parts.append("%s(%.1fs)" % [status_id, rem])
+	if alchemy_reaction_cooldown > 0.0:
+		parts.append("鍊金CD(%.1fs)" % alchemy_reaction_cooldown)
+	return "None" if parts.is_empty() else ", ".join(parts)
+
+
+## 臨時狀態疊色提示（供主角與所有 AI 單位共用，不覆寫原始立繪材質；待 docs/vfx_todo.md 補齊正式特效後可替換）
+## 無任何狀態時回傳 Color.WHITE 自動還原。
+func get_temporary_modulate_tint() -> Color:
+	if active_statuses.is_empty():
+		return Color.WHITE
+	# 優先權：硬控場（冰凍／暈眩） > 持續負面（燃燒／中毒／冰緩） > 增益（冰霜護甲／恢復／加速／增幅）
+	if active_statuses.has("freeze"):
+		return Color(0.55, 0.85, 1.30, 1.0)
+	if active_statuses.has("stun"):
+		return Color(1.20, 1.12, 0.68, 1.0)
+	if active_statuses.has("burn") and active_statuses.has("chill"):
+		# 敵方允許冰火共存時取柔和橘紫混合色
+		return Color(1.12, 0.78, 0.92, 1.0)
+	if active_statuses.has("burn") or active_statuses.has("ember"):
+		return Color(1.28, 0.72, 0.55, 1.0)
+	if active_statuses.has("alchemy_vulnerable"):
+		return Color(1.26, 0.62, 0.92, 1.0)
+	if active_statuses.has("poison") or active_statuses.has("poison_weaken"):
+		return Color(0.88, 0.65, 1.20, 1.0)
+	if active_statuses.has("chill"):
+		return Color(0.72, 0.90, 1.22, 1.0)
+	if active_statuses.has("frost_armor"):
+		return Color(0.82, 1.06, 1.25, 1.0)
+	if active_statuses.has("regen_aura") or active_statuses.has("potion_hot") or active_statuses.has("antidote_hot"):
+		return Color(0.82, 1.18, 0.85, 1.0)
+	if active_statuses.has("haste"):
+		return Color(1.18, 1.15, 0.82, 1.0)
+	if active_statuses.has("empower"):
+		return Color(1.22, 0.88, 0.75, 1.0)
+	return Color.WHITE
+
+
+func _process_periodic_ticks() -> void:
+	# 複製鍵值避免回呼中移除狀態導致迭代異常
+	for status_id in active_statuses.keys():
+		if not active_statuses.has(status_id):
+			continue
+		var entry: Dictionary = active_statuses[status_id]
+		var dmg: float = float(entry["tick_damage"])
+		var heal: float = float(entry["tick_heal"])
+		if dmg > 0.0:
+			dot_tick.emit(status_id as String, dmg)
+		if heal > 0.0:
+			hot_tick.emit(status_id as String, heal)

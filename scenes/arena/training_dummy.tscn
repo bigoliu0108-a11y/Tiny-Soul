@@ -1,0 +1,50 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/arena/training_dummy.gd" id="1_dummy_script"]
+[ext_resource type="Script" path="res://scripts/combat/status_manager.gd" id="2_status_mgr"]
+[ext_resource type="Script" path="res://scripts/combat/stun_component.gd" id="3_stun_comp"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
+radius = 0.45
+height = 1.7
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_hurt"]
+radius = 0.45
+height = 1.7
+
+[node name="TrainingDummy" type="CharacterBody3D"]
+collision_layer = 8
+collision_mask = 1
+script = ExtResource("1_dummy_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+shape = SubResource("CapsuleShape3D_body")
+
+[node name="Hurtbox" type="Area3D" parent="."]
+collision_layer = 32
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Hurtbox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+shape = SubResource("CapsuleShape3D_hurt")
+
+[node name="BodyMesh" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+
+[node name="InfoLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.35, 0)
+billboard = 1
+text = "測試木樁"
+font_size = 22
+outline_size = 6
+
+[node name="StatusManager" type="Node" parent="."]
+script = ExtResource("2_status_mgr")
+is_ally_or_player = false
+has_ice_cc_dr = false
+
+[node name="StunComponent" type="Node" parent="."]
+script = ExtResource("3_stun_comp")
+max_hp_ref = 500.0
+stun_duration = 4.0

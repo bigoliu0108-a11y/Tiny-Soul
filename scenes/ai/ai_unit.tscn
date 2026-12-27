@@ -1,0 +1,54 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/ai/ai_unit.gd" id="1_ai_unit"]
+[ext_resource type="Script" path="res://scripts/combat/status_manager.gd" id="2_status_mgr"]
+[ext_resource type="Script" path="res://scripts/combat/stun_component.gd" id="3_stun_comp"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
+radius = 0.35
+height = 1.5
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_hurt"]
+radius = 0.35
+height = 1.5
+
+[node name="AIUnit" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 15
+script = ExtResource("1_ai_unit")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
+shape = SubResource("CapsuleShape3D_body")
+
+[node name="Hurtbox" type="Area3D" parent="."]
+collision_layer = 16
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Hurtbox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
+shape = SubResource("CapsuleShape3D_hurt")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.5
+target_desired_distance = 0.5
+avoidance_enabled = true
+radius = 0.45
+
+[node name="StatusManager" type="Node" parent="."]
+script = ExtResource("2_status_mgr")
+
+[node name="StunComponent" type="Node" parent="."]
+script = ExtResource("3_stun_comp")
+
+[node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="OverheadUI" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.85, 0)
+
+[node name="NameLabel" type="Label3D" parent="OverheadUI"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.34, 0)
+billboard = 1
+text = "Unit"
+font_size = 20
+outline_size = 5

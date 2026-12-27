@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/weapons/weapon_data.gd" id="1_wd"]
+
+[resource]
+script = ExtResource("1_wd")
+weapon_id = 3
+weapon_name = "十字弓"
+light_stamina_cost = 7.5
+heavy_stamina_cost = 0.0
+primary_range = 11.0
+secondary_range = 8.0
+move_multipliers = {
+"throw_potion": 0.1,
+"pierce_shot": 1.4,
+"fire_blast": 1.8,
+"miasma_blast": 1.8,
+"thermal_shatter": 2.2,
+"chaos_collapse": 3.2
+}
+stun_multipliers = {
+"throw_potion": 0.0,
+"pierce_shot": 1.0,
+"fire_blast": 0.0,
+"thermal_shatter": 2.0,
+"chaos_collapse": 2.5
+}
+resonance_gains = {
+"throw_potion": 0.0,
+"roll_reload": 5.0,
+"pierce_shot": 5.0,
+"detonate": 6.0
+}
+extra_params = {
+"bolt_speed": 28.0,
+"bolt_range": 11.0,
+"throw_max_dist": 8.0,
+"throw_flight_time": 0.45,
+"pool_radius": 2.2,
+"pool_duration": 4.0,
+"pool_intensity": 0.65,
+"tap_threshold": 0.18,
+"reload_duration": 0.55,
+"roll_reload_min": 0.25,
+"roll_reload_max": 0.50,
+"spread_radius": 3.0,
+"blast_radius": 2.8,
+"chaos_radius": 3.5,
+"ember_duration": 2.5,
+"reaction_cooldown": 3.0
+}

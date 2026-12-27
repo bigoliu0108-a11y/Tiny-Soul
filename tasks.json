@@ -1,0 +1,149 @@
+{
+  "project": "Tiny Soul - Phase 1 (ARPG Arena Playable Prototype)",
+  "phase": "Phase 1 - Step 5: Official BattleUI, Tuning Controls & Phase 1 Wrap-Up",
+  "tasks": [
+    {
+      "id": "P1-S1-01",
+      "description": "建立標準目錄 (assets/, scenes/, scripts/, resources/, ui/) 並匯入三包正式素材（嚴格隔離 godot_tiny_swords_25d 之 2D 腳本與場景，並對原始封存目錄設 .gdignore）",
+      "passes": true
+    },
+    {
+      "id": "P1-S1-02",
+      "description": "建立 project.godot：設定 3D Collision Layers 1~7 名稱、完整 InputMap（WASD/左右鍵/Space/Q/Shift/預留1~3）與 Autoload 單例 (GameEvents, ArenaManager)",
+      "passes": true
+    },
+    {
+      "id": "P1-S1-03",
+      "description": "建立 Autoload 腳本 GameEvents（事件匯流排）與 ArenaManager（保留三列生成、一鍵開始/清除與空場狀態接口）",
+      "passes": true
+    },
+    {
+      "id": "P1-S1-04",
+      "description": "建立 40m×40m 真 3D 競技場主場景 res://scenes/arena.tscn（grass_tile 平鋪地面、Layer 1 四周空氣牆、NavigationRegion3D 烘培於場內、樹石僅置於牆外、45°~55° 俯視斜角平滑跟隨鏡頭可視寬度 22m~26m）",
+      "passes": true
+    },
+    {
+      "id": "P1-S1-05",
+      "description": "建立主角基礎場景 res://scenes/player/hero.tscn 與 scripts/player/hero_controller.gd（CharacterBody3D、AnimatedSprite3D 載入 protagonist_frames.tres、pixel_size=0.007、linear filter、position.y=1.05 腳底對齊、move_dir 與 aim_dir [Plane(UP,0.9)] 嚴格分離並依 aim_dir 控制 flip_h）",
+      "passes": true
+    },
+    {
+      "id": "P1-S1-06",
+      "description": "通過靜態驗證關卡（所有 res:// 路徑存在、.tscn/.tres 資源 ID 與 load_steps 完整、GDScript 4 語法與型別無誤、零 2D 物理殘留）",
+      "passes": true
+    },
+    {
+      "id": "P1-S2-01",
+      "description": "實作共用戰鬥管線：scripts/combat/damage_packet.gd、status_manager.gd（0.5s 週期、全核心狀態、友軍冰解燃/敵方冰火共存、8.0s 冰控遞減）、stun_component.gd（35% 門檻、直擊累暈、5.0s 後每秒 5% 衰減）",
+      "passes": true
+    },
+    {
+      "id": "P1-S2-02",
+      "description": "擴充 hero.tscn 與 hero_controller.gd：HP 300、耐力 100（負債出招、0.75s 延遲、+20/s）、Space 閃避翻滾（0.55s/3.5m/0.30s 無敵/耗25耐/穿單位不穿牆）、Q 恢復藥劑（3 瓶、15% 瞬補+4.0s HoT 刷新不疊加、0.5s 短僵直可移動）、Resonance +1.5/s 與受擊/擊退/暈眩/冰凍/死亡狀態機",
+      "passes": true
+    },
+    {
+      "id": "P1-S2-03",
+      "description": "新增臨時 Step 2 Debug HUD（透過 GameEvents 即時顯示 HP/Stamina/Stun/Potion/Resonance/狀態/冰控遞減，附簡易受擊與狀態測試按鈕方便 F5 驗證）",
+      "passes": true
+    },
+    {
+      "id": "P1-S2-04",
+      "description": "通過 Step 2 靜態驗證關卡（全部 res:// 路徑、場景 load_steps、訊號對接、公式常數與狀態機檢查無誤）",
+      "passes": true
+    },
+    {
+      "id": "P1-S3-01",
+      "description": "建立 WeaponData (weapon_data.gd)、5 份武器參數 .tres（武士刀／權杖+盾／長矛／十字弓／細劍+盾槍）與 WeaponBase（60% 緩衝、0.8s 重置、hit_targets 去重、淨距計算、反制免耐追擊窗）",
+      "passes": true
+    },
+    {
+      "id": "P1-S3-02",
+      "description": "實作 5 把獨立武器腳本（weapon_katana、weapon_scepter_shield、weapon_spear、weapon_crossbow、weapon_rapier_buckler），精準對應 protagonist_frames.tres 動畫名稱與企劃書 5.1～5.5 節所有倍率、狀態與共鳴值",
+      "passes": true
+    },
+    {
+      "id": "P1-S3-03",
+      "description": "實作 Shift 切換（<0.18s 切上一把、>=0.18s 展開 RadialWeaponWheel 72°×5 與 20px 死區）與嚴格狀態鎖定（僅 IDLE/MOVE 切換、動作中暫存 pending_weapon_id 並自動清除暫態）",
+      "passes": true
+    },
+    {
+      "id": "P1-S3-04",
+      "description": "新增競技場測試木樁（可受擊、狀態顯示、可切換定時 MELEE 揮擊供實測看破／精準格擋／招架）與傷害／反制跳字，並擴充臨時 Debug HUD 顯示武器專屬狀態",
+      "passes": true
+    },
+    {
+      "id": "P1-S3-05",
+      "description": "通過 Step 3 靜態驗證關卡（所有 39 組動畫名稱、.tres/.tscn/.gd 路徑與規格常數無誤）",
+      "passes": true
+    },
+    {
+      "id": "P1-S3-06",
+      "description": "Step 3 實測修正：全域耐力消耗 -50%、攻擊節奏降速 1.35x~1.45x、權杖扇形橫掃與祈禱可移/放開後 0.6s 精準格擋、十字弓無屬性貫穿引爆器＋7 種鍊金反應＋3.0s 防連鎖冷卻、細劍強化側滑小墊步＋特殊彈霰彈槍化，並同步更新企劃書",
+      "passes": true
+    },
+    {
+      "id": "P1-S4-01",
+      "description": "建立 UnitData (scripts/ai/unit_data.gd) 與全陣營 12 份單位 .tres（我方 5 兵種、敵方 6 兵種、首領「腐化守將」，對齊企劃書 6.1 節全數值與冷卻）",
+      "passes": true
+    },
+    {
+      "id": "P1-S4-02",
+      "description": "建立 3D 地面紅圈預警 (ground_aoe_warning.gd)、AI 投射物 (ai_projectile.gd) 與 Tiny Swords 3D SpriteFrames 工廠 (tiny_swords_sprite_factory.gd，嚴格 3D AnimatedSprite3D + BILLBOARD_FIXED_Y)",
+      "passes": true
+    },
+    {
+      "id": "P1-S4-03",
+      "description": "建立 ai_unit.gd 與 scenes/ai/ai_unit.tscn：完整狀態機優先權（DISABLED > COMMANDED > EVADE_AOE/KITE > AUTO_ENGAGE）、單次擲骰閃避紅圈、NavigationAgent3D RVO、12 單位技能與首領規則、頭頂血條/暈眩條與死亡 0.5s 清理",
+      "passes": true
+    },
+    {
+      "id": "P1-S4-04",
+      "description": "完善 ArenaManager（東西三列生成、一鍵開始/清除、空場練招不誤跳勝利防呆），移除 Step 3 測試木樁並於臨時 Debug HUD 新增小隊開戰與一鍵清除測試鈕",
+      "passes": true
+    },
+    {
+      "id": "P1-S4-05",
+      "description": "通過 Step 4 靜態驗證關卡（12 份 .tres、場景 load_steps、所有 res:// 路徑、零 2D 殘留與狀態機規格核對無誤）",
+      "passes": true
+    },
+    {
+      "id": "P1-S5-01",
+      "description": "開放非首領 GROUND_AOE 反制（is_boss_aoe 區分，僅首領腐化守將紅圈維持不可反制）並加入全 AI 單位 0.45s~0.65s 攻擊前搖與橘紅閃爍舉起提示",
+      "passes": true
+    },
+    {
+      "id": "P1-S5-02",
+      "description": "實作自走棋式單點放置模式（選兵種點草地單獨生成 1 隻且不觸發主角左鍵攻擊）與四類單位獨立血量倍率調節棒（25%~500%, step 25，即時連動 35% 暈眩門檻與首領 50% 狂暴線）",
+      "passes": true
+    },
+    {
+      "id": "P1-S5-03",
+      "description": "建立正式 Step 5 BattleUI (ui/battle_ui.gd + ui/battle_ui.tscn) 完整取代臨時 Debug HUD，對齊企劃書 8.2 節並同步更新企劃書",
+      "passes": true
+    },
+    {
+      "id": "P1-S5-04",
+      "description": "通過 Phase 1 全專案總驗證關卡（所有場景、資源、腳本、39 組主角動畫與 12 份原始血量 .tres 零錯誤）",
+      "passes": true
+    },
+    {
+      "id": "P1-S5-05",
+      "description": "待排查：武士刀「穿梭斬（輕→輕→重）」判定與連段輸入緩衝排查，並完成 Step 5 BattleUI／四類 HP 拉桿／單點放置／非首領紅圈反制之 F5 實機驗收",
+      "passes": false
+    }
+  ],
+  "deferred_vfx_backlog": {
+    "doc": "docs/vfx_todo.md",
+    "note": "Phase 1 期間以 StatusManager.get_temporary_modulate_tint() 臨時疊色替代，不阻斷 Phase 1 驗收",
+    "items": [
+      {"id": "VFX-01", "status_id": "burn", "label": "燃燒火焰粒子", "done": false},
+      {"id": "VFX-02", "status_id": "poison", "label": "中毒紫霧泡泡粒子", "done": false},
+      {"id": "VFX-03", "status_id": "chill", "label": "冰緩寒氣霜霧", "done": false},
+      {"id": "VFX-04", "status_id": "freeze", "label": "冰凍冰塊外殼與碎裂", "done": false},
+      {"id": "VFX-05", "status_id": "stun", "label": "頭頂暈眩旋轉星環", "done": false},
+      {"id": "VFX-06", "status_id": "regen_aura", "label": "恢復光環地面貼花與綠光粒子", "done": false},
+      {"id": "VFX-07", "status_id": "haste", "label": "加速光環地面貼花與氣流線", "done": false}
+    ]
+  }
+}

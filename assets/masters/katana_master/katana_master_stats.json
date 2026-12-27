@@ -1,0 +1,14 @@
+{
+  "weapon_id": "katana",
+  "display_name": "武士刀（雙手）",
+  "reach": 2.4,
+  "dash_dist": 3.0,
+  "light_mult": 1.0,
+  "foresight_cut_mult": 0.7,
+  "swallow_slash_mult": 0.8,
+  "rush_slash_mult": 1.1,
+  "iai_slash_mult": 2.0,
+  "spin_slash_mult": 1.4,
+  "big_spin_mult": 2.2,
+  "counter_resonance": 9
+}

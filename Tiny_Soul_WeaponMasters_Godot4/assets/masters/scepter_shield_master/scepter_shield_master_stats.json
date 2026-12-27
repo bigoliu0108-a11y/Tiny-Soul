@@ -1,0 +1,12 @@
+{
+  "weapon_id": "scepter_shield",
+  "display_name": "權杖+盾",
+  "reach": 1.8,
+  "aura_radius": 4.5,
+  "light_mult": 0.9,
+  "holy_sweep_mult": 1.0,
+  "war_cry_mult": 0.6,
+  "holy_shockwave_mult": 1.2,
+  "holy_pulse_mult": 1.4,
+  "counter_resonance": 18
+}

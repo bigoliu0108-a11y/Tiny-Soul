@@ -1,0 +1,143 @@
+class_name AiProjectile
+extends Node3D
+## AI 單位 3D 投射物（我方弓箭 18.0 m/s 沿用 Arrow.png；敵方遠程法球 16.0 m/s）
+## 維護局部 hit_targets 去重，屬 AttackType.PROJECTILE（可被英雄看破／精準格擋／招架）。
+
+var attacker: Variant = null
+var source_faction: String = "ally"
+var direction: Vector3 = Vector3.RIGHT
+var speed: float = 18.0
+var max_range: float = 12.0
+var damage: float = 20.0
+var stun_multiplier: float = 1.0
+var statuses_to_apply: Array[Dictionary] = []
+
+var _traveled: float = 0.0
+var _hit_targets: Array[Node] = []
+
+
+static func spawn_arrow(
+	parent: Node,
+	start_pos: Vector3,
+	dir: Vector3,
+	p_attacker: Variant,
+	p_faction: String,
+	p_damage: float,
+	apply_burn: bool = false
+) -> AiProjectile:
+	var proj := AiProjectile.new()
+	proj.attacker = p_attacker
+	proj.source_faction = p_faction
+	proj.direction = Vector3(dir.x, 0.0, dir.z).normalized()
+	proj.speed = 18.0 # 企劃書 7.1 節：弓箭 18.0 m/s
+	proj.max_range = 12.0
+	proj.damage = p_damage
+	if apply_burn:
+		proj.statuses_to_apply.append({"id": "burn", "duration": 5.0})
+	parent.add_child(proj)
+	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
+	proj.add_to_group("arena_transient_fx")
+	proj._build_arrow_visual(apply_burn)
+	return proj
+
+
+static func spawn_magic_orb(
+	parent: Node,
+	start_pos: Vector3,
+	dir: Vector3,
+	p_attacker: Variant,
+	p_faction: String,
+	p_damage: float,
+	color: Color = Color(0.82, 0.25, 0.92, 1.0)
+) -> AiProjectile:
+	var proj := AiProjectile.new()
+	proj.attacker = p_attacker
+	proj.source_faction = p_faction
+	proj.direction = Vector3(dir.x, 0.0, dir.z).normalized()
+	proj.speed = 16.0
+	proj.max_range = 11.0
+	proj.damage = p_damage
+	parent.add_child(proj)
+	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
+	proj.add_to_group("arena_transient_fx")
+	proj._build_orb_visual(color)
+	return proj
+
+
+func _build_arrow_visual(is_fire: bool) -> void:
+	var tex: Texture2D = load("res://assets/units/blue_archer/Arrow.png") as Texture2D
+	if tex != null:
+		var sp := Sprite3D.new()
+		sp.texture = tex
+		sp.pixel_size = 0.015
+		sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		sp.flip_h = direction.x < 0.0
+		sp.modulate = Color(1.3, 0.65, 0.3, 1.0) if is_fire else Color.WHITE
+		add_child(sp)
+	else:
+		_build_orb_visual(Color(1.0, 0.55, 0.2, 1.0) if is_fire else Color(0.85, 0.92, 1.0, 1.0))
+
+
+func _build_orb_visual(color: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var sph := SphereMesh.new()
+	sph.radius = 0.16
+	sph.height = 0.32
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	sph.material = mat
+	mi.mesh = sph
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+func _physics_process(delta: float) -> void:
+	var step: float = speed * delta
+	var old_pos: Vector3 = global_position
+	var new_pos: Vector3 = old_pos + direction * step
+	global_position = new_pos
+	_traveled += step
+
+	var target_group: String = "enemy_units" if source_faction == "ally" else "ally_units"
+	for node in get_tree().get_nodes_in_group(target_group):
+		if not (node is Node3D) or not is_instance_valid(node) or _hit_targets.has(node):
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var t3 := node as Node3D
+		var tr_val: Variant = t3.get("collision_radius")
+		var target_r: float = float(tr_val) if tr_val != null else 0.45
+		if _point_segment_dist_xz(t3.global_position, old_pos, new_pos) <= target_r + 0.28:
+			_hit_targets.append(t3)
+			var pkt := DamagePacket.create(
+				attacker if is_instance_valid(attacker) else null,
+				source_faction,
+				DamagePacket.AttackType.PROJECTILE,
+				damage,
+				stun_multiplier,
+				true,
+				0.0
+			)
+			pkt.set_source_position(old_pos)
+			pkt.statuses_to_apply = statuses_to_apply.duplicate(true)
+			if t3.has_method("receive_damage"):
+				t3.call("receive_damage", pkt)
+			queue_free()
+			return
+
+	var out_of_arena: bool = absf(new_pos.x) >= ArenaManager.ARENA_HALF_EXTENT or absf(new_pos.z) >= ArenaManager.ARENA_HALF_EXTENT
+	if _traveled >= max_range or out_of_arena:
+		queue_free()
+
+
+func _point_segment_dist_xz(pt: Vector3, a: Vector3, b: Vector3) -> float:
+	var p := Vector2(pt.x, pt.z)
+	var v := Vector2(a.x, a.z)
+	var w := Vector2(b.x, b.z)
+	var l2: float = v.distance_squared_to(w)
+	if l2 < 0.0001:
+		return p.distance_to(v)
+	var t: float = clampf((p - v).dot(w - v) / l2, 0.0, 1.0)
+	return p.distance_to(v + (w - v) * t)

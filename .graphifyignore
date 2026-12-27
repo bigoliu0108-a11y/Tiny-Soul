@@ -1,0 +1,6 @@
+# Ignore raw sprite frames, sheets, tiles, deco, and individual portraits
+# Keep docs, *_stats.json, and key overview/reference visuals
+Tiny_Soul_Protagonist_Godot4/assets/**/*.png
+Tiny_Soul_WeaponMasters_Godot4/assets/**/*.png
+godot_tiny_swords_25d/assets/**/*.png
+角色立繪_小人圖/

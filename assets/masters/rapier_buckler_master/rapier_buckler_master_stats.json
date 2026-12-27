@@ -1,0 +1,14 @@
+{
+  "weapon_id": "rapier_buckler",
+  "display_name": "細劍+盾槍",
+  "rapier_reach": 2.2,
+  "gun_range": 4.0,
+  "lunge_distance": 1.0,
+  "recoil_distance": 1.65,
+  "thrust_1_mult": 0.8,
+  "thrust_2_mult": 0.9,
+  "thrust_3_mult": 1.1,
+  "lead_shot_mult": 1.2,
+  "special_shot_mult": 1.8,
+  "counter_resonance": 9
+}

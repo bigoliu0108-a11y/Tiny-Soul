@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/weapons/weapon_data.gd" id="1_wd"]
+
+[resource]
+script = ExtResource("1_wd")
+weapon_id = 1
+weapon_name = "權杖+盾"
+light_stamina_cost = 7.5
+heavy_stamina_cost = 15.0
+primary_range = 1.8
+secondary_range = 4.5
+move_multipliers = {
+"light": 0.9,
+"shockwave": 1.2,
+"holy_sweep": 1.0,
+"war_cry": 0.6,
+"holy_pulse": 1.4
+}
+stun_multipliers = {
+"light": 1.0,
+"holy_sweep": 1.0,
+"war_cry": 1.5,
+"shockwave": 1.5,
+"holy_pulse": 1.5
+}
+resonance_gains = {
+"light": 2.0,
+"war_cry": 2.0,
+"holy_sweep_base": 3.0,
+"holy_sweep_per_extra": 3.0,
+"holy_sweep_cap": 12.0,
+"perfect_guard": 18.0
+}
+extra_params = {
+"aura_radius": 4.5,
+"aura_duration": 5.0,
+"perfect_guard_window": 0.5,
+"prayer_post_perfect_guard_window": 0.6,
+"perfect_guard_invincible": 1.0,
+"guard_stamina_cost": 7.5,
+"guard_damage_reduction": 0.8,
+"guard_move_speed_mult": 0.5,
+"prayer_move_speed_mult": 0.5,
+"prayer_stamina_per_sec": 7.5,
+"frontal_cone_deg": 75.0,
+"holy_sweep_half_angle_deg": 65.0
+}

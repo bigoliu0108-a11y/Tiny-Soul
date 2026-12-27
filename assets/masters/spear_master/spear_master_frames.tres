@@ -1,0 +1,92 @@
+[gd_resource type="SpriteFrames" load_steps=9 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/masters/spear_master/frames/01_idle.png" id="1_tex"]
+[ext_resource type="Texture2D" path="res://assets/masters/spear_master/frames/02_run_1.png" id="2_tex"]
+[ext_resource type="Texture2D" path="res://assets/masters/spear_master/frames/03_run_2.png" id="3_tex"]
+[ext_resource type="Texture2D" path="res://assets/masters/spear_master/frames/04_backstep.png" id="4_tex"]
+[ext_resource type="Texture2D" path="res://assets/masters/spear_master/frames/05_light_attack.png" id="5_tex"]
+[ext_resource type="Texture2D" path="res://assets/masters/spear_master/frames/06_butt_sweep.png" id="6_tex"]
+[ext_resource type="Texture2D" path="res://assets/masters/spear_master/frames/07_waltz_thrust.png" id="7_tex"]
+[ext_resource type="Texture2D" path="res://assets/masters/spear_master/frames/08_finale_thrust.png" id="8_tex"]
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("1_tex")
+}],
+"loop": true,
+"name": &"idle",
+"speed": 2.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("2_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("3_tex")
+}],
+"loop": true,
+"name": &"run",
+"speed": 7.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("4_tex")
+}],
+"loop": false,
+"name": &"backstep",
+"speed": 4.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("5_tex")
+}],
+"loop": false,
+"name": &"light_attack",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("6_tex")
+}],
+"loop": false,
+"name": &"butt_sweep",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("7_tex")
+}],
+"loop": false,
+"name": &"waltz_thrust",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("8_tex")
+}],
+"loop": false,
+"name": &"finale_thrust",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("1_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("5_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("6_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("7_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("8_tex")
+}],
+"loop": true,
+"name": &"combo_showcase",
+"speed": 3.5
+}]

@@ -1,0 +1,80 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/player/hero_controller.gd" id="1_hero_script"]
+[ext_resource type="SpriteFrames" path="res://assets/protagonist/protagonist_frames.tres" id="2_frames"]
+[ext_resource type="Script" path="res://scripts/combat/status_manager.gd" id="3_status_mgr"]
+[ext_resource type="Script" path="res://scripts/combat/stun_component.gd" id="4_stun_comp"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_hero"]
+radius = 0.45
+height = 1.8
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_hurtbox"]
+radius = 0.45
+height = 1.8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_aim"]
+shading_mode = 0
+albedo_color = Color(1, 0.85, 0.25, 0.85)
+transparency = 1
+
+[sub_resource type="TorusMesh" id="TorusMesh_aim"]
+material = SubResource("StandardMaterial3D_aim")
+inner_radius = 0.22
+outer_radius = 0.3
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_arrow"]
+shading_mode = 0
+albedo_color = Color(0.3, 0.85, 1, 0.9)
+transparency = 1
+
+[sub_resource type="PrismMesh" id="PrismMesh_arrow"]
+material = SubResource("StandardMaterial3D_arrow")
+size = Vector3(0.28, 0.42, 0.06)
+
+[node name="Hero" type="CharacterBody3D"]
+collision_layer = 2
+collision_mask = 13
+script = ExtResource("1_hero_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_hero")
+
+[node name="Hurtbox" type="Area3D" parent="."]
+collision_layer = 16
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Hurtbox"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_hurtbox")
+
+[node name="StatusManager" type="Node" parent="."]
+script = ExtResource("3_status_mgr")
+is_ally_or_player = true
+has_ice_cc_dr = true
+empower_bonus = 0.2
+
+[node name="StunComponent" type="Node" parent="."]
+script = ExtResource("4_stun_comp")
+max_hp_ref = 300.0
+stun_duration = 2.0
+
+[node name="VisualSprite" type="AnimatedSprite3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0)
+pixel_size = 0.007
+billboard = 2
+texture_filter = 2
+sprite_frames = ExtResource("2_frames")
+animation = &"idle"
+autoplay = "idle"
+
+[node name="AimReticle" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.05, 0)
+cast_shadow = 0
+mesh = SubResource("TorusMesh_aim")
+
+[node name="AimArrow" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0.08, 0.95)
+cast_shadow = 0
+mesh = SubResource("PrismMesh_arrow")

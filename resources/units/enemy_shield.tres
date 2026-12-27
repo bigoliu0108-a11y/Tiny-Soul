@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="UnitData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ai/unit_data.gd" id="1_ud"]
+
+[resource]
+script = ExtResource("1_ud")
+unit_id = "enemy_shield"
+display_name = "腐化盾兵"
+faction = "enemy"
+formation_row = "front"
+is_boss = false
+max_hp = 260.0
+base_damage = 20.0
+move_speed = 2.5
+collision_radius = 0.35
+collision_height = 1.5
+aoe_dodge_chance = 0.0
+can_evade_or_kite = false
+kite_range = 0.0
+prefer_backline = false
+attack_range = 1.6
+basic_attack_cooldown = 1.4
+basic_attack_stun_mult = 1.0
+is_ranged = false
+visual_mode = "placeholder"
+placeholder_style = "corrupted_shield"
+placeholder_color = Color(0.68, 0.16, 0.20, 1)
+skills = {"raise_shield": {"dr": 0.6, "duration": 3.0, "cd": 6.0}, "shield_slam": {"mult": 1.3, "kb": 1.5, "cd": 4.5, "stun_mult": 1.5}}

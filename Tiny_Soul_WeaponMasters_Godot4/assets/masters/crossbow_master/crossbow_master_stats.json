@@ -1,0 +1,12 @@
+{
+  "weapon_id": "crossbow",
+  "display_name": "十字弓",
+  "bolt_range": 12.0,
+  "bolt_speed": 28.0,
+  "potion_range": 8.0,
+  "potion_pool_radius": 2.2,
+  "potion_throw_mult": 0.1,
+  "pierce_shot_mult": 1.4,
+  "detonate_mult": 1.8,
+  "counter_resonance": 6
+}

@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="UnitData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ai/unit_data.gd" id="1_ud"]
+
+[resource]
+script = ExtResource("1_ud")
+unit_id = "boss_warden"
+display_name = "腐化守將"
+faction = "enemy"
+formation_row = "front"
+is_boss = true
+max_hp = 480.0
+base_damage = 45.0
+move_speed = 3.0
+collision_radius = 1.0
+collision_height = 2.4
+aoe_dodge_chance = 0.0
+can_evade_or_kite = false
+kite_range = 0.0
+prefer_backline = false
+attack_range = 2.6
+basic_attack_cooldown = 1.45
+basic_attack_stun_mult = 1.5
+is_ranged = false
+visual_mode = "placeholder"
+placeholder_style = "boss_warden"
+placeholder_color = Color(0.36, 0.12, 0.52, 1)
+skills = {"heavy_cleave": {"mult": 1.4, "cd": 4.5, "stun_mult": 1.5, "kb": 3.0}, "shield_charge": {"mult": 1.5, "cd": 7.0, "stun_mult": 1.5, "kb": 3.0}, "ground_slam": {"mult": 1.8, "radius": 3.4, "telegraph": 1.1, "cd": 8.0, "stun_mult": 1.5, "kb": 3.0}, "corrupt_command": {"radius": 12.0, "duration": 5.0, "cd": 12.0}}

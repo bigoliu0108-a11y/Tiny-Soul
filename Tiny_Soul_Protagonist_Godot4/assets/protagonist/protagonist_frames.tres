@@ -1,0 +1,568 @@
+[gd_resource type="SpriteFrames" load_steps=81 format=3]
+
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/idle_1.png" id="1_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/idle_2.png" id="2_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/run_1.png" id="3_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/run_2.png" id="4_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/run_3.png" id="5_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/run_4.png" id="6_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/dodge_1.png" id="7_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/dodge_2.png" id="8_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/use_potion.png" id="9_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/hurt.png" id="10_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/stunned.png" id="11_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/death.png" id="12_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/magic_1.png" id="13_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/magic_2.png" id="14_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/magic_3.png" id="15_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rts_command.png" id="16_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_light_1.png" id="17_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_light_2.png" id="18_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_foresight.png" id="19_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_swallow.png" id="20_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_rush.png" id="21_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_iai_charge.png" id="22_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_iai_slash.png" id="23_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_big_spin.png" id="24_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_light.png" id="25_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_guard_1.png" id="26_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_guard_2.png" id="27_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_shockwave.png" id="28_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_sweep.png" id="29_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_warcry.png" id="30_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_prayer.png" id="31_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_pulse.png" id="32_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_light.png" id="33_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_butt_sweep.png" id="34_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_counter_lunge.png" id="35_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_waltz_retreat.png" id="36_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_double_1.png" id="37_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_double_2.png" id="38_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_finale_charge.png" id="39_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_finale_thrust.png" id="40_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_throw_windup.png" id="41_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_throw_poison.png" id="42_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_aim_reload.png" id="43_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_roll_reload.png" id="44_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_pierce_shot.png" id="45_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_recoil.png" id="46_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_frost_mode.png" id="47_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_flame_mode.png" id="48_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_thrust_1.png" id="49_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_thrust_2.png" id="50_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_thrust_3.png" id="51_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_parry.png" id="52_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_parry_rec.png" id="53_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_gun_shot.png" id="54_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_special_blast.png" id="55_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_recoil_step.png" id="56_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/frozen.png" id="57_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/idle_ib_1.png" id="58_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/idle_ib_2.png" id="59_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/run_ib_1.png" id="60_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/run_ib_2.png" id="61_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/run_ib_3.png" id="62_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/run_ib_4.png" id="63_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/dodge_spin_1.png" id="64_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/dodge_spin_2.png" id="65_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/dodge_spin_3.png" id="66_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/potion_ib.png" id="67_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/hurt_ib.png" id="68_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/stun_ib.png" id="69_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/magic_1_ib.png" id="70_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/magic_2_ib.png" id="71_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/magic_3_ib.png" id="72_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rts_cmd_ib.png" id="73_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_light_ib.png" id="74_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/katana_iai_ib.png" id="75_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_sweep_ib.png" id="76_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/scepter_pulse_ib.png" id="77_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/spear_finale_ib.png" id="78_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/xbow_shot_ib.png" id="79_tex"]
+[ext_resource type="Texture2D" path="res://assets/protagonist/frames/rapier_blast_ib.png" id="80_tex"]
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("1_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("58_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("2_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("59_tex")
+}],
+"loop": true,
+"name": &"idle",
+"speed": 5.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("3_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("60_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("4_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("61_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("5_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("62_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("6_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("63_tex")
+}],
+"loop": true,
+"name": &"run",
+"speed": 12.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("7_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("64_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("65_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("66_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("8_tex")
+}],
+"loop": false,
+"name": &"dodge",
+"speed": 11.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("9_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("67_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("9_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("1_tex")
+}],
+"loop": false,
+"name": &"use_potion",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("10_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("68_tex")
+}],
+"loop": false,
+"name": &"hurt",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("11_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("69_tex")
+}],
+"loop": true,
+"name": &"stunned",
+"speed": 5.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("57_tex")
+}],
+"loop": true,
+"name": &"frozen",
+"speed": 1.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("10_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("11_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("12_tex")
+}],
+"loop": false,
+"name": &"death",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("13_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("70_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("13_tex")
+}],
+"loop": false,
+"name": &"magic_1",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("14_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("71_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("14_tex")
+}],
+"loop": false,
+"name": &"magic_2",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("15_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("72_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("15_tex")
+}],
+"loop": true,
+"name": &"magic_3",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("16_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("73_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("16_tex")
+}],
+"loop": false,
+"name": &"rts_command",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("17_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("74_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("18_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("21_tex")
+}],
+"loop": false,
+"name": &"katana_combo",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("19_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("75_tex")
+}],
+"loop": false,
+"name": &"katana_foresight_cut",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("20_tex")
+}],
+"loop": false,
+"name": &"katana_swallow_slash",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("22_tex")
+}],
+"loop": true,
+"name": &"katana_iai_charge",
+"speed": 4.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("22_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("23_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("75_tex")
+}],
+"loop": false,
+"name": &"katana_iai_slash",
+"speed": 11.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("24_tex")
+}],
+"loop": false,
+"name": &"katana_big_spin",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("25_tex")
+}],
+"loop": false,
+"name": &"scepter_light",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("26_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("27_tex")
+}],
+"loop": false,
+"name": &"scepter_guard",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("27_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("28_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("77_tex")
+}],
+"loop": false,
+"name": &"scepter_shockwave",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("29_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("76_tex")
+}],
+"loop": false,
+"name": &"scepter_holy_sweep",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("30_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("77_tex")
+}],
+"loop": false,
+"name": &"scepter_war_cry",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("31_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("32_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("77_tex")
+}],
+"loop": true,
+"name": &"scepter_prayer",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("33_tex")
+}],
+"loop": false,
+"name": &"spear_light",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("34_tex")
+}],
+"loop": false,
+"name": &"spear_butt_sweep",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("35_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("78_tex")
+}],
+"loop": false,
+"name": &"spear_counter_lunge",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("36_tex")
+}],
+"loop": false,
+"name": &"spear_waltz_retreat",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("37_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("38_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("78_tex")
+}],
+"loop": false,
+"name": &"spear_double_thrust",
+"speed": 11.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("39_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("40_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("78_tex")
+}],
+"loop": false,
+"name": &"spear_finale",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("41_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("42_tex")
+}],
+"loop": false,
+"name": &"xbow_throw_potion",
+"speed": 9.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("43_tex")
+}],
+"loop": false,
+"name": &"xbow_reload",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("7_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("44_tex")
+}],
+"loop": false,
+"name": &"xbow_roll_reload",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("45_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("79_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("46_tex")
+}],
+"loop": false,
+"name": &"xbow_pierce_shot",
+"speed": 11.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("47_tex")
+}],
+"loop": false,
+"name": &"xbow_switch_frost",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("48_tex")
+}],
+"loop": false,
+"name": &"xbow_switch_flame",
+"speed": 6.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("49_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("50_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("51_tex")
+}],
+"loop": false,
+"name": &"rapier_combo",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("52_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("53_tex")
+}],
+"loop": false,
+"name": &"rapier_parry",
+"speed": 8.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": ExtResource("54_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("55_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("80_tex")
+}, {
+"duration": 1.0,
+"texture": ExtResource("56_tex")
+}],
+"loop": false,
+"name": &"rapier_gun_blast",
+"speed": 11.0
+}]

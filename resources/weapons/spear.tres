@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="WeaponData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/weapons/weapon_data.gd" id="1_wd"]
+
+[resource]
+script = ExtResource("1_wd")
+weapon_id = 2
+weapon_name = "長矛"
+light_stamina_cost = 7.5
+heavy_stamina_cost = 15.0
+primary_range = 3.5
+secondary_range = 1.4
+move_multipliers = {
+"light": 1.0,
+"butt_sweep": 0.6,
+"counter_lunge": 1.2,
+"waltz_retreat": 1.1,
+"double_fast": 0.7,
+"double_heavy": 1.3,
+"finale": 2.0
+}
+stun_multipliers = {
+"outer": 1.5,
+"mid": 1.0,
+"inner": 0.5
+}
+resonance_gains = {
+"outer_base": 6.0,
+"outer_per_stack": 1.0,
+"mid": 2.0,
+"inner": 0.0
+}
+extra_params = {
+"outer_min_ratio": 0.75,
+"mid_min_ratio": 0.40,
+"outer_dmg_mult": 1.5,
+"mid_dmg_mult": 1.0,
+"inner_dmg_mult": 0.55,
+"max_tip_stacks": 3.0,
+"tip_decay_time": 4.0,
+"followup_window": 1.0
+}

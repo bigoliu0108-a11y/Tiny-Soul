@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="UnitData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ai/unit_data.gd" id="1_ud"]
+
+[resource]
+script = ExtResource("1_ud")
+unit_id = "enemy_plant"
+display_name = "腐化植物"
+faction = "enemy"
+formation_row = "back"
+is_boss = false
+max_hp = 140.0
+base_damage = 25.0
+move_speed = 1.5
+collision_radius = 0.35
+collision_height = 1.5
+aoe_dodge_chance = 0.0
+can_evade_or_kite = false
+kite_range = 0.0
+prefer_backline = false
+attack_range = 6.5
+basic_attack_cooldown = 1.6
+basic_attack_stun_mult = 1.0
+is_ranged = true
+visual_mode = "placeholder"
+placeholder_style = "plant"
+placeholder_color = Color(0.42, 0.22, 0.45, 1)
+skills = {"vine_spike": {"mult": 1.2, "radius": 2.0, "telegraph": 0.95, "cd": 3.5, "stun_mult": 1.0}}

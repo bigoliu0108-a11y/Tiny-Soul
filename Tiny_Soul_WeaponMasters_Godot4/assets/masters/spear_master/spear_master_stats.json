@@ -1,0 +1,13 @@
+{
+  "weapon_id": "spear",
+  "display_name": "長矛",
+  "spear_max_range": 3.5,
+  "outer_zone_min_ratio": 0.75,
+  "inner_zone_max_ratio": 0.4,
+  "light_mult": 1.0,
+  "butt_sweep_mult": 0.6,
+  "waltz_thrust_mult": 1.1,
+  "double_thrust_mult": 1.3,
+  "finale_thrust_mult": 2.0,
+  "counter_resonance": 9
+}
