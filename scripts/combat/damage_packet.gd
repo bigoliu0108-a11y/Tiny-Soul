@@ -9,7 +9,10 @@ enum AttackType {
 	GROUND_AOE,
 }
 
+const MINION_STUN_SCALE: float = 0.5            # 小兵（Tier 1）攻擊之削韌折減係數
+
 var attacker: Variant = null
+var attacker_tier: int = 0                      # 1=小兵(削韌×0.5), 2=特種兵, 3=首領, 4=玩家
 var source_faction: String = ""                 # "player" / "ally" / "enemy"
 var attack_type: AttackType = AttackType.MELEE
 var base_damage: float = 0.0
@@ -49,11 +52,33 @@ static func create(
 	pkt.knockback_dist = p_knockback_dist
 	pkt.knockback_dir = p_knockback_dir
 	pkt.aoe_id = p_aoe_id
+	pkt.attacker_tier = resolve_attacker_tier(p_attacker)
 	return pkt
 
 
-## 僅首領「腐化守將」的 GROUND_AOE 不可格擋、不可看破、不可招架；一般小兵與特種兵紅圈開放反制
+static func resolve_attacker_tier(p_attacker: Variant) -> int:
+	if p_attacker == null or not is_instance_valid(p_attacker):
+		return 0
+	var tp: Variant = p_attacker.get("collision_tier")
+	if tp != null and int(tp) > 0:
+		return int(tp)
+	var ud: Variant = p_attacker.get("data")
+	if ud is UnitData and (ud as UnitData).collision_tier > 0:
+		return (ud as UnitData).collision_tier
+	return 0
+
+
+## 取得套用小兵（Tier 1）削韌 ×0.5 折減後之有效暈眩倍率（傷害不受影響）
+func get_effective_stun_multiplier() -> float:
+	if attacker_tier == 1:
+		return stun_multiplier * MINION_STUN_SCALE
+	return stun_multiplier
+
+
+## 僅首領「腐化守將」的 GROUND_AOE 與非直擊持續傷害（地面 DoT / 腐化光環）不可反制；一般小兵與特種兵直擊紅圈開放反制
 func is_counterable() -> bool:
+	if not is_direct_hit:
+		return false
 	if attack_type == AttackType.GROUND_AOE:
 		return not is_boss_aoe
 	return true

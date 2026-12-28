@@ -57,7 +57,7 @@ empower_bonus = 0.2
 
 [node name="StunComponent" type="Node" parent="."]
 script = ExtResource("4_stun_comp")
-max_hp_ref = 300.0
+max_hp_ref = 900.0
 stun_duration = 2.0
 
 [node name="VisualSprite" type="AnimatedSprite3D" parent="."]

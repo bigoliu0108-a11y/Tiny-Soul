@@ -23,9 +23,9 @@ const DODGE_DISTANCE: float = 3.5
 const DODGE_IFRAME_DURATION: float = 0.30
 const DODGE_STAMINA_COST: float = 12.5          # 全域耐力消耗 -50%（25 → 12.5）
 
-const POTION_INSTANT_HEAL_RATIO: float = 0.15   # 45 HP
-const POTION_HOT_DURATION: float = 4.0          # 總計 8 跳 × 11.25 = 90 HP (30%)
-const POTION_HOT_TICK_HEAL: float = 11.25
+const POTION_INSTANT_HEAL_RATIO: float = 0.15   # 135 HP (900 HP 基準)
+const POTION_HOT_DURATION: float = 4.0          # 總計 8 跳 × 33.75 = 270 HP (30%)
+const POTION_HOT_TICK_HEAL: float = 33.75
 const POTION_STIFF_DURATION: float = 0.50
 
 const HURT_STUN_DURATION: float = 0.20
@@ -33,16 +33,16 @@ const KNOCKBACK_DURATION: float = 0.20
 const PLAYER_STUN_DURATION: float = 2.0         # 單位 4.0s / 玩家 2.0s
 const SHIFT_WHEEL_HOLD_THRESHOLD: float = 0.18  # Shift 短按切上一把／長按展開輪盤門檻
 
-const NORMAL_COLLISION_MASK: int = (
-	GameEvents.LAYER_ENVIRONMENT
-	| GameEvents.LAYER_ALLY_BODY
-	| GameEvents.LAYER_ENEMY_BODY
-)
+## 物理實體層僅與環境牆壁硬碰撞；單位間推擠統一依物理碰撞等級（玩家 4 > 首領 3 > 特種兵 2 > 小兵 1）結算
+const NORMAL_COLLISION_MASK: int = GameEvents.LAYER_ENVIRONMENT
 const DODGE_COLLISION_MASK: int = GameEvents.LAYER_ENVIRONMENT
 
+var collision_radius: float = 0.45
+var collision_tier: int = ArenaManager.COLLISION_TIER_PLAYER
+
 @export var move_speed: float = 4.8             # 基礎移速 4.8 m/s
-@export var base_max_hp: float = 300.0          # 原始企劃書基礎生命值 300 HP（受玩家血量倍率調節）
-@export var max_hp: float = 300.0               # 實際生效生命上限（預設 100% = 300 HP，暈眩門檻 35%）
+@export var base_max_hp: float = 900.0          # 正式定案基礎生命值 900 HP（受玩家血量倍率調節）
+@export var max_hp: float = 900.0               # 實際生效生命上限（預設 100% = 900 HP，暈眩門檻 20% = 180）
 @export var base_attack: float = 25.0           # 基礎攻擊基準值 25
 @export var max_stamina: float = 100.0          # 耐力上限 100
 @export var stamina_regen_delay: float = 0.75   # 脫離耗耐動作 0.75s 後回復
@@ -58,7 +58,7 @@ var aim_dir: Vector3 = Vector3.RIGHT
 var aim_world_point: Vector3 = Vector3.RIGHT
 
 ## 核心生存數值
-var current_hp: float = 300.0
+var current_hp: float = 900.0
 var current_stamina: float = 100.0
 var current_potions: int = 3
 var current_resonance: float = 0.0
@@ -133,7 +133,7 @@ func _ready() -> void:
 	_emit_all_telemetry()
 
 
-## 即時隨玩家血量倍率調節棒更新 Max HP / 當前 HP 比例 / 35% 暈眩門檻
+## 即時隨玩家血量倍率調節棒更新 Max HP / 當前 HP 比例 / 20% 暈眩門檻
 func apply_hp_multiplier(mult: float) -> void:
 	var ratio: float = clampf(current_hp / maxf(1.0, max_hp), 0.0, 1.0)
 	max_hp = maxf(1.0, base_max_hp * mult)
@@ -375,6 +375,8 @@ func _process_state_movement(delta: float) -> void:
 			velocity.y = 0.0
 			move_and_slide()
 			global_position.y = 0.0
+			if not is_ignoring_unit_collision():
+				ArenaManager.resolve_tier_push(self, velocity, active_weapon.ignore_unit_bodies_during_action)
 			return
 		elif current_state == HeroState.ACTION:
 			collision_mask = NORMAL_COLLISION_MASK
@@ -397,6 +399,7 @@ func _process_state_movement(delta: float) -> void:
 			velocity.y = 0.0
 			move_and_slide()
 			global_position.y = 0.0
+			ArenaManager.resolve_tier_push(self, velocity, false)
 			if potion_stiff_timer <= 0.0:
 				current_state = HeroState.MOVE if move_dir.length_squared() > 0.001 else HeroState.IDLE
 
@@ -406,6 +409,7 @@ func _process_state_movement(delta: float) -> void:
 			velocity.y = 0.0
 			move_and_slide()
 			global_position.y = 0.0
+			ArenaManager.resolve_tier_push(self, velocity, false)
 			if hurt_timer <= 0.0:
 				_return_from_interrupt()
 
@@ -414,6 +418,7 @@ func _process_state_movement(delta: float) -> void:
 			velocity.y = 0.0
 			move_and_slide()
 			global_position.y = 0.0
+			ArenaManager.resolve_tier_push(self, Vector3.ZERO, false)
 
 		_:
 			current_state = HeroState.MOVE if move_dir.length_squared() > 0.001 else HeroState.IDLE
@@ -421,6 +426,7 @@ func _process_state_movement(delta: float) -> void:
 			velocity.y = 0.0
 			move_and_slide()
 			global_position.y = 0.0
+			ArenaManager.resolve_tier_push(self, velocity, false)
 
 
 func _update_stamina_and_resonance(delta: float) -> void:
@@ -534,7 +540,16 @@ func heal(amount: float) -> void:
 
 
 func is_invincible() -> bool:
-	return invincible_timer > 0.0 or realtime_invincible_timer > 0.0
+	var weapon_inv: bool = active_weapon != null and active_weapon.is_invincible_action
+	return invincible_timer > 0.0 or realtime_invincible_timer > 0.0 or weapon_inv
+
+
+func is_ignoring_unit_collision() -> bool:
+	if current_state == HeroState.DODGE:
+		return true
+	if active_weapon != null and (active_weapon.is_invincible_action or active_weapon.ignore_unit_bodies_during_action):
+		return true
+	return false
 
 
 func receive_damage(packet: DamagePacket) -> float:
@@ -591,7 +606,7 @@ func receive_damage(packet: DamagePacket) -> float:
 	if is_instance_valid(stun_component):
 		triggered_stun = stun_component.add_stun_from_damage(
 			actual_damage,
-			packet.stun_multiplier,
+			packet.get_effective_stun_multiplier(),
 			packet.is_direct_hit,
 			false,
 			packet.allow_stun_accumulation
@@ -820,6 +835,8 @@ func _on_status_applied(status_id: String, _duration: float) -> void:
 		potion_stiff_timer = 0.0
 		current_state = HeroState.FROZEN
 	elif status_id == "stun":
+		if is_instance_valid(stun_component):
+			stun_component.set_stun_active(true)
 		if active_weapon != null:
 			active_weapon.on_interrupted()
 		_end_dodge()

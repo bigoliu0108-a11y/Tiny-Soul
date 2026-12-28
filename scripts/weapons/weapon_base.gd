@@ -41,6 +41,7 @@ var counter_followup_tag: String = ""
 ## 動作期間位移速度（由子類別依招式更新，走 hero.move_and_slide）
 var action_velocity: Vector3 = Vector3.ZERO
 var ignore_unit_bodies_during_action: bool = false
+var is_invincible_action: bool = false
 
 
 func setup(p_hero: CharacterBody3D, p_data: WeaponData) -> void:
@@ -84,6 +85,7 @@ func _reset_transient_state() -> void:
 	counter_followup_tag = ""
 	action_velocity = Vector3.ZERO
 	ignore_unit_bodies_during_action = false
+	is_invincible_action = false
 
 
 func tick(delta: float) -> void:
@@ -170,6 +172,7 @@ func finish_action() -> void:
 	buffered_input = ""
 	action_velocity = Vector3.ZERO
 	ignore_unit_bodies_during_action = false
+	is_invincible_action = false
 	hit_targets.clear()
 	combo_reset_timer = COMBO_RESET_TIME
 	if not next_buf.is_empty():

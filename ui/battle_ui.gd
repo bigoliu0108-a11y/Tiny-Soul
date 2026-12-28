@@ -29,8 +29,8 @@ const ALL_UNIT_DEFS: Array[Dictionary] = [
 	{"id": "boss_warden",    "label": "首領 腐化守將", "short": "腐化守將", "faction": "boss",  "default": 1},
 ]
 
-var _hp: float = 300.0
-var _max_hp: float = 300.0
+var _hp: float = 900.0
+var _max_hp: float = 900.0
 var _stamina: float = 100.0
 var _max_stamina: float = 100.0
 var _stun: float = 0.0
@@ -476,7 +476,7 @@ func _build_top_left_sandbox_panel() -> void:
 
 	# --- A. 四類單位獨立血量倍率調節棒 (25%～500%, step = 25, 預設 100%) ---
 	var sec_a := Label.new()
-	sec_a.text = "【血量倍率調節棒 (25%～500%，連動 35% 暈眩)】"
+	sec_a.text = "【血量倍率調節棒 (25%～500%，連動 20% 暈眩)】"
 	sec_a.add_theme_font_size_override("font_size", 11)
 	sec_a.modulate = Color(1.0, 0.90, 0.55, 1.0)
 	body.add_child(sec_a)

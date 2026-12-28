@@ -19,3 +19,6 @@
 * `potion_hot` / `antidote_hot`（藥劑回復／解毒）：腳底柔和綠光粒子（目前暫用微綠 `modulate`）。
 * `empower`（增幅／腐化增幅）：肩部或武器紅金氣焰粒子（目前暫用微暖紅金 `modulate`）。
 * 反制瞬間（`FORESIGHT` / `PERFECT GUARD` / `PARRY`）：金光閃爆與短暫衝擊波。
+
+## 未來技能與擴充待辦（Future Skill Backlog）
+* **我方刺客「煙霧彈（Smoke Bomb）」**：原設計為持續 `3.0s` 煙霧範圍與排除鎖定隱身，Phase 1 平衡重構時暫由被動「影步閃避（30%）」與遠程限定閃現背刺「突襲」取代，保留至後續版本搭配正式煙霧粒子特效評估實裝。

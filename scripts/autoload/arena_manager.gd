@@ -18,6 +18,12 @@ const MINION_UNIT_IDS: Array[String] = ["ally_spearman", "ally_archer", "enemy_v
 const SPECIAL_UNIT_IDS: Array[String] = ["ally_shield", "ally_cavalry", "ally_assassin", "enemy_shield", "enemy_lancer", "enemy_mage", "enemy_wolf"]
 const BOSS_UNIT_IDS: Array[String] = ["boss_warden"]
 
+## 物理碰撞等級：玩家 (4) > 首領 (3) > 特種兵 (2) > 小兵 (1)
+const COLLISION_TIER_MINION: int = 1
+const COLLISION_TIER_SPECIAL: int = 2
+const COLLISION_TIER_BOSS: int = 3
+const COLLISION_TIER_PLAYER: int = 4
+
 const ARENA_SIZE: float = 40.0
 const ARENA_HALF_EXTENT: float = 20.0
 const WEST_SPAWN_X: float = -10.0  # 英雄出生點（西側）
@@ -114,7 +120,136 @@ func get_hp_multiplier_for_unit(unit_id: String) -> float:
 			return special_hp_mult
 
 
-## 即時更新指定類別之血量倍率，並同步縮放場上已存在單位（或玩家）的 Max HP / 當前 HP / 35% 暈眩門檻
+## 取得單位之物理碰撞等級（玩家 4 > 首領 3 > 特種兵 2 > 小兵 1）
+func get_unit_collision_tier(unit: Variant) -> int:
+	if unit == null or not is_instance_valid(unit):
+		return COLLISION_TIER_MINION
+	if unit == hero:
+		return COLLISION_TIER_PLAYER
+	var tier_prop: Variant = unit.get("collision_tier")
+	if tier_prop != null and int(tier_prop) > 0:
+		return int(tier_prop)
+	var ud: Variant = unit.get("data")
+	if ud is UnitData:
+		var udata: UnitData = ud as UnitData
+		if udata.collision_tier > 0:
+			return udata.collision_tier
+		match get_unit_hp_category(udata.unit_id):
+			"boss":
+				return COLLISION_TIER_BOSS
+			"minion":
+				return COLLISION_TIER_MINION
+			_:
+				return COLLISION_TIER_SPECIAL
+	return COLLISION_TIER_MINION
+
+
+## 依物理碰撞等級結算推擠與擠開（高壓低擠開至兩側、同級實體互相碰撞推開、低撞高不可穿透）
+## 回傳 {"pushed_lower": Array, "hit_same_tier": Array, "blocked_by_higher": Array}
+func resolve_tier_push(
+	mover: CharacterBody3D,
+	move_dir_hint: Vector3 = Vector3.ZERO,
+	is_charging: bool = false
+) -> Dictionary:
+	var result: Dictionary = {
+		"pushed_lower": [],
+		"hit_same_tier": [],
+		"blocked_by_higher": [],
+	}
+	if mover == null or not is_instance_valid(mover) or mover.is_queued_for_deletion():
+		return result
+
+	var mover_tier: int = get_unit_collision_tier(mover)
+	var mover_r_v: Variant = mover.get("collision_radius")
+	var mover_r: float = float(mover_r_v) if mover_r_v != null else (0.45 if mover == hero else 0.35)
+	var fwd := Vector3(move_dir_hint.x, 0.0, move_dir_hint.z)
+	var has_fwd: bool = fwd.length_squared() > 0.0025
+	if has_fwd:
+		fwd = fwd.normalized()
+
+	var candidates: Array = []
+	if is_instance_valid(hero) and hero != mover:
+		candidates.append(hero)
+	for u in active_allies:
+		if u != null and u != mover and is_instance_valid(u):
+			candidates.append(u)
+	for u in active_enemies:
+		if u != null and u != mover and is_instance_valid(u):
+			candidates.append(u)
+
+	for other_var in candidates:
+		if not (other_var is Node3D):
+			continue
+		var other: Node3D = other_var as Node3D
+		if other.is_queued_for_deletion():
+			continue
+		if other.has_method("is_alive") and not bool(other.call("is_alive")):
+			continue
+		if other == hero and int(other.get("current_state")) == 8:
+			continue
+		# 主角閃避翻滾或無敵突進斬期間不與其他單位互擠
+		if other == hero and (int(other.get("current_state")) == 3 or (other.has_method("is_ignoring_unit_collision") and bool(other.call("is_ignoring_unit_collision")))):
+			continue
+
+		var other_r_v: Variant = other.get("collision_radius")
+		var other_r: float = float(other_r_v) if other_r_v != null else (0.45 if other == hero else 0.35)
+		var min_dist: float = mover_r + other_r
+		var diff := Vector3(other.global_position.x - mover.global_position.x, 0.0, other.global_position.z - mover.global_position.z)
+		var dist_sq: float = diff.length_squared()
+		if dist_sq >= min_dist * min_dist:
+			continue
+
+		var dist: float = sqrt(dist_sq)
+		var overlap: float = min_dist - dist
+		var n_dir: Vector3
+		if dist > 0.001:
+			n_dir = diff / dist
+		else:
+			var ang: float = float((mover.get_instance_id() ^ other.get_instance_id()) % 360) * PI / 180.0
+			n_dir = Vector3(cos(ang), 0.0, sin(ang))
+
+		var other_tier: int = get_unit_collision_tier(other)
+
+		if mover_tier > other_tier:
+			# 高優先級擠過／往兩側推開低優先級單位（自身不受阻擋）
+			var push_dir: Vector3 = n_dir
+			if has_fwd:
+				var perp := Vector3(-fwd.z, 0.0, fwd.x)
+				var side_dot: float = diff.dot(perp)
+				var side: float = 1.0 if side_dot > 0.02 else (-1.0 if side_dot < -0.02 else (1.0 if (other.get_instance_id() % 2 == 0) else -1.0))
+				push_dir = (perp * side * 0.78 + n_dir * 0.22).normalized()
+			var push_amt: float = overlap + (0.08 if is_charging else 0.04)
+			other.global_position = _clamp_to_arena(other.global_position + push_dir * push_amt, other_r)
+			(result["pushed_lower"] as Array).append(other)
+		elif mover_tier == other_tier:
+			# 同等級：維持實體碰撞（衝鋒中給予些微慣性推擠且不強制中斷）
+			if is_charging:
+				var push_dir: Vector3 = n_dir
+				if has_fwd:
+					var perp := Vector3(-fwd.z, 0.0, fwd.x)
+					var side: float = 1.0 if diff.dot(perp) >= 0.0 else -1.0
+					push_dir = (perp * side * 0.55 + n_dir * 0.45).normalized()
+				other.global_position = _clamp_to_arena(other.global_position + push_dir * (overlap * 0.75), other_r)
+				mover.global_position = _clamp_to_arena(mover.global_position - n_dir * (overlap * 0.25), mover_r)
+			else:
+				other.global_position = _clamp_to_arena(other.global_position + n_dir * (overlap * 0.50), other_r)
+				mover.global_position = _clamp_to_arena(mover.global_position - n_dir * (overlap * 0.50), mover_r)
+			(result["hit_same_tier"] as Array).append(other)
+		else:
+			# 低撞高：不可穿透，將移動者推離高等級單位前方
+			mover.global_position = _clamp_to_arena(mover.global_position - n_dir * (overlap + 0.02), mover_r)
+			(result["blocked_by_higher"] as Array).append(other)
+
+	mover.global_position = _clamp_to_arena(mover.global_position, mover_r)
+	return result
+
+
+func _clamp_to_arena(pos: Vector3, radius: float) -> Vector3:
+	var lim: float = ARENA_HALF_EXTENT - maxf(0.35, radius)
+	return Vector3(clampf(pos.x, -lim, lim), 0.0, clampf(pos.z, -lim, lim))
+
+
+## 即時更新指定類別之血量倍率，並同步縮放場上已存在單位（或玩家）的 Max HP / 當前 HP / 20% 暈眩門檻
 func set_hp_multiplier(category: String, mult: float) -> void:
 	var clamped: float = clampf(mult, 0.25, 5.0)
 	match category:

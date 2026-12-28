@@ -8,6 +8,7 @@ static var _next_aoe_id: int = 1
 
 var aoe_id: int = 0
 var attacker: Variant = null
+var attacker_tier: int = 0
 var source_faction: String = "enemy"
 var radius: float = 2.2
 var telegraph_duration: float = 1.0
@@ -15,9 +16,15 @@ var damage: float = 30.0
 var stun_multiplier: float = 1.0
 var knockback_dist: float = 0.0
 var is_boss_aoe: bool = false
+var dot_total_damage: float = 0.0
+var dot_duration: float = 0.0
+var dot_tick_interval: float = 0.5
 
 var _elapsed: float = 0.0
 var _detonated: bool = false
+var _in_dot_phase: bool = false
+var _dot_elapsed: float = 0.0
+var _dot_tick_acc: float = 0.0
 var _fill_mesh: MeshInstance3D = null
 var _ring_mesh: MeshInstance3D = null
 
@@ -32,12 +39,15 @@ static func spawn(
 	p_damage: float,
 	p_stun_mult: float = 1.0,
 	p_kb: float = 0.0,
-	p_is_boss_aoe: bool = false
+	p_is_boss_aoe: bool = false,
+	p_dot_total_damage: float = 0.0,
+	p_dot_duration: float = 0.0
 ) -> GroundAoeWarning:
 	var warn := GroundAoeWarning.new()
 	warn.aoe_id = _next_aoe_id
 	_next_aoe_id += 1
 	warn.attacker = p_attacker
+	warn.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
 	warn.source_faction = p_faction
 	warn.radius = p_radius
 	warn.telegraph_duration = maxf(0.2, p_telegraph)
@@ -45,9 +55,12 @@ static func spawn(
 	warn.stun_multiplier = p_stun_mult
 	warn.knockback_dist = p_kb
 	warn.is_boss_aoe = p_is_boss_aoe
+	warn.dot_total_damage = maxf(0.0, p_dot_total_damage)
+	warn.dot_duration = maxf(0.0, p_dot_duration)
 	parent.add_child(warn)
 	warn.global_position = Vector3(p_center.x, 0.0, p_center.z)
 	warn.add_to_group("arena_transient_fx")
+	warn.add_to_group("active_ground_aoe")
 	warn._build_visuals()
 	# 生成瞬間廣播唯一 aoe_id，供場上我方 AI 僅擲骰一次（防邊緣抖動）
 	GameEvents.ground_aoe_spawned.emit(warn.aoe_id, warn.global_position, warn.radius, warn.source_faction)
@@ -89,6 +102,9 @@ func _build_visuals() -> void:
 
 
 func _process(delta: float) -> void:
+	if _in_dot_phase:
+		_tick_dot_zone(delta)
+		return
 	if _detonated:
 		return
 	_elapsed += delta
@@ -129,10 +145,29 @@ func _detonate() -> void:
 			)
 			pkt.set_source_position(global_position)
 			pkt.is_boss_aoe = is_boss_aoe
+			if attacker_tier > 0:
+				pkt.attacker_tier = attacker_tier
 			if t3.has_method("receive_damage"):
 				t3.call("receive_damage", pkt)
 
+	# 若帶有持續地面 DoT（如腐化術士 30% 直擊 + 70% 4.0s 地面腐化池），轉為 DoT 區域
+	if dot_total_damage > 0.0 and dot_duration > 0.0:
+		_in_dot_phase = true
+		_dot_elapsed = 0.0
+		_dot_tick_acc = 0.0
+		if is_instance_valid(_fill_mesh):
+			_fill_mesh.scale = Vector3.ONE
+			var fmat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
+			if fmat != null:
+				fmat.albedo_color = Color(0.55, 0.12, 0.72, 0.34)
+		if is_instance_valid(_ring_mesh):
+			var rmat: StandardMaterial3D = (_ring_mesh.mesh as TorusMesh).material as StandardMaterial3D
+			if rmat != null:
+				rmat.albedo_color = Color(0.82, 0.25, 1.0, 0.85)
+		return
+
 	# 短暫引爆閃光後自動清理
+	remove_from_group("active_ground_aoe")
 	if is_instance_valid(_fill_mesh):
 		var mat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
 		if mat != null:
@@ -140,3 +175,65 @@ func _detonate() -> void:
 	var tw := create_tween()
 	tw.tween_interval(0.16)
 	tw.tween_callback(queue_free)
+
+
+func _tick_dot_zone(delta: float) -> void:
+	_dot_elapsed += delta
+	_dot_tick_acc += delta
+
+	if is_instance_valid(_fill_mesh):
+		var fmat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
+		if fmat != null:
+			var pulse: float = 0.26 + 0.10 * (0.5 + 0.5 * sin(_dot_elapsed * 6.0))
+			fmat.albedo_color = Color(0.55, 0.12, 0.72, pulse)
+
+	var ticks_total: float = maxf(1.0, dot_duration / dot_tick_interval)
+	var tick_dmg: float = dot_total_damage / ticks_total
+	while _dot_tick_acc >= dot_tick_interval:
+		_dot_tick_acc -= dot_tick_interval
+		_apply_dot_tick(tick_dmg)
+
+	if _dot_elapsed >= dot_duration:
+		_in_dot_phase = false
+		remove_from_group("active_ground_aoe")
+		var tw := create_tween()
+		if is_instance_valid(_fill_mesh):
+			var fmat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
+			if fmat != null:
+				tw.tween_property(fmat, "albedo_color:a", 0.0, 0.18)
+		else:
+			tw.tween_interval(0.12)
+		tw.tween_callback(queue_free)
+
+
+func _apply_dot_tick(tick_dmg: float) -> void:
+	if tick_dmg <= 0.0:
+		return
+	var target_group: String = "ally_units" if source_faction == "enemy" else "enemy_units"
+	for node in get_tree().get_nodes_in_group(target_group):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var t3 := node as Node3D
+		var tr_val: Variant = t3.get("collision_radius")
+		var target_r: float = float(tr_val) if tr_val != null else 0.45
+		var dist: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if dist <= radius + target_r:
+			var pkt := DamagePacket.create(
+				attacker if is_instance_valid(attacker) else null,
+				source_faction,
+				DamagePacket.AttackType.GROUND_AOE,
+				tick_dmg,
+				0.0,
+				false,
+				0.0,
+				Vector3.ZERO,
+				aoe_id
+			)
+			pkt.set_source_position(global_position)
+			pkt.causes_hitstun = false
+			pkt.hit_style = "dot"
+			pkt.is_boss_aoe = is_boss_aoe
+			if t3.has_method("receive_damage"):
+				t3.call("receive_damage", pkt)

@@ -4,6 +4,7 @@ extends Node3D
 ## 維護局部 hit_targets 去重，屬 AttackType.PROJECTILE（可被英雄看破／精準格擋／招架）。
 
 var attacker: Variant = null
+var attacker_tier: int = 0
 var source_faction: String = "ally"
 var direction: Vector3 = Vector3.RIGHT
 var speed: float = 18.0
@@ -27,6 +28,7 @@ static func spawn_arrow(
 ) -> AiProjectile:
 	var proj := AiProjectile.new()
 	proj.attacker = p_attacker
+	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
 	proj.source_faction = p_faction
 	proj.direction = Vector3(dir.x, 0.0, dir.z).normalized()
 	proj.speed = 18.0 # 企劃書 7.1 節：弓箭 18.0 m/s
@@ -52,6 +54,7 @@ static func spawn_magic_orb(
 ) -> AiProjectile:
 	var proj := AiProjectile.new()
 	proj.attacker = p_attacker
+	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
 	proj.source_faction = p_faction
 	proj.direction = Vector3(dir.x, 0.0, dir.z).normalized()
 	proj.speed = 16.0
@@ -121,6 +124,8 @@ func _physics_process(delta: float) -> void:
 				0.0
 			)
 			pkt.set_source_position(old_pos)
+			if attacker_tier > 0:
+				pkt.attacker_tier = attacker_tier
 			pkt.statuses_to_apply = statuses_to_apply.duplicate(true)
 			if t3.has_method("receive_damage"):
 				t3.call("receive_damage", pkt)

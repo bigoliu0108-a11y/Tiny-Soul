@@ -15,6 +15,10 @@ func _ready() -> void:
 
 
 func _on_damage_number(amount: float, world_pos: Vector3, style: String) -> void:
+	if style == "dodge":
+		_spawn_entry("DODGE", world_pos + Vector3(randf_range(-0.25, 0.25), 0.15, randf_range(-0.15, 0.15)), Color(0.76, 0.97, 1.0, 1.0), 15, 0.80)
+		return
+
 	var txt: String = "+%.0f" % amount if style == "heal" else "%.0f" % amount
 	if amount < 10.0 and amount > 0.0:
 		txt = "+%.1f" % amount if style == "heal" else "%.1f" % amount

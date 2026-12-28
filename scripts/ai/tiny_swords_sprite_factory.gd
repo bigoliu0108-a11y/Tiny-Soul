@@ -6,6 +6,20 @@ extends RefCounted
 static var _cache: Dictionary = {}
 
 
+static func has_sprite_frames(mode: String) -> bool:
+	match mode:
+		"blue_warrior":
+			return ResourceLoader.exists("res://assets/units/blue_warrior/Warrior_Idle.png")
+		"blue_archer":
+			return ResourceLoader.exists("res://assets/units/blue_archer/Archer_Idle.png")
+		"red_warrior":
+			return ResourceLoader.exists("res://assets/units/red_warrior/Warrior_Idle.png")
+		"blue_lancer":
+			return ResourceLoader.exists("res://assets/units/blue_lancer/Lancer_Idle.png")
+		_:
+			return false
+
+
 static func get_sprite_frames(mode: String) -> SpriteFrames:
 	if _cache.has(mode):
 		return _cache[mode] as SpriteFrames
@@ -20,6 +34,15 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 			_add_strip(sf, &"run", "res://assets/units/blue_warrior/Warrior_Run.png", 6, 10.0, true)
 			_add_strip(sf, &"attack", "res://assets/units/blue_warrior/Warrior_Attack1.png", 4, 9.0, false)
 			_add_strip(sf, &"attack2", "res://assets/units/blue_warrior/Warrior_Attack2.png", 4, 9.0, false)
+		"blue_lancer":
+			_add_strip(sf, &"idle", "res://assets/units/blue_lancer/Lancer_Idle.png", 0, 9.0, true)
+			_add_strip(sf, &"run", "res://assets/units/blue_lancer/Lancer_Run.png", 0, 10.0, true)
+			var atk_path: String = "res://assets/units/blue_lancer/Lancer_Right_Attack.png"
+			if not ResourceLoader.exists(atk_path):
+				atk_path = "res://assets/units/blue_lancer/Lancer_Attack.png"
+			if not ResourceLoader.exists(atk_path):
+				atk_path = "res://assets/units/blue_lancer/Lancer_Attack1.png"
+			_add_strip(sf, &"attack", atk_path, 0, 10.0, false)
 		"blue_archer":
 			_add_strip(sf, &"idle", "res://assets/units/blue_archer/Archer_Idle.png", 6, 8.0, true)
 			_add_strip(sf, &"run", "res://assets/units/blue_archer/Archer_Run.png", 4, 9.0, true)
@@ -42,15 +65,22 @@ static func _add_strip(
 	fps: float,
 	loop: bool
 ) -> void:
+	if not ResourceLoader.exists(tex_path):
+		return
 	var tex: Texture2D = load(tex_path) as Texture2D
-	if tex == null or frame_count <= 0:
+	if tex == null:
+		return
+	var count: int = frame_count
+	if count <= 0 and tex.get_height() > 0:
+		count = maxi(1, roundi(float(tex.get_width()) / float(tex.get_height())))
+	if count <= 0:
 		return
 	sf.add_animation(anim_name)
 	sf.set_animation_speed(anim_name, fps)
 	sf.set_animation_loop(anim_name, loop)
-	var fw: float = float(tex.get_width()) / float(frame_count)
+	var fw: float = float(tex.get_width()) / float(count)
 	var fh: float = float(tex.get_height())
-	for i in range(frame_count):
+	for i in range(count):
 		var atlas := AtlasTexture.new()
 		atlas.atlas = tex
 		atlas.region = Rect2(fw * float(i), 0.0, fw, fh)
