@@ -7,37 +7,87 @@ script = ExtResource("1_wd")
 weapon_id = 4
 weapon_name = "細劍+盾槍"
 light_stamina_cost = 7.5
-heavy_stamina_cost = 15.0
+heavy_stamina_cost = 7.5
 primary_range = 2.2
-secondary_range = 4.0
+secondary_range = 4.2
+skill_names = {
+"rmb": "閃步招架",
+"q": "進退交錯步",
+"e": "火藥灑落",
+"r": "全彈齊發"
+}
+skill_cooldowns = {
+"rmb": 1.5,
+"q": 5.0,
+"e": 6.0,
+"r": 10.0
+}
+skill_stamina_costs = {
+"light": 7.5,
+"rmb": 7.5,
+"q": 12.5,
+"e": 10.0,
+"r": 15.0
+}
+attack_durations = {
+"light_1": 0.42,
+"light_2": 0.42,
+"light_3": 0.48,
+"rmb_sidestep": 0.16,
+"rmb_counter_thrust": 0.36,
+"q_step_1": 0.42,
+"q_step_2": 0.40,
+"e_powder": 0.45,
+"r_barrage": 0.55
+}
 move_multipliers = {
 "light_1": 0.8,
 "light_2": 0.9,
 "light_3": 1.1,
+"parry_counter": 1.2,
+"q_step_1": 0.9,
+"q_step_2": 0.8,
+"e_powder": 1.0,
+"powder_spark": 0.8,
+"r_empty": 2.4,
+"r_normal": 2.7,
+"r_special": 3.2,
 "lead_shot": 1.2,
 "special_shot": 1.8
 }
 stun_multipliers = {
 "melee": 1.0,
+"r_barrage": 2.2,
 "lead_shot": 1.0,
 "special_shot": 2.0
 }
 resonance_gains = {
 "light": 2.0,
+"skill": 5.0,
 "parry_success": 5.0,
 "special_point_blank": 9.0,
+"r_special": 9.0,
 "lead_hit": 5.0
 }
 extra_params = {
 "lunge_distance": 1.85,
-"gun_cone_deg": 25.0,
+"gun_cone_deg": 48.0,
 "shotgun_cone_deg": 48.0,
 "shotgun_range": 4.2,
 "shotgun_pellet_beams": 7.0,
-"recoil_distance": 1.65,
+"parry_sidestep_dist": 1.2,
 "parry_total_duration": 0.75,
 "parry_active_window": 0.50,
 "parry_stamina_cost": 7.5,
+"q_step_1_dist": 2.5,
+"q_step_2_dist": 2.2,
+"q_step_2_window": 1.5,
+"e_recoil_dist": 1.6,
+"powder_duration": 6.0,
+"powder_spark_radius": 1.5,
+"r_knockback_dist": 4.0,
+"r_recoil_dist": 3.5,
+"recoil_distance": 1.65,
 "point_blank_ratio": 0.35,
 "mid_ratio": 0.70,
 "point_blank_mult": 1.8,

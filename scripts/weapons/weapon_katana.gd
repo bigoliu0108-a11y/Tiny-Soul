@@ -1,28 +1,55 @@
 class_name WeaponKatana
 extends WeaponBase
-## #0 武士刀（雙手）— 看破與爆發連段（對齊企劃書 5.1 / 9.2 節）
-## 飛梭斬（重構）：長按右鍵（重擊）收刀蓄力並於地面顯示隨時間線性拉長之指向箭頭（3.0m～10.0m），
-## 鬆開後以投射物高速突進；命中敵人即進入無敵 5 連斬並落於安全落點，未命中則衝至箭頭終點停下。
+## #0 武士刀（雙手）— v4 技能化連段、劍切看破與氣刃系統（對齊企劃書 5.1 / 9.2 節）
+## - 左鍵：4 段普攻連斬（1.0x→1.1x→1.3x→1.4x，0ms 出刀，任意時刻可被右鍵 / Q / E / R / Space 取消後搖）
+## - 右鍵：劍切（CD 4.0s / 耐力 15.0，3.0m 突進看破 → 1.0s 真實時間無敵霸體、自動三段斬、+9 共鳴、+1 氣刃）
+## - Q：飛燕斬（CD 4.0s / 耐力 15.0，2.5m 內有敵才後跳，每層氣刃 +1 道獨立 hit_targets 飛行斬擊）
+## - E：飛梭斬（CD 8.0s / 耐力 15.0，0～2.0s 蓄力；3 層氣刃 0s 滿蓄瞬發；hit_counts 單目標上限 3 刀、第 2/3 刀 0.5x）
+## - R：居合單體斬（CD 10.0s / 耐力 20.0，5.0m×1.8m 窄線最近單體；0.30s 看破返還 +1 氣刃並免費追加 1.4x 歸鞘斬）
+## - 氣刃（上限 3 層 / 15.0s / 切離清空）：Q/E/R 消耗全部氣刃，無視且不重設原 CD、固定 0 耐力且無視 stamina<=0。
 
+## 氣刃系統（乘算 Engine.time_scale；切離武士刀強制清空）
+var qi_blade_stacks: int = 0
+var qi_blade_timer: float = 0.0
+
+## 右鍵「劍切」3 次充能制（上限 3/3，單次充能 4.0s 乘算 Engine.time_scale）
+var rmb_max_charges: int = 3
+var rmb_charges: int = 3
+var rmb_recharge_timer: float = 0.0
+
+## 動作內部狀態
 var _move_hit_fired: bool = false
 var _move_dir_locked: Vector3 = Vector3.RIGHT
+var _light_step_active: int = 1
+
+## 看破判定窗（真實時間）與劍切自動三段斬
 var _foresight_window_timer: float = 0.0
 var _foresight_consumed: bool = false
-var _foresight_source_move: String = ""
-var _pending_iai_followup: bool = false
-var _is_charging_iai: bool = false
+var _foresight_source_move: String = ""        # "foresight_cut" / "iai_slash"
+var _counter_chain_step: int = 0               # 0..2 自動三段斬進度
 
-## 飛梭斬（長按重擊蓄力指向技 → 投射物突進 → 命中無敵 5 連斬）
-var _shuttle_phase: String = ""                 # "" / "charge" / "dash" / "chain"
+## Q 飛燕斬多道飛行斬擊（每道各自獨立 hit_targets）
+var _swallow_waves_remaining: int = 0
+var _swallow_emit_timer: float = 0.0
+var _swallow_should_backhop: bool = false
+var _swallow_resonance_awarded: bool = false
+var _active_waves: Array[Dictionary] = []
+
+## E 飛梭斬三階段（charge / dash / chain）
+var _shuttle_phase: String = ""
 var _shuttle_charge_time: float = 0.0
+var _shuttle_max_charge: float = 2.0
 var _shuttle_target_dist: float = 3.0
+var _shuttle_charge_mult: float = 1.0
 var _shuttle_dist_remaining: float = 0.0
-var _shuttle_dash_speed: float = 24.0
+var _shuttle_dash_speed: float = 26.0
 var _shuttle_prev_pos: Vector3 = Vector3.ZERO
-var _shuttle_chain_targets: Array = []          # 5 連斬目標排程（長度最多 5）
-var _shuttle_hit_once_ids: Dictionary = {}      # 記錄首斬／重複斬倍率區分
+var _shuttle_consumed_qi: int = 0
+var _shuttle_max_slashes: int = 5
+var _shuttle_chain_radius: float = 6.5
 var _shuttle_slash_index: int = 0
 var _shuttle_slash_timer: float = 0.0
+var _shuttle_hit_counts: Dictionary = {}       # key: int instance_id -> int count (硬性上限 3 刀)
 var _shuttle_last_target_pos: Vector3 = Vector3.ZERO
 var _shuttle_last_target_radius: float = 0.35
 var _shuttle_resonance_awarded: bool = false
@@ -31,6 +58,70 @@ var _shuttle_shaft_mesh: MeshInstance3D = null
 var _shuttle_head_mesh: MeshInstance3D = null
 var _shuttle_arrow_mat: StandardMaterial3D = null
 
+## R 居合單體斬與看破歸鞘斬
+var _iai_locked_target: Variant = null
+var _iai_qi_scale: float = 1.0
+var _iai_pending_return: bool = false
+var _iai_return_target: Variant = null
+
+
+func setup(p_hero: CharacterBody3D, p_data: WeaponData) -> void:
+	super.setup(p_hero, p_data)
+	rmb_max_charges = maxi(1, int(data.get_param("foresight_max_charges", 3.0))) if data != null else 3
+	rmb_charges = rmb_max_charges
+	rmb_recharge_timer = 0.0
+
+
+func reset_all_cooldowns() -> void:
+	super.reset_all_cooldowns()
+	rmb_charges = rmb_max_charges
+	rmb_recharge_timer = 0.0
+
+
+func tick_background(delta: float) -> void:
+	super.tick_background(delta)
+	_tick_rmb_charges(delta)
+
+
+func _tick_rmb_charges(delta: float) -> void:
+	if is_instance_valid(hero) and bool(hero.get("debug_no_cooldown")):
+		rmb_charges = rmb_max_charges
+		rmb_recharge_timer = 0.0
+		return
+	if rmb_charges >= rmb_max_charges:
+		rmb_recharge_timer = 0.0
+		return
+	var cd_per_charge: float = maxf(0.1, data.get_skill_cd("rmb", 4.0) if data != null else 4.0)
+	if rmb_recharge_timer <= 0.0:
+		rmb_recharge_timer = cd_per_charge
+	rmb_recharge_timer -= delta
+	while rmb_recharge_timer <= 0.0 and rmb_charges < rmb_max_charges:
+		rmb_charges += 1
+		if rmb_charges < rmb_max_charges:
+			rmb_recharge_timer += cd_per_charge
+		else:
+			rmb_recharge_timer = 0.0
+
+
+func on_unequip() -> void:
+	# 透過 F 切離武士刀強制清空氣刃（企劃書 5.1 節）
+	qi_blade_stacks = 0
+	qi_blade_timer = 0.0
+	_clear_all_flying_waves()
+	super.on_unequip()
+
+
+func on_rts_mode_entered() -> void:
+	# H3 防呆：E 飛梭斬蓄力中切入 RTS 安全取消且不扣 CD／耐力／氣刃
+	if _shuttle_phase == "charge":
+		_cancel_shuttle_charge()
+
+
+func on_dodge_started() -> void:
+	if _shuttle_phase == "charge":
+		_clear_shuttle_arrow()
+	super.on_dodge_started()
+
 
 func _reset_transient_state() -> void:
 	super._reset_transient_state()
@@ -38,140 +129,210 @@ func _reset_transient_state() -> void:
 	_foresight_window_timer = 0.0
 	_foresight_consumed = false
 	_foresight_source_move = ""
-	_pending_iai_followup = false
-	_is_charging_iai = false
+	_counter_chain_step = 0
+	_swallow_waves_remaining = 0
+	_swallow_emit_timer = 0.0
+	_swallow_should_backhop = false
+	_swallow_resonance_awarded = false
 	_shuttle_phase = ""
 	_shuttle_charge_time = 0.0
 	_shuttle_target_dist = 3.0
+	_shuttle_charge_mult = 1.0
 	_shuttle_dist_remaining = 0.0
-	_shuttle_chain_targets.clear()
-	_shuttle_hit_once_ids.clear()
+	_shuttle_consumed_qi = 0
 	_shuttle_slash_index = 0
 	_shuttle_slash_timer = 0.0
+	_shuttle_hit_counts.clear()
 	_shuttle_resonance_awarded = false
 	_clear_shuttle_arrow()
+	_iai_locked_target = null
+	_iai_qi_scale = 1.0
+	_iai_pending_return = false
+	_iai_return_target = null
+
+
+func can_cancel_for_dodge() -> bool:
+	if super.can_cancel_for_dodge():
+		return true
+	# 看破自動三段斬與 E 飛梭斬蓄力皆可按 Space 閃避取消（蓄力取消不扣資源與 CD）
+	return current_move_id == "foresight_counter_chain" or _shuttle_phase == "charge"
+
+
+func fill_weapon_resource() -> void:
+	var max_s: int = int(data.get_param("qi_blade_max_stacks", 3.0))
+	qi_blade_stacks = max_s
+	qi_blade_timer = data.get_param("qi_blade_duration", 15.0)
+	emit_hud_telemetry()
 
 
 func handle_input(_delta: float) -> void:
-	# 1. 居合蓄勢期間：放開重擊即拔刀斬擊
-	if _is_charging_iai:
-		if not Input.is_action_pressed("attack_heavy"):
-			_release_iai_slash()
-		return
+	var inp: Dictionary = poll_skill_inputs()
 
-	# 2. 飛梭斬收刀蓄力期間：
-	#    - 前 0.10s 若補按左鍵，無縫轉為「輕+重 劍切」（避免同時按搶拍）
-	#    - 放開右鍵即鎖定方向高速射出
+	# 1. E 飛梭斬蓄力期間：放開 E 即正式扣資源並高速突進
 	if _shuttle_phase == "charge":
-		if _shuttle_charge_time <= CHORD_WINDOW and Input.is_action_just_pressed("attack_light"):
-			_cancel_shuttle_charge()
-			_start_foresight_cut()
-			return
-		if not Input.is_action_pressed("attack_heavy"):
+		if not bool(inp["e_held"]):
 			_launch_shuttle_dash()
 		return
 
-	# 3. 飛梭斬突進或 5 連斬期間不收新指令（結尾 60% 緩衝外）
+	# 2. E 飛梭斬突進或連斬期間鎖定動作
 	if _shuttle_phase == "dash" or _shuttle_phase == "chain":
 		return
 
-	var inp: String = poll_chord_input()
-	if inp.is_empty():
+	# 3. 技能／右鍵隨時可取消左鍵普攻後搖（企劃書 3.2 / 5.1 節）
+	if bool(inp["rmb_just"]):
+		if can_cancel_for_skill_or_dodge():
+			_try_start_foresight_cut()
+		elif is_buffer_window_open():
+			buffered_input = "rmb"
 		return
 
-	if is_busy:
-		if is_buffer_window_open():
-			buffered_input = inp
+	if bool(inp["q_just"]):
+		if can_cancel_for_skill_or_dodge():
+			_try_start_swallow_slash()
+		elif is_buffer_window_open():
+			buffered_input = "q"
 		return
 
-	_execute_input(inp)
+	if bool(inp["e_just"]):
+		if can_cancel_for_skill_or_dodge():
+			_try_start_shuttle_e()
+		elif is_buffer_window_open():
+			buffered_input = "e"
+		return
+
+	if bool(inp["r_just"]):
+		if can_cancel_for_skill_or_dodge():
+			_try_start_iai_single_slash()
+		elif is_buffer_window_open():
+			buffered_input = "r"
+		return
+
+	# 4. 左鍵 4 段普攻連斬（60% 連段預輸入緩衝）
+	if bool(inp["light_just"]):
+		if not is_busy:
+			_try_start_light_attack()
+		elif is_buffer_window_open():
+			buffered_input = "light"
 
 
 func _consume_buffered_input(input_type: String) -> void:
-	_execute_input(input_type)
+	match input_type:
+		"light":
+			_try_start_light_attack()
+		"rmb":
+			_try_start_foresight_cut()
+		"q":
+			_try_start_swallow_slash()
+		"e":
+			_try_start_shuttle_e()
+		"r":
+			_try_start_iai_single_slash()
 
 
-func _execute_input(inp: String) -> void:
-	# 1. 看破成功追擊窗（免耐力 0 消耗，真實時間 1.0s）
-	if has_counter_followup("katana_foresight_cut"):
-		if inp == "light":
-			clear_counter_followup()
-			_start_swallow_slash(true)
-			return
-		elif inp == "heavy" or inp == "light_heavy":
-			clear_counter_followup()
-			_start_spin_slash(false)
-			return
-	elif has_counter_followup("katana_iai"):
-		if inp == "heavy" or inp == "light_heavy":
-			clear_counter_followup()
-			_start_spin_slash(true)
-			return
-
-	# 2. 輕+重（0.1s 緩衝）— 劍切
-	if inp == "light_heavy":
-		_start_foresight_cut()
+## 左鍵：4 段普攻連斬（1.0x → 1.1x → 1.3x → 1.4x，0ms 出刀）
+func _try_start_light_attack() -> void:
+	var cost: float = data.get_skill_stamina("light", 7.5)
+	if not bool(hero.call("spend_stamina", cost)):
 		return
-
-	# 3. 輕攻擊連段（1 → 2 → 3）
-	if inp == "light":
-		_start_light_attack()
-		return
-
-	# 4. 重攻擊依連段階段派生：
-	#    - 連段 1 → 飛燕斬
-	#    - 連段 3 → 居合蓄勢斬
-	#    - 待機 (0) 或連段 2 → 長按右鍵收刀蓄力「飛梭斬」指向技
-	if inp == "heavy":
-		match combo_step:
-			1:
-				_start_swallow_slash(false)
-			3:
-				_start_iai_charge()
-			_:
-				_start_shuttle_charge()
-
-
-func _start_light_attack() -> void:
-	if not hero.call("spend_stamina", data.light_stamina_cost):
-		return
-	combo_step = (combo_step % 3) + 1
+	combo_step = (combo_step % 4) + 1
+	_light_step_active = combo_step
 	_move_dir_locked = get_hero_aim_dir()
 	_move_hit_fired = false
-	start_action("light", &"katana_combo", 0.48, false)
+	var dur: float = data.get_duration("light_%d" % _light_step_active, 0.45)
+	start_action("light_%d" % _light_step_active, &"katana_combo", dur, false, true)
 
 
-func _start_foresight_cut() -> void:
-	if not hero.call("spend_stamina", data.heavy_stamina_cost):
+## 右鍵：劍切（3 次充能制，單次充能 4.0s / 耐力 15.0 / 3.0m 突進全程看破）
+func _try_start_foresight_cut() -> void:
+	var no_cd: bool = is_instance_valid(hero) and bool(hero.get("debug_no_cooldown"))
+	if not no_cd and rmb_charges <= 0:
 		return
+	var cost: float = data.get_skill_stamina("rmb", 15.0)
+	if not bool(hero.call("spend_stamina", cost)):
+		return
+	if is_busy:
+		cancel_current_action_for_override()
+	if not no_cd:
+		var was_full: bool = (rmb_charges >= rmb_max_charges)
+		rmb_charges = maxi(0, rmb_charges - 1)
+		if was_full or rmb_recharge_timer <= 0.0:
+			rmb_recharge_timer = data.get_skill_cd("rmb", 4.0)
 	combo_step = 0
 	_move_dir_locked = get_hero_aim_dir()
 	_move_hit_fired = false
-	_foresight_window_timer = 0.38
+	var dur: float = data.get_duration("rmb_dash", 0.42)
+	_foresight_window_timer = dur
 	_foresight_consumed = false
 	_foresight_source_move = "foresight_cut"
-	start_action("foresight_cut", &"katana_foresight_cut", 0.52, true)
+	start_action("foresight_cut", &"katana_foresight_cut", dur, true, false)
 
 
-func _start_swallow_slash(free_followup: bool) -> void:
-	if not free_followup and not hero.call("spend_stamina", data.heavy_stamina_cost):
-		return
+## Q：飛燕斬（CD 4.0s / 耐力 15.0；氣刃 >= 1 免 CD 免耐並每層 +1 道飛行斬擊）
+func _try_start_swallow_slash() -> void:
+	var use_qi: bool = qi_blade_stacks >= 1
+	if not use_qi:
+		if is_skill_on_cooldown("q"):
+			return
+		var cost: float = data.get_skill_stamina("q", 15.0)
+		if not bool(hero.call("spend_stamina", cost)):
+			return
+		start_cooldown("q")
+
+	if is_busy:
+		cancel_current_action_for_override()
+
+	var consumed_qi: int = _consume_all_qi_blade() if use_qi else 0
 	combo_step = 0
 	_move_dir_locked = get_hero_aim_dir()
 	_move_hit_fired = false
-	start_action("swallow_slash", &"katana_swallow_slash", 0.56, false)
+	_swallow_waves_remaining = 1 + consumed_qi
+	_swallow_emit_timer = 0.08
+	_swallow_resonance_awarded = false
+
+	# 僅當英雄前方或周圍 2.5m 淨距內有敵人時才向後跳開（企劃書 5.1 節）
+	var hop_range: float = data.get_param("swallow_backhop_enemy_range", 2.5)
+	_swallow_should_backhop = false
+	for e in get_enemy_targets():
+		if compute_net_distance(e) <= hop_range:
+			_swallow_should_backhop = true
+			break
+
+	var base_dur: float = data.get_duration("q_swallow", 0.46)
+	var extra_dur: float = float(consumed_qi) * 0.08
+	start_action("swallow_slash", &"katana_swallow_slash", base_dur + extra_dur, false, false)
 
 
-## 開始飛梭斬收刀蓄力（長按右鍵；鬆開時才實際扣耐力並發射，方便前 0.1s 轉劍切）
-func _start_shuttle_charge() -> void:
-	if not bool(hero.call("can_spend_stamina", data.heavy_stamina_cost)):
-		return
+## E：飛梭斬（CD 8.0s / 耐力 15.0；蓄力 0～2.0s，放開才扣資源與 CD；3 層氣刃 0s 滿蓄力瞬發）
+func _try_start_shuttle_e() -> void:
+	var has_qi: bool = qi_blade_stacks >= 1
+	if not has_qi:
+		if is_skill_on_cooldown("e"):
+			return
+		var cost: float = data.get_skill_stamina("e", 15.0)
+		if not bool(hero.call("can_spend_stamina", cost)):
+			return
+
+	if is_busy:
+		cancel_current_action_for_override()
+
 	combo_step = 0
-	_shuttle_phase = "charge"
+	_move_dir_locked = get_hero_aim_dir()
+
+	# H4 定案：3 層氣刃直接 0.0s 滿蓄力瞬發（修正 2.0 - 0.65×3 = 0.05s 誤差）
+	if qi_blade_stacks >= 3:
+		_shuttle_target_dist = data.get_param("shuttle_max_dist", 10.0)
+		_shuttle_charge_mult = data.get_move_mult("shuttle_max", 1.5)
+		_launch_shuttle_dash()
+		return
+
+	var base_t: float = data.get_param("shuttle_charge_time", 2.0)
+	var per_qi: float = data.get_param("shuttle_qi_charge_reduce", 0.65)
+	_shuttle_max_charge = maxf(0.1, base_t - per_qi * float(qi_blade_stacks))
 	_shuttle_charge_time = 0.0
 	_shuttle_target_dist = data.get_param("shuttle_min_dist", 3.0)
-	_move_dir_locked = get_hero_aim_dir()
-	start_action("shuttle_charge", &"katana_iai_charge", 99.0, false)
+	_shuttle_charge_mult = data.get_move_mult("shuttle_min", 1.0)
+	_shuttle_phase = "charge"
+	start_action("shuttle_charge", &"katana_iai_charge", 99.0, false, false)
 	_ensure_shuttle_arrow()
 	_update_shuttle_arrow(_move_dir_locked, _shuttle_target_dist, 0.0)
 
@@ -180,112 +341,136 @@ func _cancel_shuttle_charge() -> void:
 	_shuttle_phase = ""
 	_shuttle_charge_time = 0.0
 	_clear_shuttle_arrow()
-	finish_action()
+	cancel_current_action_for_override()
 
 
-## 鬆開右鍵：將主角以投射物模式高速朝指向箭頭方向射出
 func _launch_shuttle_dash() -> void:
 	_clear_shuttle_arrow()
-	if not bool(hero.call("spend_stamina", data.heavy_stamina_cost)):
-		_shuttle_phase = ""
-		finish_action()
-		return
+
+	# 正式突進瞬間才消耗氣刃或扣耐力與啟動 8.0s CD（不動原 CD 若使用氣刃）
+	var use_qi: bool = qi_blade_stacks >= 1
+	if use_qi:
+		_shuttle_consumed_qi = _consume_all_qi_blade()
+	else:
+		_shuttle_consumed_qi = 0
+		if is_skill_on_cooldown("e"):
+			_shuttle_phase = ""
+			finish_action()
+			return
+		var cost: float = data.get_skill_stamina("e", 15.0)
+		if not bool(hero.call("spend_stamina", cost)):
+			_shuttle_phase = ""
+			finish_action()
+			return
+		start_cooldown("e")
+
 	_move_dir_locked = get_hero_aim_dir()
-	_shuttle_dash_speed = maxf(12.0, data.get_param("shuttle_dash_speed", 24.0))
+	_shuttle_dash_speed = maxf(14.0, data.get_param("shuttle_dash_speed", 26.0))
 	_shuttle_dist_remaining = maxf(data.get_param("shuttle_min_dist", 3.0), _shuttle_target_dist)
 	_shuttle_prev_pos = hero.global_position
+	_shuttle_max_slashes = 5 + 2 * _shuttle_consumed_qi
+	_shuttle_chain_radius = (
+		data.get_param("shuttle_qi_chain_radius", 8.0)
+		if _shuttle_consumed_qi > 0
+		else data.get_param("shuttle_chain_radius", 6.5)
+	)
 	_shuttle_phase = "dash"
 	_shuttle_resonance_awarded = false
-	var dash_dur: float = (_shuttle_dist_remaining / _shuttle_dash_speed) + 0.18
-	start_action("shuttle_dash", &"katana_foresight_cut", dash_dur, true)
-
-
-## 突進途中命中敵人：立即進入無敵 5 連斬狀態
-func _enter_shuttle_chain(primary_target: Node3D) -> void:
-	_shuttle_phase = "chain"
+	var dash_dur: float = (_shuttle_dist_remaining / _shuttle_dash_speed) + 0.20
+	start_action("shuttle_dash", &"katana_foresight_cut", dash_dur, true, false)
 	is_invincible_action = true
-	ignore_unit_bodies_during_action = true
-	action_velocity = Vector3.ZERO
-	_shuttle_chain_targets.clear()
-	_shuttle_hit_once_ids.clear()
-	_shuttle_slash_index = 0
-	_shuttle_slash_timer = 0.0
-	_shuttle_last_target_pos = primary_target.global_position
-	_shuttle_last_target_radius = get_target_radius(primary_target)
-
-	var max_slashes: int = maxi(1, int(data.get_param("rush_max_targets", 5.0)))
-	var chain_radius: float = data.get_param("shuttle_chain_radius", 6.5)
-	var unique_targets: Array[Node3D] = [primary_target]
-
-	var nearby: Array[Node3D] = []
-	for e in get_enemy_targets():
-		if e == primary_target:
-			continue
-		var d: float = Vector2(e.global_position.x - primary_target.global_position.x, e.global_position.z - primary_target.global_position.z).length()
-		if d <= chain_radius:
-			nearby.append(e)
-	nearby.sort_custom(func(a: Node3D, b: Node3D) -> bool:
-		return primary_target.global_position.distance_squared_to(a.global_position) < primary_target.global_position.distance_squared_to(b.global_position)
-	)
-	for e in nearby:
-		if unique_targets.size() >= max_slashes:
-			break
-		unique_targets.append(e)
-
-	# 排滿 5 斬（周圍敵人不足 5 名時循環斬擊現有目標）
-	for i in range(max_slashes):
-		_shuttle_chain_targets.append(unique_targets[i % unique_targets.size()])
-
-	current_move_id = "shuttle_chain"
-	action_elapsed = 0.0
-	action_duration = float(max_slashes) * 0.095 + 0.14
-	if is_instance_valid(hero) and hero.has_method("play_weapon_animation"):
-		hero.call("play_weapon_animation", &"katana_big_spin")
-	spawn_temp_vfx_disc(primary_target.global_position, 1.8, Color(1.0, 0.85, 0.30, 0.72), 0.22)
 
 
-func _start_iai_charge() -> void:
-	if not hero.call("spend_stamina", data.heavy_stamina_cost):
-		return
+## R：居合單體斬（CD 10.0s / 耐力 20.0；5.0m×寬 1.8m 最近單體；0.30s 看破返還 +1 氣刃＋免費歸鞘斬 1.4x）
+func _try_start_iai_single_slash() -> void:
+	var use_qi: bool = qi_blade_stacks >= 1
+	if not use_qi:
+		if is_skill_on_cooldown("r"):
+			return
+		var cost: float = data.get_skill_stamina("r", 20.0)
+		if not bool(hero.call("spend_stamina", cost)):
+			return
+		start_cooldown("r")
+
+	if is_busy:
+		cancel_current_action_for_override()
+
+	var consumed_qi: int = _consume_all_qi_blade() if use_qi else 0
+	match consumed_qi:
+		1:
+			_iai_qi_scale = data.get_param("iai_qi_1_mult", 1.3)
+		2:
+			_iai_qi_scale = data.get_param("iai_qi_2_mult", 1.6)
+		3:
+			_iai_qi_scale = data.get_param("iai_qi_3_mult", 2.0)
+		_:
+			_iai_qi_scale = 1.0
+
 	combo_step = 0
-	_is_charging_iai = true
-	_move_dir_locked = get_hero_aim_dir()
-	start_action("iai_charge", &"katana_iai_charge", 99.0, false)
-
-
-func _release_iai_slash() -> void:
-	_is_charging_iai = false
 	_move_dir_locked = get_hero_aim_dir()
 	_move_hit_fired = false
+	_iai_locked_target = _find_nearest_enemy_in_narrow_line(
+		hero.global_position,
+		_move_dir_locked,
+		data.get_param("iai_lock_range", 5.0),
+		data.get_param("iai_lock_half_width", 0.9)
+	)
+	_iai_pending_return = false
+	_iai_return_target = _iai_locked_target
+
+	# 拔刀起始 0.30s（真實時間）具看破窗
 	_foresight_window_timer = data.get_param("iai_foresight_window", 0.30)
 	_foresight_consumed = false
 	_foresight_source_move = "iai_slash"
-	_pending_iai_followup = false
-	start_action("iai_slash", &"katana_iai_slash", 0.64, false)
+
+	var dur: float = data.get_duration("r_iai", 0.62)
+	start_action("iai_slash", &"katana_iai_slash", dur, false, false)
 
 
-func _start_spin_slash(is_big: bool) -> void:
-	# 看破專屬派生技一律免耐力（0 消耗）
-	combo_step = 0
-	_move_dir_locked = get_hero_aim_dir()
+func _start_iai_return_slash() -> void:
 	_move_hit_fired = false
-	var move_key: String = "big_spin_slash" if is_big else "spin_slash"
-	start_action(move_key, &"katana_big_spin", 0.62 if is_big else 0.54, false)
+	_move_dir_locked = get_hero_aim_dir()
+	var dur: float = data.get_duration("r_return", 0.42)
+	start_action("iai_return_slash", &"katana_big_spin", dur, true, false)
+	is_invincible_action = true
+
+
+func _add_qi_blade(amount: int) -> void:
+	var max_s: int = int(data.get_param("qi_blade_max_stacks", 3.0))
+	qi_blade_stacks = mini(max_s, qi_blade_stacks + amount)
+	qi_blade_timer = data.get_param("qi_blade_duration", 15.0)
+	if is_instance_valid(hero):
+		GameEvents.counter_triggered.emit("氣刃 %d/%d" % [qi_blade_stacks, max_s], hero.global_position + Vector3(0.0, 2.45, 0.0))
+
+
+func _consume_all_qi_blade() -> int:
+	var n: int = qi_blade_stacks
+	qi_blade_stacks = 0
+	qi_blade_timer = 0.0
+	return n
 
 
 func _tick_weapon(delta: float, unscaled_dt: float) -> void:
+	# 右鍵劍切 3 次充能背景倒數（乘算 Engine.time_scale）
+	_tick_rmb_charges(delta)
+
+	# 氣刃計時（乘算 Engine.time_scale）
+	if qi_blade_stacks > 0:
+		qi_blade_timer -= delta
+		if qi_blade_timer <= 0.0:
+			qi_blade_stacks = 0
+			qi_blade_timer = 0.0
+
 	# 看破判定窗採真實時間（不乘 Engine.time_scale）
 	if _foresight_window_timer > 0.0:
 		_foresight_window_timer = maxf(0.0, _foresight_window_timer - unscaled_dt)
 
+	# 持續推進已發射之 Q 飛燕斬飛行斬波（即使動作結束仍飛完全程）
+	_tick_flying_waves(delta)
+
 	if not is_busy:
 		return
 
-	if _is_charging_iai:
-		action_velocity = Vector3.ZERO
-		return
-
-	# 飛梭斬三階段專屬流程
 	if _shuttle_phase == "charge":
 		_tick_shuttle_charge(delta)
 		return
@@ -298,57 +483,236 @@ func _tick_weapon(delta: float, unscaled_dt: float) -> void:
 
 	action_elapsed += delta
 	match current_move_id:
-		"light":
-			action_velocity = _move_dir_locked * 1.4 if action_elapsed < 0.18 else Vector3.ZERO
-			if not _move_hit_fired and action_elapsed >= 0.18:
+		"light_1", "light_2", "light_3", "light_4":
+			action_velocity = _move_dir_locked * 1.6 if action_elapsed < 0.14 else Vector3.ZERO
+			if not _move_hit_fired and action_elapsed >= 0.10:
 				_move_hit_fired = true
-				_fire_sector_slash("light", data.primary_range, 65.0, data.get_stun_mult("default", 1.0), data.get_resonance_gain("light", 2.0), 0.0, Color(1.0, 0.35, 0.35, 0.45))
+				var mult_key: String = "light_%d" % _light_step_active
+				var mult_val: float = data.get_move_mult(mult_key, 1.0)
+				var col: Color = Color(1.0, 0.42, 0.35, 0.48) if _light_step_active < 4 else Color(1.0, 0.72, 0.25, 0.62)
+				_fire_sector_slash_raw(mult_val, "普攻%d" % _light_step_active, data.primary_range, 68.0, data.get_stun_mult("default", 1.0), data.get_resonance_gain("light", 2.0), 0.0, col)
 
 		"foresight_cut":
 			var dash_dist: float = data.get_param("foresight_dash_dist", 3.0)
-			action_velocity = _move_dir_locked * (dash_dist / 0.34) if action_elapsed < 0.34 else Vector3.ZERO
-			if not _move_hit_fired and action_elapsed >= 0.14:
+			var dash_t: float = maxf(0.18, action_duration * 0.78)
+			action_velocity = _move_dir_locked * (dash_dist / dash_t) if action_elapsed < dash_t else Vector3.ZERO
+			if not _move_hit_fired and action_elapsed >= 0.12:
 				_move_hit_fired = true
-				_fire_sector_slash("foresight_cut", data.primary_range, 55.0, data.get_stun_mult("default", 1.0), data.get_resonance_gain("heavy", 5.0), 0.0, Color(1.0, 0.55, 0.25, 0.55))
+				_fire_sector_slash_raw(data.get_move_mult("foresight_cut", 0.7), "劍切", data.primary_range, 58.0, data.get_stun_mult("default", 1.0), data.get_resonance_gain("skill", 5.0), 0.0, Color(1.0, 0.55, 0.25, 0.55))
+
+		"foresight_counter_chain":
+			# 看破自動三段連續斬擊（0.5x + 0.6x + 0.7x，每段清空 hit_targets，全程無敵霸體）
+			action_velocity = _move_dir_locked * 1.8 if action_elapsed < 0.72 else Vector3.ZERO
+			var t1: float = 0.12
+			var t2: float = 0.40
+			var t3: float = 0.68
+			if _counter_chain_step == 0 and action_elapsed >= t1:
+				_counter_chain_step = 1
+				hit_targets.clear()
+				hero.call("play_weapon_animation", &"katana_combo")
+				_fire_sector_slash_raw(data.get_move_mult("foresight_hit_1", 0.5), "看破一閃", 2.9, 130.0, 1.0, 0.0, 0.0, Color(1.0, 0.88, 0.30, 0.58), "crit")
+			elif _counter_chain_step == 1 and action_elapsed >= t2:
+				_counter_chain_step = 2
+				hit_targets.clear()
+				hero.call("play_weapon_animation", &"katana_foresight_cut")
+				_fire_sector_slash_raw(data.get_move_mult("foresight_hit_2", 0.6), "看破二連", 3.0, 150.0, 1.0, 0.0, 0.0, Color(1.0, 0.80, 0.22, 0.62), "crit")
+			elif _counter_chain_step == 2 and action_elapsed >= t3:
+				_counter_chain_step = 3
+				hit_targets.clear()
+				hero.call("play_weapon_animation", &"katana_big_spin")
+				_fire_sector_slash_raw(data.get_move_mult("foresight_hit_3", 0.7), "看破終斬", 3.3, 180.0, 1.0, 0.0, 1.5, Color(1.0, 0.92, 0.35, 0.72), "crit")
 
 		"swallow_slash":
-			action_velocity = -_move_dir_locked * (2.0 / 0.32) if action_elapsed < 0.32 else Vector3.ZERO
-			if not _move_hit_fired and action_elapsed >= 0.20:
-				_move_hit_fired = true
-				_fire_swallow_wave()
+			if _swallow_should_backhop and action_elapsed < 0.26:
+				action_velocity = -_move_dir_locked * (2.2 / 0.26)
+			else:
+				action_velocity = Vector3.ZERO
+			if _swallow_waves_remaining > 0:
+				_swallow_emit_timer -= delta
+				if _swallow_emit_timer <= 0.0:
+					_spawn_swallow_wave(_swallow_waves_remaining)
+					_swallow_waves_remaining -= 1
+					_swallow_emit_timer = 0.08
 
 		"iai_slash":
-			action_velocity = _move_dir_locked * 3.8 if action_elapsed < 0.18 else Vector3.ZERO
-			if not _move_hit_fired and action_elapsed >= 0.20:
+			action_velocity = _move_dir_locked * 3.5 if action_elapsed < 0.20 else Vector3.ZERO
+			if not _move_hit_fired and action_elapsed >= 0.22:
 				_move_hit_fired = true
-				_fire_sector_slash("iai_slash", 3.6, 100.0, data.get_stun_mult("iai_slash", 1.5), data.get_resonance_gain("heavy", 5.0), 1.5, Color(1.0, 0.2, 0.2, 0.65), "crit")
+				_execute_iai_single_hit()
 
-		"spin_slash", "big_spin_slash":
-			var is_big: bool = current_move_id == "big_spin_slash"
-			action_velocity = Vector3.ZERO
-			if not _move_hit_fired and action_elapsed >= 0.20:
+		"iai_return_slash":
+			# 歸鞘斬（+1.4x，不重複乘算氣刃倍率，期間無敵且清空 hit_targets）
+			action_velocity = -_move_dir_locked * 2.0 if action_elapsed < 0.16 else Vector3.ZERO
+			if not _move_hit_fired and action_elapsed >= 0.14:
 				_move_hit_fired = true
-				var rng_val: float = 3.6 if is_big else 3.0
-				var stun_m: float = 1.5 if is_big else 1.0
-				_fire_sector_slash(current_move_id, rng_val, 180.0, stun_m, data.get_resonance_gain("heavy", 5.0), 3.0 if is_big else 1.5, Color(1.0, 0.85, 0.25, 0.65), "crit")
+				_execute_iai_return_hit()
 
 	if action_elapsed >= action_duration:
-		var was_iai: bool = current_move_id == "iai_slash"
-		finish_action()
-		# 居合看破：照常打完拔刀斬擊後，再開 1.0s 真實時間追擊窗（企劃書 5.1 節）
-		if was_iai and _pending_iai_followup:
-			_pending_iai_followup = false
-			open_counter_followup("katana_iai", data.get_param("followup_window", 1.0), true)
+		var trigger_return: bool = (current_move_id == "iai_slash" and _iai_pending_return)
+		_iai_pending_return = false
+		if trigger_return:
+			_start_iai_return_slash()
+		else:
+			finish_action()
 
 
+## Q 飛燕斬：生成朝前凸出之半月圓弧飛行斬擊波（寬度 2.0x，各自維護獨立 hit_targets）
+func _spawn_swallow_wave(remaining_idx: int) -> void:
+	if not is_instance_valid(hero) or hero.get_parent() == null:
+		return
+	var speed: float = data.get_param("swallow_wave_speed", 20.0)
+	var max_dist: float = data.get_param("swallow_wave_range", 7.5)
+	var half_width: float = data.get_param("swallow_wave_half_width", 1.44)
+	var arc_depth: float = data.get_param("swallow_wave_arc_depth", 0.65)
+	var spread_angle: float = 0.0
+	if remaining_idx > 1:
+		# 連發同時帶極小交替微角讓視覺上每道圓弧斬波清楚可辨
+		spread_angle = deg_to_rad(3.5 if (remaining_idx % 2 == 0) else -3.5)
+	var dir: Vector3 = _move_dir_locked.rotated(Vector3.UP, spread_angle).normalized()
+
+	var mesh_inst := MeshInstance3D.new()
+	mesh_inst.mesh = _build_swallow_crescent_mesh(half_width, arc_depth)
+	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mesh_inst.add_to_group("arena_transient_fx")
+	hero.get_parent().add_child(mesh_inst)
+
+	var start_pos := Vector3(hero.global_position.x, 0.85, hero.global_position.z) + dir * 0.65
+	mesh_inst.global_position = start_pos
+	mesh_inst.rotation.y = atan2(dir.x, dir.z)
+
+	_active_waves.append({
+		"pos": start_pos,
+		"dir": dir,
+		"speed": speed,
+		"traveled": 0.0,
+		"max_dist": max_dist,
+		"half_width": half_width,
+		"arc_depth": arc_depth,
+		"hit_targets": [],  # 每道斬波完全獨立的去重名單
+		"mesh": mesh_inst,
+		"dmg": get_hero_base_attack() * data.get_move_mult("swallow_slash", 0.8),
+	})
+
+
+## 建構朝 +Z 方向凸出之半月形圓弧斬波 Mesh（視覺總寬 2 * half_width ≈ 2.88m）
+func _build_swallow_crescent_mesh(half_width: float, arc_depth: float) -> ArrayMesh:
+	var segments: int = 16
+	var thickness: float = 0.42
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	for i in range(segments):
+		var t0: float = -1.0 + 2.0 * (float(i) / float(segments))
+		var t1: float = -1.0 + 2.0 * (float(i + 1) / float(segments))
+		var x0: float = t0 * half_width
+		var x1: float = t1 * half_width
+		var c0: float = cos(t0 * PI * 0.5)
+		var c1: float = cos(t1 * PI * 0.5)
+
+		# 朝前（+Z）凸出之外弧與收尖之內弧，形成銳利半月刃形
+		var z_front_0: float = arc_depth * c0
+		var z_front_1: float = arc_depth * c1
+		var z_back_0: float = z_front_0 - thickness * maxf(0.12, c0)
+		var z_back_1: float = z_front_1 - thickness * maxf(0.12, c1)
+
+		var f0 := Vector3(x0, 0.02, z_front_0)
+		var f1 := Vector3(x1, 0.02, z_front_1)
+		var b0 := Vector3(x0, 0.02, z_back_0)
+		var b1 := Vector3(x1, 0.02, z_back_1)
+
+		st.add_vertex(b0)
+		st.add_vertex(f0)
+		st.add_vertex(f1)
+		st.add_vertex(b0)
+		st.add_vertex(f1)
+		st.add_vertex(b1)
+
+	var arr_mesh: ArrayMesh = st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = Color(1.0, 0.36, 0.44, 0.88)
+	arr_mesh.surface_set_material(0, mat)
+	return arr_mesh
+
+
+func _tick_flying_waves(delta: float) -> void:
+	if _active_waves.is_empty():
+		return
+	var keep: Array[Dictionary] = []
+	for w in _active_waves:
+		var step: float = float(w["speed"]) * delta
+		var old_p: Vector3 = w["pos"] as Vector3
+		var dir: Vector3 = w["dir"] as Vector3
+		var new_p: Vector3 = old_p + dir * step
+		w["pos"] = new_p
+		w["traveled"] = float(w["traveled"]) + step
+
+		var mesh_node: Variant = w["mesh"]
+		if mesh_node != null and is_instance_valid(mesh_node):
+			(mesh_node as Node3D).global_position = new_p
+
+		var wave_hits: Array = w["hit_targets"] as Array
+		var half_w: float = float(w["half_width"])
+		var arc_d: float = float(w["arc_depth"])
+		var fwd2 := Vector2(dir.x, dir.z).normalized()
+		var right2 := Vector2(-fwd2.y, fwd2.x)
+		var curr2 := Vector2(new_p.x, new_p.z)
+
+		for e in get_enemy_targets():
+			if wave_hits.has(e):
+				continue
+			var tr: float = get_target_radius(e)
+			var rel := Vector2(e.global_position.x, e.global_position.z) - curr2
+			var lat: float = absf(rel.dot(right2))
+			if lat > half_w + tr:
+				continue
+			# 依橫向位置計算該處朝前凸出弧線之縱向範圍，涵蓋本幀位移掃過區間防穿模
+			var norm_lat: float = clampf(lat / maxf(0.1, half_w), 0.0, 1.0)
+			var local_bulge: float = arc_d * cos(norm_lat * PI * 0.5)
+			var lon: float = rel.dot(fwd2)
+			var min_lon: float = local_bulge - 0.42 - step - tr
+			var max_lon: float = local_bulge + 0.25 + tr
+			if lon >= min_lon and lon <= max_lon:
+				wave_hits.append(e)
+				var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.PROJECTILE, float(w["dmg"]), 1.0, true, 0.0)
+				pkt.set_source_position(old_p)
+				if e.has_method("receive_damage"):
+					var dealt: float = float(e.call("receive_damage", pkt))
+					if e.has_method("set_last_hit_note"):
+						e.call("set_last_hit_note", "飛燕斬 0.8x")
+					if dealt > 0.0 and not _swallow_resonance_awarded:
+						_swallow_resonance_awarded = true
+						hero.call("add_resonance", data.get_resonance_gain("skill", 5.0))
+
+		if float(w["traveled"]) >= float(w["max_dist"]):
+			if mesh_node != null and is_instance_valid(mesh_node):
+				(mesh_node as Node).queue_free()
+		else:
+			keep.append(w)
+	_active_waves = keep
+
+
+func _clear_all_flying_waves() -> void:
+	for w in _active_waves:
+		var mesh_node: Variant = w.get("mesh")
+		if mesh_node != null and is_instance_valid(mesh_node):
+			(mesh_node as Node).queue_free()
+	_active_waves.clear()
+
+
+## E 飛梭斬蓄力（0～max_charge：線性拉長 3.0m→10.0m 並提升倍率 1.0x→1.5x）
 func _tick_shuttle_charge(delta: float) -> void:
 	action_velocity = Vector3.ZERO
 	var min_d: float = data.get_param("shuttle_min_dist", 3.0)
 	var max_d: float = data.get_param("shuttle_max_dist", 10.0)
-	var max_t: float = maxf(0.2, data.get_param("shuttle_charge_time", 1.0))
-	_shuttle_charge_time = minf(max_t, _shuttle_charge_time + delta)
-	var ratio: float = clampf(_shuttle_charge_time / max_t, 0.0, 1.0)
+	var min_m: float = data.get_move_mult("shuttle_min", 1.0)
+	var max_m: float = data.get_move_mult("shuttle_max", 1.5)
+	_shuttle_charge_time = minf(_shuttle_max_charge, _shuttle_charge_time + delta)
+	var ratio: float = clampf(_shuttle_charge_time / maxf(0.05, _shuttle_max_charge), 0.0, 1.0)
 	_shuttle_target_dist = lerpf(min_d, max_d, ratio)
+	_shuttle_charge_mult = lerpf(min_m, max_m, ratio)
 	_move_dir_locked = get_hero_aim_dir()
 	_update_shuttle_arrow(_move_dir_locked, _shuttle_target_dist, ratio)
 
@@ -358,7 +722,7 @@ func _tick_shuttle_dash(delta: float) -> void:
 	var curr_pos: Vector3 = hero.global_position
 	var hit_enemy: Node3D = _find_enemy_on_dash_segment(_shuttle_prev_pos, curr_pos)
 	if hit_enemy != null:
-		spawn_temp_vfx_beam(_shuttle_prev_pos + Vector3(0.0, 0.85, 0.0), hit_enemy.global_position + Vector3(0.0, 0.85, 0.0), 0.45, Color(1.0, 0.35, 0.45, 0.80), 0.20)
+		spawn_temp_vfx_beam(_shuttle_prev_pos + Vector3(0.0, 0.85, 0.0), hit_enemy.global_position + Vector3(0.0, 0.85, 0.0), 0.48, Color(1.0, 0.35, 0.45, 0.85), 0.22)
 		_enter_shuttle_chain(hit_enemy)
 		return
 
@@ -367,11 +731,10 @@ func _tick_shuttle_dash(delta: float) -> void:
 		spawn_temp_vfx_beam(_shuttle_prev_pos + Vector3(0.0, 0.80, 0.0), curr_pos + Vector3(0.0, 0.80, 0.0), 0.28, Color(1.0, 0.42, 0.55, 0.55), 0.14)
 	_shuttle_prev_pos = curr_pos
 
-	# 依剩餘距離驅動投射物突進（最後一小步夾緊避免超過箭頭終點；起手首幀不誤觸上一幀貼牆狀態）
 	var step_dist: float = _shuttle_dash_speed * delta
 	if _shuttle_dist_remaining <= 0.0 or (action_elapsed > 0.04 and hero.is_on_wall()):
-		# 未命中保底：安全停在終點，絕不卡住狀態機
 		action_velocity = Vector3.ZERO
+		is_invincible_action = false
 		_shuttle_phase = ""
 		finish_action()
 		return
@@ -381,90 +744,239 @@ func _tick_shuttle_dash(delta: float) -> void:
 	_shuttle_dist_remaining = maxf(0.0, _shuttle_dist_remaining - step_dist)
 
 
+func _enter_shuttle_chain(primary_target: Node3D) -> void:
+	_shuttle_phase = "chain"
+	is_invincible_action = true
+	ignore_unit_bodies_during_action = true
+	action_velocity = Vector3.ZERO
+	_shuttle_hit_counts.clear()
+	_shuttle_slash_index = 0
+	_shuttle_slash_timer = 0.0
+	_shuttle_last_target_pos = primary_target.global_position
+	_shuttle_last_target_radius = get_target_radius(primary_target)
+	current_move_id = "shuttle_chain"
+	action_elapsed = 0.0
+	action_duration = float(_shuttle_max_slashes) * 0.09 + 0.16
+	hero.call("play_weapon_animation", &"katana_big_spin")
+	spawn_temp_vfx_disc(primary_target.global_position, 1.9, Color(1.0, 0.85, 0.30, 0.72), 0.22)
+	# 首刀直接鎖定觸發目標
+	_execute_single_shuttle_slash(primary_target)
+
+
 func _tick_shuttle_chain(delta: float) -> void:
 	action_elapsed += delta
 	action_velocity = Vector3.ZERO
 	_shuttle_slash_timer -= delta
 
-	if _shuttle_slash_index < _shuttle_chain_targets.size() and _shuttle_slash_timer <= 0.0:
-		var target: Node3D = _pick_alive_chain_target(_shuttle_slash_index)
-		_shuttle_slash_index += 1
-		_shuttle_slash_timer = 0.085
-
-		if target == null:
+	if _shuttle_slash_index < _shuttle_max_slashes and _shuttle_slash_timer <= 0.0:
+		var next_target: Node3D = _pick_next_shuttle_target()
+		if next_target == null:
+			# H4 定案：所有候選目標皆達 3 刀硬性上限或已清空 → 立即安全結束並落位
 			_finish_shuttle_chain()
 			return
+		_execute_single_shuttle_slash(next_target)
 
-		var prev_p: Vector3 = hero.global_position + Vector3(0.0, 0.85, 0.0)
-		var tgt_pos: Vector3 = target.global_position
-		var tgt_r: float = get_target_radius(target)
-		_shuttle_last_target_pos = tgt_pos
-		_shuttle_last_target_radius = tgt_r
-
-		# 瞬移至目標側前方進行快速連鎖斬擊
-		var side_angle: float = float(_shuttle_slash_index) * 1.25
-		var offset_dir := Vector3(cos(side_angle), 0.0, sin(side_angle))
-		var slash_pos := _clamp_safe_hero_pos(tgt_pos + offset_dir * (HERO_COLLISION_RADIUS + tgt_r + 0.35))
-		hero.global_position = slash_pos
-
-		spawn_temp_vfx_beam(prev_p, tgt_pos + Vector3(0.0, 0.85, 0.0), 0.42, Color(1.0, 0.25, 0.48, 0.88), 0.22)
-		spawn_temp_vfx_disc(tgt_pos, 1.25, Color(1.0, 0.85, 0.35, 0.55), 0.16)
-		if is_instance_valid(hero) and hero.has_method("play_weapon_animation"):
-			hero.call("play_weapon_animation", &"katana_big_spin" if _shuttle_slash_index == _shuttle_chain_targets.size() else &"katana_foresight_cut")
-
-		# 首斬滿倍率、同目標重複斬擊採 repeat_ratio（0.6x）
-		var tid: int = target.get_instance_id()
-		var is_repeat: bool = _shuttle_hit_once_ids.has(tid)
-		_shuttle_hit_once_ids[tid] = true
-		var base_mult: float = data.get_move_mult("rush_slash", 1.1)
-		var mult: float = base_mult * (data.get_param("shuttle_repeat_ratio", 0.6) if is_repeat else 1.0)
-		var stun_m: float = 0.6 if is_repeat else 1.0
-		var dmg: float = get_hero_base_attack() * mult
-		var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, dmg, stun_m, true, 0.0)
-		pkt.set_source_position(hero.global_position)
-		pkt.hit_style = "crit" if _shuttle_slash_index == _shuttle_chain_targets.size() else "normal"
-		if target.has_method("receive_damage"):
-			var dealt: float = float(target.call("receive_damage", pkt))
-			if target.has_method("set_last_hit_note"):
-				target.call("set_last_hit_note", "飛梭斬 %d/%d" % [_shuttle_slash_index, _shuttle_chain_targets.size()])
-			if dealt > 0.0 and not _shuttle_resonance_awarded:
-				_shuttle_resonance_awarded = true
-				hero.call("add_resonance", data.get_resonance_gain("heavy", 5.0))
-
-	if _shuttle_slash_index >= _shuttle_chain_targets.size() and _shuttle_slash_timer <= 0.0:
+	if _shuttle_slash_index >= _shuttle_max_slashes and _shuttle_slash_timer <= 0.0:
 		_finish_shuttle_chain()
 
 
-func _pick_alive_chain_target(idx: int) -> Node3D:
-	if idx < _shuttle_chain_targets.size():
-		var cand: Variant = _shuttle_chain_targets[idx]
-		if cand != null and is_instance_valid(cand) and cand is Node3D:
-			var n3: Node3D = cand as Node3D
-			if not n3.is_queued_for_deletion() and (not n3.has_method("is_alive") or bool(n3.call("is_alive"))):
-				return n3
-	# 若排定目標已死，回退搜尋附近仍存活之敵人
-	var chain_radius: float = data.get_param("shuttle_chain_radius", 6.5)
+func _pick_next_shuttle_target() -> Node3D:
+	var single_cap: int = int(data.get_param("shuttle_single_target_cap", 3.0))
 	var best: Node3D = null
-	var best_d_sq: float = chain_radius * chain_radius
+	var best_hits: int = 999
+	var best_dist_sq: float = INF
+	var r_sq: float = _shuttle_chain_radius * _shuttle_chain_radius
 	for e in get_enemy_targets():
+		var tid: int = e.get_instance_id()
+		var cnt: int = int(_shuttle_hit_counts.get(tid, 0))
+		if cnt >= single_cap:
+			continue
 		var d_sq: float = _shuttle_last_target_pos.distance_squared_to(e.global_position)
-		if d_sq <= best_d_sq:
-			best_d_sq = d_sq
+		if d_sq > r_sq:
+			continue
+		# 優先分散斬擊 hit_counts 較少之不同目標，其次選最近者
+		if cnt < best_hits or (cnt == best_hits and d_sq < best_dist_sq):
+			best_hits = cnt
+			best_dist_sq = d_sq
 			best = e
 	return best
 
 
+func _execute_single_shuttle_slash(target: Node3D) -> void:
+	_shuttle_slash_index += 1
+	_shuttle_slash_timer = 0.085
+
+	var prev_p: Vector3 = hero.global_position + Vector3(0.0, 0.85, 0.0)
+	var tgt_pos: Vector3 = target.global_position
+	var tgt_r: float = get_target_radius(target)
+	_shuttle_last_target_pos = tgt_pos
+	_shuttle_last_target_radius = tgt_r
+
+	var side_angle: float = float(_shuttle_slash_index) * 1.25
+	var offset_dir := Vector3(cos(side_angle), 0.0, sin(side_angle))
+	hero.global_position = _clamp_safe_hero_pos(tgt_pos + offset_dir * (HERO_COLLISION_RADIUS + tgt_r + 0.35))
+
+	spawn_temp_vfx_beam(prev_p, tgt_pos + Vector3(0.0, 0.85, 0.0), 0.42, Color(1.0, 0.25, 0.48, 0.88), 0.22)
+	spawn_temp_vfx_disc(tgt_pos, 1.30, Color(1.0, 0.85, 0.35, 0.55), 0.16)
+	hero.call("play_weapon_animation", &"katana_big_spin" if _shuttle_slash_index == _shuttle_max_slashes else &"katana_foresight_cut")
+
+	var tid: int = target.get_instance_id()
+	var prev_hits: int = int(_shuttle_hit_counts.get(tid, 0))
+	_shuttle_hit_counts[tid] = prev_hits + 1
+
+	# 首刀滿蓄力倍率（1.0x～1.5x）；第 2、3 刀固定乘 0.5x（企劃書 5.1 節）
+	var repeat_ratio: float = data.get_param("shuttle_repeat_ratio", 0.5)
+	var final_mult: float = _shuttle_charge_mult * (repeat_ratio if prev_hits >= 1 else 1.0)
+	var dmg: float = get_hero_base_attack() * final_mult
+	var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, dmg, data.get_stun_mult("default", 1.0), true, 0.0)
+	pkt.set_source_position(hero.global_position)
+	pkt.hit_style = "crit" if prev_hits == 0 else "normal"
+	if target.has_method("receive_damage"):
+		var dealt: float = float(target.call("receive_damage", pkt))
+		if target.has_method("set_last_hit_note"):
+			target.call("set_last_hit_note", "飛梭斬 %d/%d (目標#%d)" % [_shuttle_slash_index, _shuttle_max_slashes, prev_hits + 1])
+		if dealt > 0.0 and not _shuttle_resonance_awarded:
+			_shuttle_resonance_awarded = true
+			hero.call("add_resonance", data.get_resonance_gain("skill", 5.0))
+
+
 func _finish_shuttle_chain() -> void:
-	# 5 連斬結束：落於最後一名敵人沿原本衝刺方向之前方安全落點
 	var landing_dist: float = HERO_COLLISION_RADIUS + _shuttle_last_target_radius + 0.85
 	var safe_pos: Vector3 = _clamp_safe_hero_pos(_shuttle_last_target_pos + _move_dir_locked * landing_dist)
 	hero.global_position = safe_pos
 	spawn_temp_vfx_disc(safe_pos, 1.4, Color(1.0, 0.90, 0.45, 0.55), 0.20)
 	_shuttle_phase = ""
-	_shuttle_chain_targets.clear()
-	_shuttle_hit_once_ids.clear()
+	_shuttle_hit_counts.clear()
 	is_invincible_action = false
 	finish_action()
+
+
+## R 居合單體斬：5.0m × 寬 1.8m（半寬 0.9m）窄線最近單體
+func _find_nearest_enemy_in_narrow_line(origin: Vector3, forward: Vector3, max_len: float, half_width: float) -> Node3D:
+	var fwd := Vector2(forward.x, forward.z).normalized()
+	var right := Vector2(-fwd.y, fwd.x)
+	var orig := Vector2(origin.x, origin.z)
+	var best: Node3D = null
+	var best_proj: float = INF
+	for e in get_enemy_targets():
+		var rel := Vector2(e.global_position.x, e.global_position.z) - orig
+		var proj: float = rel.dot(fwd)
+		var perp: float = absf(rel.dot(right))
+		var tr: float = get_target_radius(e)
+		if proj >= -0.35 and proj <= max_len + HERO_COLLISION_RADIUS + tr and perp <= half_width + tr:
+			if proj < best_proj:
+				best_proj = proj
+				best = e
+	return best
+
+
+func _execute_iai_single_hit() -> void:
+	var lock_range: float = data.get_param("iai_lock_range", 5.0)
+	var target: Node3D = null
+	if _iai_locked_target != null and is_instance_valid(_iai_locked_target) and _iai_locked_target is Node3D:
+		var cand: Node3D = _iai_locked_target as Node3D
+		if not cand.is_queued_for_deletion() and (not cand.has_method("is_alive") or bool(cand.call("is_alive"))):
+			target = cand
+	if target == null:
+		target = _find_nearest_enemy_in_narrow_line(hero.global_position, _move_dir_locked, lock_range, data.get_param("iai_lock_half_width", 0.9))
+
+	var beam_end: Vector3 = target.global_position if target != null else (hero.global_position + _move_dir_locked * lock_range)
+	spawn_temp_vfx_beam(hero.global_position + Vector3(0.0, 0.90, 0.0), beam_end + Vector3(0.0, 0.90, 0.0), 0.72, Color(1.0, 0.22, 0.28, 0.85), 0.25)
+
+	if target == null:
+		return
+
+	_iai_return_target = target
+	var base_mult: float = data.get_move_mult("iai_slash", 2.2) * _iai_qi_scale
+	var dmg: float = get_hero_base_attack() * base_mult
+	var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, dmg, data.get_stun_mult("iai_slash", 1.5), true, 1.5)
+	pkt.set_source_position(hero.global_position)
+	pkt.hit_style = "crit"
+	if deliver_hit(target, pkt, "居合單體斬 %.2fx" % base_mult) > 0.0:
+		hero.call("add_resonance", data.get_resonance_gain("skill", 5.0))
+
+
+func _execute_iai_return_hit() -> void:
+	# 歸鞘斬：+1.4x（嚴禁重複乘算氣刃倍率），清空 hit_targets，鎖定原目標或窄線最近單體
+	hit_targets.clear()
+	var target: Node3D = null
+	if _iai_return_target != null and is_instance_valid(_iai_return_target) and _iai_return_target is Node3D:
+		var cand: Node3D = _iai_return_target as Node3D
+		if not cand.is_queued_for_deletion() and (not cand.has_method("is_alive") or bool(cand.call("is_alive"))):
+			target = cand
+	if target == null:
+		target = _find_nearest_enemy_in_narrow_line(hero.global_position, _move_dir_locked, data.get_param("iai_lock_range", 5.0), 1.2)
+
+	var vfx_pos: Vector3 = target.global_position if target != null else (hero.global_position + _move_dir_locked * 2.4)
+	spawn_temp_vfx_disc(vfx_pos, 1.85, Color(1.0, 0.88, 0.28, 0.78), 0.24)
+	if target == null:
+		return
+
+	var ret_mult: float = data.get_move_mult("iai_return", 1.4)
+	var dmg: float = get_hero_base_attack() * ret_mult
+	var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, dmg, data.get_stun_mult("iai_return", 1.5), true, 1.5)
+	pkt.set_source_position(hero.global_position)
+	pkt.hit_style = "crit"
+	deliver_hit(target, pkt, "居合歸鞘斬 %.1fx" % ret_mult)
+
+
+func _fire_sector_slash_raw(
+	mult: float,
+	label: String,
+	max_range: float,
+	half_angle_deg: float,
+	stun_mult: float,
+	res_gain: float,
+	kb_dist: float,
+	vfx_color: Color,
+	style: String = "normal"
+) -> void:
+	var dmg: float = get_hero_base_attack() * mult
+	if half_angle_deg >= 179.0:
+		spawn_temp_vfx_disc(hero.global_position, max_range, vfx_color, 0.22)
+	else:
+		spawn_temp_vfx_sector(hero.global_position, _move_dir_locked, max_range + HERO_COLLISION_RADIUS, half_angle_deg, vfx_color, 0.22)
+	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, max_range, half_angle_deg, true)
+	var any_hit: bool = false
+	for t in hits:
+		var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, dmg, stun_mult, true, kb_dist)
+		pkt.set_source_position(hero.global_position)
+		pkt.hit_style = style
+		if deliver_hit(t, pkt, "%s %.1fx" % [label, mult]) > 0.0:
+			any_hit = true
+	if any_hit and res_gain > 0.0:
+		hero.call("add_resonance", res_gain)
+
+
+## 看破攔截（右鍵劍切全程 / R 居合前 0.30s；單次判定窗鎖死防刷滿；首領 GROUND_AOE 不可看破）
+func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
+	if packet == null or not packet.is_counterable():
+		return {"handled": false}
+	if _foresight_window_timer <= 0.0 or _foresight_consumed:
+		return {"handled": false}
+
+	_foresight_consumed = true
+	_foresight_window_timer = 0.0
+	hero.call("add_resonance", data.get_resonance_gain("foresight", 9.0))
+	interrupt_attacker(packet.attacker, "FORESIGHT")
+	spawn_temp_vfx_disc(hero.global_position, 2.3, Color(1.0, 0.88, 0.22, 0.78), 0.26)
+
+	if _foresight_source_move == "iai_slash":
+		# M1 定案：R 居合 0.30s 看破成功 → 免傷斷招、+9 共鳴、返還 +1 氣刃、免費追加 1.4x 歸鞘斬
+		_add_qi_blade(1)
+		_iai_pending_return = true
+		hero.call("grant_realtime_invincibility", 0.65)
+	else:
+		# 右鍵劍切看破 → 1.0s 真實時間無敵霸體、+1 氣刃、中斷突進並自動打出三段連續斬擊
+		_add_qi_blade(1)
+		var inv_dur: float = data.get_param("foresight_invincible_time", 1.0)
+		var chain_dur: float = data.get_duration("rmb_counter_chain", 0.95)
+		hero.call("grant_realtime_invincibility", maxf(inv_dur, chain_dur))
+		_counter_chain_step = 0
+		start_action("foresight_counter_chain", &"katana_combo", chain_dur, true, false)
+		is_invincible_action = true
+
+	return {"handled": true, "damage_multiplier": 0.0, "no_hitstun": true, "counter_type": "FORESIGHT"}
 
 
 func _find_enemy_on_dash_segment(p0: Vector3, p1: Vector3) -> Node3D:
@@ -498,7 +1010,6 @@ func _clamp_safe_hero_pos(pos: Vector3) -> Vector3:
 	return Vector3(clampf(pos.x, -lim, lim), 0.0, clampf(pos.z, -lim, lim))
 
 
-## 建立／更新地面指向箭頭指示器（隨蓄力時間線性拉長 3.0m～10.0m）
 func _ensure_shuttle_arrow() -> void:
 	if _shuttle_arrow_root != null and is_instance_valid(_shuttle_arrow_root):
 		return
@@ -515,7 +1026,6 @@ func _ensure_shuttle_arrow() -> void:
 	_shuttle_arrow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_shuttle_arrow_mat.albedo_color = Color(1.0, 0.38, 0.25, 0.65)
 
-	# 箭桿
 	_shuttle_shaft_mesh = MeshInstance3D.new()
 	var shaft_box := BoxMesh.new()
 	shaft_box.size = Vector3(0.36, 0.04, 1.0)
@@ -524,7 +1034,6 @@ func _ensure_shuttle_arrow() -> void:
 	_shuttle_shaft_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_shuttle_arrow_root.add_child(_shuttle_shaft_mesh)
 
-	# 箭頭三角尖端
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.add_vertex(Vector3(0.0, 0.02, 0.85))
@@ -558,8 +1067,7 @@ func _update_shuttle_arrow(dir: Vector3, total_len: float, charge_ratio: float) 
 	if is_instance_valid(_shuttle_head_mesh):
 		_shuttle_head_mesh.position = Vector3(0.0, 0.0, shaft_len)
 	if _shuttle_arrow_mat != null:
-		# 隨蓄力比例從紅橘漸變為金黃（滿蓄高能提示）
-		var c: Color = Color(1.0, 0.35, 0.25, 0.62).lerp(Color(1.0, 0.90, 0.30, 0.85), charge_ratio)
+		var c: Color = Color(1.0, 0.35, 0.25, 0.62).lerp(Color(1.0, 0.90, 0.30, 0.88), charge_ratio)
 		_shuttle_arrow_mat.albedo_color = c
 
 
@@ -572,85 +1080,54 @@ func _clear_shuttle_arrow() -> void:
 	_shuttle_arrow_mat = null
 
 
-func _fire_sector_slash(
-	move_key: String,
-	max_range: float,
-	half_angle_deg: float,
-	stun_mult: float,
-	res_gain: float,
-	kb_dist: float,
-	vfx_color: Color,
-	style: String = "normal"
-) -> void:
-	var dmg: float = get_hero_base_attack() * data.get_move_mult(move_key, 1.0)
-	if half_angle_deg >= 179.0:
-		spawn_temp_vfx_disc(hero.global_position, max_range, vfx_color, 0.22)
-	else:
-		spawn_temp_vfx_sector(hero.global_position, _move_dir_locked, max_range + HERO_COLLISION_RADIUS, half_angle_deg, vfx_color, 0.22)
-	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, max_range, half_angle_deg, true)
-	var any_hit: bool = false
-	for t in hits:
-		var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, dmg, stun_mult, true, kb_dist)
-		pkt.set_source_position(hero.global_position)
-		pkt.hit_style = style
-		if deliver_hit(t, pkt, "%s %.1fx" % [move_key, data.get_move_mult(move_key, 1.0)]) > 0.0:
-			any_hit = true
-	if any_hit and res_gain > 0.0:
-		hero.call("add_resonance", res_gain)
+## 回報左下 Q / E / R 與右鍵劍切充能狀態（氣刃 >= 1 時高亮顯示「氣刃免CD」且不蓋掉原 CD 倒數）
+func get_skill_hud_slots() -> Array[Dictionary]:
+	var slots: Array[Dictionary] = super.get_skill_hud_slots()
+	if qi_blade_stacks >= 1:
+		for i in range(mini(3, slots.size())):
+			var rem: float = float(slots[i].get("remaining", 0.0))
+			slots[i]["highlighted"] = true
+			slots[i]["ready"] = true
+			slots[i]["charges_text"] = "氣刃免CD" if rem <= 0.05 else ("免CD(%.1f)" % rem)
+	if slots.size() >= 4:
+		slots[3]["remaining"] = rmb_recharge_timer
+		slots[3]["ready"] = rmb_charges >= 1
+		slots[3]["charges_text"] = "%d/%d" % [rmb_charges, rmb_max_charges]
+	return slots
 
 
-func _fire_swallow_wave() -> void:
-	var wave_range: float = data.secondary_range
-	var end_p: Vector3 = hero.global_position + _move_dir_locked * wave_range
-	spawn_temp_vfx_beam(hero.global_position + Vector3(0.0, 0.85, 0.0), end_p + Vector3(0.0, 0.85, 0.0), 0.75, Color(0.95, 0.3, 0.35, 0.75), 0.22)
-	var dmg: float = get_hero_base_attack() * data.get_move_mult("swallow_slash", 0.8)
-	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, wave_range, 24.0, true)
-	var any_hit: bool = false
-	for t in hits:
-		var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.PROJECTILE, dmg, 1.0, true, 0.0)
-		pkt.set_source_position(hero.global_position)
-		if deliver_hit(t, pkt, "飛燕斬 0.8x") > 0.0:
-			any_hit = true
-	if any_hit:
-		hero.call("add_resonance", data.get_resonance_gain("heavy", 5.0))
-
-
-## 看破攔截（單次判定窗最多觸發一次；首領 GROUND_AOE 不可看破）
-func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
-	if packet == null or not packet.is_counterable():
-		return {"handled": false}
-	if _foresight_window_timer <= 0.0 or _foresight_consumed:
-		return {"handled": false}
-
-	_foresight_consumed = true
-	_foresight_window_timer = 0.0
-	hero.call("add_resonance", data.get_resonance_gain("foresight", 9.0))
-	interrupt_attacker(packet.attacker, "FORESIGHT")
-	spawn_temp_vfx_disc(hero.global_position, 2.2, Color(1.0, 0.85, 0.2, 0.75), 0.25)
-
-	if _foresight_source_move == "iai_slash":
-		# 居合看破：保留追擊旗標，待拔刀斬打完才開啟 1.0s 真實時間大迴旋斬窗
-		_pending_iai_followup = true
-	else:
-		open_counter_followup("katana_foresight_cut", data.get_param("followup_window", 1.0), true)
-
-	return {"handled": true, "damage_multiplier": 0.0, "no_hitstun": true, "counter_type": "FORESIGHT"}
+func get_weapon_resource_state() -> Dictionary:
+	return {
+		"resource_id": "qi_blade",
+		"current": float(qi_blade_stacks),
+		"max": data.get_param("qi_blade_max_stacks", 3.0),
+		"extra": {
+			"timer": qi_blade_timer,
+			"rmb_charges": rmb_charges,
+			"rmb_max_charges": rmb_max_charges,
+			"rmb_recharge_timer": rmb_recharge_timer,
+		},
+	}
 
 
 func get_weapon_status_text() -> String:
+	var qi_txt: String = "氣刃 %d/3 (%.1fs)" % [qi_blade_stacks, qi_blade_timer] if qi_blade_stacks > 0 else "氣刃 0/3"
+	var rmb_txt: String = (
+		"劍切 %d/%d" % [rmb_charges, rmb_max_charges]
+		if rmb_charges >= rmb_max_charges
+		else "劍切 %d/%d (%.1fs)" % [rmb_charges, rmb_max_charges, rmb_recharge_timer]
+	)
 	if _shuttle_phase == "charge":
 		var max_d: float = data.get_param("shuttle_max_dist", 10.0)
-		return "武士刀 | 飛梭斬收刀蓄力 %.1fm / %.1fm（放開右鍵突進）" % [_shuttle_target_dist, max_d]
+		return "武士刀 | %s | 飛梭蓄力 %.1fm/%.1fm (%.2fx，放開 E 突進)" % [qi_txt, _shuttle_target_dist, max_d, _shuttle_charge_mult]
 	if _shuttle_phase == "dash":
-		return "武士刀 | 飛梭斬高速突進中!"
+		return "武士刀 | %s | 飛梭高速突進中（無敵）" % qi_txt
 	if _shuttle_phase == "chain":
-		return "武士刀 | 飛梭 5 連斬 %d/%d（無敵）" % [_shuttle_slash_index, maxi(1, _shuttle_chain_targets.size())]
-	if _is_charging_iai:
-		return "武士刀 | 居合蓄勢中（放開右鍵拔刀）"
-	if has_counter_followup("katana_iai"):
-		return "武士刀 | 居合看破窗 %.2fs（右鍵免費大迴旋斬 2.2x）" % counter_followup_timer
-	if has_counter_followup("katana_foresight_cut"):
-		return "武士刀 | 看破追擊窗 %.2fs（左鍵飛燕 / 右鍵迴旋斬）" % counter_followup_timer
+		return "武士刀 | 飛梭連斬 %d/%d（無敵，單目標上限 3 刀）" % [_shuttle_slash_index, _shuttle_max_slashes]
+	if current_move_id == "foresight_counter_chain":
+		return "武士刀 | %s | 看破無敵三段斬! (可 Space 取消)" % qi_txt
+	if current_move_id == "iai_return_slash":
+		return "武士刀 | %s | 居合歸鞘斬 1.4x!" % qi_txt
 	if _foresight_window_timer > 0.0 and not _foresight_consumed:
-		return "武士刀 | 看破判定中!"
-	return "武士刀 | 連段 %d/3（長按右鍵：飛梭斬蓄力）" % combo_step
+		return "武士刀 | %s | 看破判定中!" % qi_txt
+	return "武士刀 | %s | %s | 連段 %d/4" % [qi_txt, rmb_txt, combo_step]

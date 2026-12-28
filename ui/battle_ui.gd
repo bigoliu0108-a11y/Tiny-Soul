@@ -40,6 +40,7 @@ var _max_potions: int = 3
 var _resonance: float = 0.0
 var _max_resonance: float = 100.0
 var _current_weapon_id: int = 0
+var _is_rts_mode: bool = false
 var _panel_collapsed: bool = false
 var _stun_flash_accum: float = 0.0
 
@@ -52,6 +53,10 @@ var _stun_bar: ProgressBar
 var _stun_text: Label
 var _potion_label: Label
 var _potion_stiff_bar: ProgressBar
+var _mode_badge_panel: PanelContainer
+var _mode_badge_label: Label
+var _skill_slot_panels: Array[PanelContainer] = []
+var _skill_slot_labels: Array[Label] = []
 var _hero_status_label: Label
 
 var _weapon_status_label: Label
@@ -95,6 +100,10 @@ func _connect_signals() -> void:
 		_current_weapon_id = wid
 		_update_weapon_slot_highlights()
 	)
+	GameEvents.mode_changed.connect(func(is_rts: bool, _ts: float) -> void:
+		_is_rts_mode = is_rts
+		_update_mode_badge()
+	)
 	GameEvents.battle_started.connect(func(_enemy_total: int) -> void: _banner_panel.visible = false)
 	GameEvents.battle_cleared.connect(func() -> void: _banner_panel.visible = false)
 	GameEvents.victory_triggered.connect(func() -> void:
@@ -132,7 +141,8 @@ func _sync_from_hero_if_ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_stun_flash_accum += delta
+	var real_dt: float = clampf(delta / maxf(Engine.time_scale, 0.001), 0.0, 0.05)
+	_stun_flash_accum += real_dt
 	_refresh_hero_vitals()
 	_refresh_weapon_panel()
 	_refresh_top_right_and_boss()
@@ -197,16 +207,16 @@ func _make_bar(fill_color: Color, bg_color: Color, bar_height: float) -> Array:
 	return [wrap, bar, lbl]
 
 
-## 1. 左下：HP（紅）、Stamina（綠）、Stun（黃）、Q 藥劑槽＋1/2/3 魔法預留格
+## 1. 左下：HP（紅）、Stamina（綠）、Stun（黃）、C 藥劑槽＋Q/E/R 技能冷卻（RTS 下切為魔法預留）＋Shift 模式指示
 func _build_bottom_left_vitals() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	panel.offset_left = 16.0
-	panel.offset_top = -172.0
-	panel.offset_right = 336.0
+	panel.offset_top = -196.0
+	panel.offset_right = 392.0
 	panel.offset_bottom = -14.0
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.07, 0.08, 0.11, 0.82)))
+	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.07, 0.08, 0.11, 0.84)))
 	add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -214,10 +224,29 @@ func _build_bottom_left_vitals() -> void:
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(vbox)
 
+	var top_bar_row := HBoxContainer.new()
+	top_bar_row.add_theme_constant_override("separation", 6)
+	top_bar_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(top_bar_row)
+
 	var hp_pack: Array = _make_bar(Color(0.86, 0.20, 0.22, 1.0), Color(0.18, 0.08, 0.09, 0.9), 20.0)
-	vbox.add_child(hp_pack[0] as Control)
+	top_bar_row.add_child(hp_pack[0] as Control)
 	_hp_bar = hp_pack[1] as ProgressBar
 	_hp_text = hp_pack[2] as Label
+
+	_mode_badge_panel = PanelContainer.new()
+	_mode_badge_panel.custom_minimum_size = Vector2(106.0, 20.0)
+	_mode_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar_row.add_child(_mode_badge_panel)
+
+	_mode_badge_label = Label.new()
+	_mode_badge_label.text = "[Shift] ARPG 1.0x"
+	_mode_badge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mode_badge_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_mode_badge_label.add_theme_font_size_override("font_size", 10)
+	_mode_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mode_badge_panel.add_child(_mode_badge_label)
+	_update_mode_badge()
 
 	var st_pack: Array = _make_bar(Color(0.20, 0.76, 0.36, 1.0), Color(0.08, 0.16, 0.10, 0.9), 16.0)
 	vbox.add_child(st_pack[0] as Control)
@@ -229,29 +258,29 @@ func _build_bottom_left_vitals() -> void:
 	_stun_bar = stun_pack[1] as ProgressBar
 	_stun_text = stun_pack[2] as Label
 
-	# 下排：Q 藥劑槽 + 1/2/3 Phase 2 主動魔法預留空位
+	# 下排：C 藥劑槽 + Q / E / R 武器技能冷卻格（RTS 模式下切換為獨立 CD 主動魔法預留格）
 	var slot_row := HBoxContainer.new()
 	slot_row.add_theme_constant_override("separation", 6)
 	slot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(slot_row)
 
-	var q_box := PanelContainer.new()
-	q_box.custom_minimum_size = Vector2(96.0, 44.0)
-	q_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	q_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.10, 0.24, 0.16, 0.9), Color(0.35, 0.85, 0.50, 0.7), 4))
-	slot_row.add_child(q_box)
+	var c_box := PanelContainer.new()
+	c_box.custom_minimum_size = Vector2(92.0, 48.0)
+	c_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.10, 0.24, 0.16, 0.9), Color(0.35, 0.85, 0.50, 0.7), 4))
+	slot_row.add_child(c_box)
 
-	var qv := VBoxContainer.new()
-	qv.add_theme_constant_override("separation", 2)
-	qv.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	q_box.add_child(qv)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 2)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c_box.add_child(cv)
 
 	_potion_label = Label.new()
-	_potion_label.text = "[Q] 藥劑 3/3"
+	_potion_label.text = "[C] 藥劑 3/3"
 	_potion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_potion_label.add_theme_font_size_override("font_size", 11)
 	_potion_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	qv.add_child(_potion_label)
+	cv.add_child(_potion_label)
 
 	_potion_stiff_bar = ProgressBar.new()
 	_potion_stiff_bar.custom_minimum_size = Vector2(0.0, 6.0)
@@ -259,23 +288,27 @@ func _build_bottom_left_vitals() -> void:
 	_potion_stiff_bar.max_value = 0.5
 	_potion_stiff_bar.value = 0.0
 	_potion_stiff_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	qv.add_child(_potion_stiff_bar)
+	cv.add_child(_potion_stiff_bar)
 
-	for i in range(1, 4):
-		var m_box := PanelContainer.new()
-		m_box.custom_minimum_size = Vector2(60.0, 44.0)
-		m_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		m_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.15, 0.18, 0.72), Color(0.45, 0.48, 0.52, 0.45), 4))
-		slot_row.add_child(m_box)
+	_skill_slot_panels.clear()
+	_skill_slot_labels.clear()
+	var keys: Array[String] = ["Q", "E", "R"]
+	for i in range(3):
+		var s_box := PanelContainer.new()
+		s_box.custom_minimum_size = Vector2(78.0, 48.0)
+		s_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.12, 0.14, 0.19, 0.88), Color(0.55, 0.62, 0.72, 0.55), 4))
+		slot_row.add_child(s_box)
 
-		var ml := Label.new()
-		ml.text = "[%d]\n預留" % i
-		ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ml.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		ml.add_theme_font_size_override("font_size", 10)
-		ml.modulate = Color(0.62, 0.65, 0.70, 0.85)
-		ml.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		m_box.add_child(ml)
+		var sl := Label.new()
+		sl.text = "[%s]\n就緒" % keys[i]
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		sl.add_theme_font_size_override("font_size", 10)
+		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s_box.add_child(sl)
+		_skill_slot_panels.append(s_box)
+		_skill_slot_labels.append(sl)
 
 	_hero_status_label = Label.new()
 	_hero_status_label.add_theme_font_size_override("font_size", 11)
@@ -721,9 +754,69 @@ func _refresh_hero_vitals() -> void:
 			status_str = "無" if s == "None" else s
 
 	_stun_bar.modulate = Color(1.4, 1.2, 0.5, 1.0) if (is_stunned and fmod(_stun_flash_accum, 0.24) < 0.12) else Color.WHITE
-	_potion_label.text = "[Q] 藥劑 %d/%d" % [_potions, _max_potions]
-	_potion_stiff_bar.value = stiff_val
-	_hero_status_label.text = "狀態: %s" % status_str
+	_potion_label.text = "[C] 命令轉盤" if _is_rts_mode else "[C] 藥劑 %d/%d" % [_potions, _max_potions]
+	_potion_stiff_bar.value = 0.0 if _is_rts_mode else stiff_val
+	_refresh_skill_slots(hero)
+	_hero_status_label.text = "狀態: %s  |  [F]%s" % [status_str, "共鳴轉盤" if _is_rts_mode else "切武器"]
+
+
+func _update_mode_badge() -> void:
+	if _mode_badge_panel == null or _mode_badge_label == null:
+		return
+	if _is_rts_mode:
+		_mode_badge_label.text = "[Shift] RTS 0.1x"
+		_mode_badge_label.modulate = Color(0.55, 0.96, 1.0, 1.0)
+		var sb := _make_panel_style(Color(0.08, 0.22, 0.28, 0.95), Color(0.35, 0.90, 1.0, 0.95), 4)
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 2
+		sb.content_margin_left = 6
+		sb.content_margin_right = 6
+		_mode_badge_panel.add_theme_stylebox_override("panel", sb)
+	else:
+		_mode_badge_label.text = "[Shift] ARPG 1.0x"
+		_mode_badge_label.modulate = Color(1.0, 0.90, 0.55, 1.0)
+		var sb := _make_panel_style(Color(0.22, 0.16, 0.08, 0.90), Color(0.95, 0.78, 0.30, 0.80), 4)
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 2
+		sb.content_margin_left = 6
+		sb.content_margin_right = 6
+		_mode_badge_panel.add_theme_stylebox_override("panel", sb)
+
+
+func _refresh_skill_slots(hero: Node) -> void:
+	var keys: Array[String] = ["Q", "E", "R"]
+	if _is_rts_mode:
+		for i in range(mini(3, _skill_slot_panels.size())):
+			_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.15, 0.18, 0.72), Color(0.45, 0.48, 0.52, 0.45), 4))
+			_skill_slot_labels[i].text = "[%s] 魔法%d\n預留 --s" % [keys[i], i + 1]
+			_skill_slot_labels[i].modulate = Color(0.62, 0.65, 0.70, 0.85)
+		return
+
+	var slots: Array = []
+	if is_instance_valid(hero) and hero.has_method("get_active_weapon_skill_slots"):
+		slots = hero.call("get_active_weapon_skill_slots") as Array
+
+	for i in range(mini(3, _skill_slot_panels.size())):
+		if i < slots.size():
+			var info: Dictionary = slots[i] as Dictionary
+			var k: String = str(info.get("key", keys[i]))
+			var sname: String = str(info.get("name", ""))
+			var rem: float = float(info.get("remaining", 0.0))
+			var hi: bool = bool(info.get("highlighted", false))
+			var chg: String = str(info.get("charges_text", ""))
+			var status_line: String = chg if (hi and not chg.is_empty()) else ("%.1fs" % rem if rem > 0.05 else (chg if not chg.is_empty() else "就緒"))
+			_skill_slot_labels[i].text = "[%s] %s\n%s" % [k, sname, status_line]
+			if hi:
+				_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.32, 0.24, 0.08, 0.95), Color(1.0, 0.88, 0.30, 1.0), 4))
+				_skill_slot_labels[i].modulate = Color(1.0, 0.96, 0.70, 1.0)
+			elif rem > 0.05:
+				_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.12, 0.12, 0.15, 0.82), Color(0.42, 0.44, 0.50, 0.50), 4))
+				_skill_slot_labels[i].modulate = Color(0.72, 0.74, 0.80, 0.88)
+			else:
+				_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.12, 0.17, 0.24, 0.92), Color(0.45, 0.74, 0.98, 0.75), 4))
+				_skill_slot_labels[i].modulate = Color(0.94, 0.97, 1.0, 1.0)
+		else:
+			_skill_slot_labels[i].text = "[%s]\n--" % keys[i]
 
 
 func _refresh_weapon_panel() -> void:

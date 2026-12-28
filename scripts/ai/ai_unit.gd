@@ -40,6 +40,8 @@ var _evade_timer: float = 0.0
 
 ## 目標與戰鬥計時器（使用 Variant 避免目標 queue_free 後觸發強型別 previously freed 錯誤）
 var current_target: Variant = null
+var forced_taunt_target: Variant = null         # H1 嘲諷白名單（供權杖聖盾近衛 Q 跳砸嘲諷使用）
+var taunt_timer: float = 0.0                    # 乘算 Engine.time_scale（普通 2.5s / 首領 1.2s）
 var _retarget_timer: float = 0.0
 var _basic_cd_timer: float = 0.0
 var _skill_cooldowns: Dictionary = {}
@@ -308,6 +310,8 @@ func _physics_process(delta: float) -> void:
 	# 取得有效目標（先清除已釋放參照，避免傳入任何函式時報 previously freed）
 	if current_target != null and not is_instance_valid(current_target):
 		current_target = null
+	if taunt_timer > 0.0 and forced_taunt_target != null and is_instance_valid(forced_taunt_target) and not (forced_taunt_target as Node).is_queued_for_deletion():
+		current_target = forced_taunt_target
 	_retarget_timer -= delta
 	if _retarget_timer <= 0.0 or not _is_valid_target(current_target):
 		current_target = _acquire_target()
@@ -352,6 +356,11 @@ func _tick_timers(delta: float) -> void:
 		_knockback_timer = maxf(0.0, _knockback_timer - delta)
 	if _evade_timer > 0.0:
 		_evade_timer = maxf(0.0, _evade_timer - delta)
+	if taunt_timer > 0.0:
+		taunt_timer = maxf(0.0, taunt_timer - delta)
+		if taunt_timer <= 0.0 or forced_taunt_target == null or not is_instance_valid(forced_taunt_target) or (forced_taunt_target as Node).is_queued_for_deletion():
+			forced_taunt_target = null
+			taunt_timer = 0.0
 	if _has_corrupt_aura and not is_dead:
 		_tick_corrupt_aura(delta)
 
@@ -1281,7 +1290,10 @@ func _deliver_melee_strike(mult: float, stun_m: float, kb: float, reach: float, 
 	var dmg: float = _get_effective_damage() * mult
 	var cos_lim: float = cos(deg_to_rad(half_angle_deg))
 	var hit_once: Array[Node] = []
-	for node in get_tree().get_nodes_in_group(target_group):
+	var candidates: Array = get_tree().get_nodes_in_group(target_group)
+	if taunt_timer > 0.0 and forced_taunt_target != null and is_instance_valid(forced_taunt_target) and not candidates.has(forced_taunt_target):
+		candidates.append(forced_taunt_target)
+	for node in candidates:
 		if not (node is Node3D) or not is_instance_valid(node) or hit_once.has(node):
 			continue
 		if node.has_method("is_alive") and not bool(node.call("is_alive")):
@@ -1455,7 +1467,28 @@ func _die() -> void:
 	tw.tween_callback(queue_free)
 
 
+## H1 嘲諷白名單接口（供權杖+盾 Q 聖盾近衛跳砸呼叫；對首領僅強制轉移目標不打斷首領紅圈）
+func apply_taunt(taunter: Variant, duration: float) -> void:
+	if is_dead or taunter == null or not is_instance_valid(taunter) or not (taunter is Node3D):
+		return
+	forced_taunt_target = taunter
+	taunt_timer = maxf(taunt_timer, duration)
+	current_target = taunter
+
+
+func clear_taunt_if_matches(taunter: Variant) -> void:
+	if forced_taunt_target == taunter:
+		forced_taunt_target = null
+		taunt_timer = 0.0
+		if current_target == taunter:
+			current_target = null
+
+
 func _acquire_target() -> Node3D:
+	if taunt_timer > 0.0 and forced_taunt_target != null and is_instance_valid(forced_taunt_target) and forced_taunt_target is Node3D:
+		var tt: Node3D = forced_taunt_target as Node3D
+		if not tt.is_queued_for_deletion():
+			return tt
 	var enemy_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
 	var best: Node3D = null
 	var best_rank: int = 999
@@ -1519,6 +1552,9 @@ func _is_valid_target(target: Variant) -> bool:
 	var t: Node3D = target as Node3D
 	if t.is_queued_for_deletion():
 		return false
+	# H1 嘲諷白名單：被聖盾近衛嘲諷期間允許鎖定該無敵隨從
+	if taunt_timer > 0.0 and t == forced_taunt_target:
+		return true
 	if t.has_method("is_untargetable") and bool(t.call("is_untargetable")):
 		return false
 	if t.has_method("is_alive") and not bool(t.call("is_alive")):

@@ -1,23 +1,26 @@
 class_name WeaponBase
 extends Node
-## 五大武器共用基底（對齊企劃書 3.2 / 4.2 / 5.0 / 7.1 / 9.3 節）
+## 五大武器共用基底（對齊企劃書 3.2 / 4.2 / 5.0 / 7.1 / 9.3 節 v4 規格）
 ## 統一管理：
-## - 60% 連段輸入緩衝、0.8s 連段歸零、0.1s 輕+重同時輸入緩衝
-## - 單段攻擊 hit_targets 多幀去重
-## - 扣除雙方碰撞半徑之淨距計算（淨距 = 中心距 - R_英雄 - R_目標）
+## - LMB / RMB / Q / E / R 技能路由與獨立冷卻（擊發瞬間起算，乘算 Engine.time_scale）
+## - 左鍵連段 60% 預輸入緩衝、0.8s 重置，且任意時刻可被右鍵 / Q / E / R / Space 取消後搖
+## - 單段攻擊 hit_targets 多幀去重與扣除雙方碰撞半徑之淨距計算
 ## - 反制成功後 0 耐力派生追擊窗（支援真實時間或縮放時間）
+## - RTS 切換安全取消接口（蓄力／導引中切入 RTS 不扣 CD 與資源）
 ## - 共用扇形／直線命中檢測與臨時視覺斬擊／衝擊回饋
 
 const COMBO_BUFFER_RATIO: float = 0.60
 const COMBO_RESET_TIME: float = 0.80
 const CHORD_WINDOW: float = 0.10
 const HERO_COLLISION_RADIUS: float = 0.45
+const SKILL_SLOTS: Array[String] = ["rmb", "q", "e", "r"]
 
 var hero: CharacterBody3D = null
 var data: WeaponData = null
 
 ## 動作與連段狀態
 var is_busy: bool = false
+var is_light_combo_action: bool = false
 var current_move_id: String = ""
 var current_anim: StringName = &"idle"
 var action_elapsed: float = 0.0
@@ -26,9 +29,13 @@ var combo_step: int = 0
 var combo_reset_timer: float = 0.0
 var buffered_input: String = ""
 
-## 0.1s 輕+重同時按緩衝
+## 0.1s 輕+重同時按緩衝（保留相容既有武器腳本）
 var _recent_light_timer: float = 0.0
 var _recent_heavy_timer: float = 0.0
+
+## 統一技能冷卻管線（乘算 Engine.time_scale；僅在正式擊發瞬間啟動）
+var skill_cooldowns_remaining: Dictionary = {"rmb": 0.0, "q": 0.0, "e": 0.0, "r": 0.0}
+var skill_cooldowns_max: Dictionary = {"rmb": 0.0, "q": 0.0, "e": 0.0, "r": 0.0}
 
 ## 多幀去重（每段攻擊開始時清空；使用無型別 Array 避免已釋放目標觸發型別檢查）
 var hit_targets: Array = []
@@ -47,10 +54,14 @@ var is_invincible_action: bool = false
 func setup(p_hero: CharacterBody3D, p_data: WeaponData) -> void:
 	hero = p_hero
 	data = p_data
+	for slot in SKILL_SLOTS:
+		skill_cooldowns_remaining[slot] = 0.0
+		skill_cooldowns_max[slot] = data.get_skill_cd(slot, 0.0) if data != null else 0.0
 
 
 func on_equip() -> void:
 	_reset_transient_state()
+	emit_hud_telemetry()
 
 
 func on_unequip() -> void:
@@ -69,8 +80,14 @@ func on_dodge_frame(_dodge_elapsed: float) -> void:
 	pass
 
 
+## 切入 RTS 模式（Shift）時呼叫：供具蓄力／導引之武器安全取消且不扣 CD／資源（H3 防呆）
+func on_rts_mode_entered() -> void:
+	pass
+
+
 func _reset_transient_state() -> void:
 	is_busy = false
+	is_light_combo_action = false
 	current_move_id = ""
 	current_anim = &"idle"
 	action_elapsed = 0.0
@@ -89,7 +106,9 @@ func _reset_transient_state() -> void:
 
 
 func tick(delta: float) -> void:
-	var unscaled_dt: float = delta / maxf(Engine.time_scale, 0.0001)
+	var unscaled_dt: float = clampf(delta / maxf(Engine.time_scale, 0.001), 0.0, 0.05)
+
+	_tick_cooldowns(delta)
 
 	if _recent_light_timer > 0.0:
 		_recent_light_timer = maxf(0.0, _recent_light_timer - unscaled_dt)
@@ -111,6 +130,22 @@ func tick(delta: float) -> void:
 	_tick_weapon(delta, unscaled_dt)
 
 
+## 切離此武器時仍由 hero_controller 呼叫，確保技能 CD 於背景持續冷卻（十字弓背景補彈則由子類覆寫控制）
+func tick_background(delta: float) -> void:
+	_tick_cooldowns(delta)
+
+
+func _tick_cooldowns(delta: float) -> void:
+	var no_cd: bool = is_instance_valid(hero) and bool(hero.get("debug_no_cooldown"))
+	for slot in SKILL_SLOTS:
+		var rem: float = float(skill_cooldowns_remaining.get(slot, 0.0))
+		if no_cd:
+			if rem > 0.0:
+				skill_cooldowns_remaining[slot] = 0.0
+		elif rem > 0.0:
+			skill_cooldowns_remaining[slot] = maxf(0.0, rem - delta)
+
+
 func _tick_weapon(_delta: float, _unscaled_dt: float) -> void:
 	pass
 
@@ -119,7 +154,149 @@ func handle_input(_delta: float) -> void:
 	pass
 
 
-## 通用輸入讀取輔助：偵測 0.1s 輕+重同時按
+## 統一技能冷卻控制（僅在正式發動／擊發瞬間呼叫，蓄力取消不得呼叫）
+func start_cooldown(slot: String, custom_duration: float = -1.0) -> void:
+	if is_instance_valid(hero) and bool(hero.get("debug_no_cooldown")):
+		skill_cooldowns_remaining[slot] = 0.0
+		return
+	var cd: float = custom_duration if custom_duration >= 0.0 else (data.get_skill_cd(slot, 0.0) if data != null else 0.0)
+	skill_cooldowns_max[slot] = maxf(0.0, cd)
+	skill_cooldowns_remaining[slot] = maxf(0.0, cd)
+
+
+func is_skill_on_cooldown(slot: String) -> bool:
+	if is_instance_valid(hero) and bool(hero.get("debug_no_cooldown")):
+		return false
+	return float(skill_cooldowns_remaining.get(slot, 0.0)) > 0.001
+
+
+func get_skill_cooldown_remaining(slot: String) -> float:
+	if is_instance_valid(hero) and bool(hero.get("debug_no_cooldown")):
+		return 0.0
+	return float(skill_cooldowns_remaining.get(slot, 0.0))
+
+
+func get_skill_cooldown_max(slot: String) -> float:
+	var stored: float = float(skill_cooldowns_max.get(slot, 0.0))
+	if stored > 0.0:
+		return stored
+	return data.get_skill_cd(slot, 0.0) if data != null else 0.0
+
+
+func reduce_cooldown(slot: String, amount: float) -> void:
+	if amount <= 0.0:
+		return
+	var rem: float = float(skill_cooldowns_remaining.get(slot, 0.0))
+	skill_cooldowns_remaining[slot] = maxf(0.0, rem - amount)
+
+
+func reset_all_cooldowns() -> void:
+	for slot in SKILL_SLOTS:
+		skill_cooldowns_remaining[slot] = 0.0
+
+
+## 左鍵取消權限（企劃書 3.2 節：左鍵連段任意時刻皆可被右鍵 / Q / E / R / Space 取消後搖）
+func can_cancel_for_skill_or_dodge() -> bool:
+	return (not is_busy) or is_light_combo_action
+
+
+## Space 閃避專屬取消權限（子類可覆寫額外允許如蓄力中、看破三段斬中閃避取消）
+func can_cancel_for_dodge() -> bool:
+	return can_cancel_for_skill_or_dodge()
+
+
+## 木頭人模式一鍵補滿武器專屬資源接口（各子類覆寫）
+func fill_weapon_resource() -> void:
+	pass
+
+
+func cancel_current_action_for_override() -> void:
+	is_busy = false
+	is_light_combo_action = false
+	current_move_id = ""
+	action_elapsed = 0.0
+	action_duration = 0.0
+	buffered_input = ""
+	action_velocity = Vector3.ZERO
+	ignore_unit_bodies_during_action = false
+	is_invincible_action = false
+	hit_targets.clear()
+
+
+## 統一讀取 v4 武器輸入狀態（左鍵 / 右鍵 / Q / E / R）
+func poll_skill_inputs() -> Dictionary:
+	return {
+		"light_just": Input.is_action_just_pressed("attack_light"),
+		"light_held": Input.is_action_pressed("attack_light"),
+		"light_rel": Input.is_action_just_released("attack_light"),
+		"rmb_just": Input.is_action_just_pressed("attack_heavy"),
+		"rmb_held": Input.is_action_pressed("attack_heavy"),
+		"rmb_rel": Input.is_action_just_released("attack_heavy"),
+		"q_just": Input.is_action_just_pressed("skill_1"),
+		"q_held": Input.is_action_pressed("skill_1"),
+		"q_rel": Input.is_action_just_released("skill_1"),
+		"e_just": Input.is_action_just_pressed("skill_2"),
+		"e_held": Input.is_action_pressed("skill_2"),
+		"e_rel": Input.is_action_just_released("skill_2"),
+		"r_just": Input.is_action_just_pressed("skill_3"),
+		"r_held": Input.is_action_pressed("skill_3"),
+		"r_rel": Input.is_action_just_released("skill_3"),
+	}
+
+
+## 回傳左下 BattleUI 所需之 Q / E / R（與 RMB）技能冷卻資料
+func get_skill_hud_slots() -> Array[Dictionary]:
+	var slots: Array[Dictionary] = []
+	var defs: Array[Array] = [
+		["q", "Q"],
+		["e", "E"],
+		["r", "R"],
+		["rmb", "右鍵"],
+	]
+	for pair in defs:
+		var slot_id: String = pair[0] as String
+		var key_label: String = pair[1] as String
+		var rem: float = get_skill_cooldown_remaining(slot_id)
+		var max_cd: float = get_skill_cooldown_max(slot_id)
+		var sname: String = data.get_skill_name(slot_id, key_label) if data != null else key_label
+		slots.append({
+			"slot": slot_id,
+			"key": key_label,
+			"name": sname,
+			"remaining": rem,
+			"duration": max_cd,
+			"ready": rem <= 0.001,
+			"highlighted": false,
+			"charges_text": "",
+		})
+	return slots
+
+
+## 供子類覆寫回報武器專屬資源（氣刃 / 聖光能量 / 華爾滋 5 拍 / 雙彈匣 / 黑火藥彈倉）
+func get_weapon_resource_state() -> Dictionary:
+	return {
+		"resource_id": "",
+		"current": 0.0,
+		"max": 0.0,
+		"extra": {},
+	}
+
+
+func emit_hud_telemetry() -> void:
+	if data == null:
+		return
+	GameEvents.skill_cooldowns_updated.emit(data.weapon_id, get_skill_hud_slots())
+	var res: Dictionary = get_weapon_resource_state()
+	GameEvents.weapon_resource_updated.emit(
+		data.weapon_id,
+		str(res.get("resource_id", "")),
+		float(res.get("current", 0.0)),
+		float(res.get("max", 0.0)),
+		res.get("extra", {}) as Dictionary
+	)
+
+
+## 通用輸入讀取輔助：偵測 0.1s 輕+重同時按（保留向後相容）
 func poll_chord_input() -> String:
 	var lp: bool = Input.is_action_just_pressed("attack_light")
 	var hp: bool = Input.is_action_just_pressed("attack_heavy")
@@ -148,9 +325,16 @@ func is_buffer_window_open() -> bool:
 	return action_elapsed >= action_duration * COMBO_BUFFER_RATIO
 
 
-func start_action(move_id: String, anim_name: StringName, duration: float, ignore_units: bool = false) -> void:
+func start_action(
+	move_id: String,
+	anim_name: StringName,
+	duration: float,
+	ignore_units: bool = false,
+	is_light_attack: bool = false
+) -> void:
 	var atk_speed: float = _get_attack_speed_multiplier()
 	is_busy = true
+	is_light_combo_action = is_light_attack or move_id.begins_with("light")
 	current_move_id = move_id
 	current_anim = anim_name
 	action_elapsed = 0.0
@@ -166,6 +350,7 @@ func start_action(move_id: String, anim_name: StringName, duration: float, ignor
 func finish_action() -> void:
 	var next_buf: String = buffered_input
 	is_busy = false
+	is_light_combo_action = false
 	current_move_id = ""
 	action_elapsed = 0.0
 	action_duration = 0.0
@@ -244,7 +429,12 @@ func get_hero_move_dir() -> Vector3:
 
 
 func get_hero_base_attack() -> float:
-	var base_atk: float = float(hero.get("base_attack")) if is_instance_valid(hero) else 25.0
+	var base_atk: float = 25.0
+	if is_instance_valid(hero):
+		if hero.has_method("get_effective_base_attack"):
+			base_atk = float(hero.call("get_effective_base_attack"))
+		else:
+			base_atk = float(hero.get("base_attack"))
 	var sm: StatusManager = hero.get_node_or_null("StatusManager") as StatusManager if is_instance_valid(hero) else null
 	var mult: float = sm.get_damage_dealt_multiplier() if sm != null else 1.0
 	return base_atk * mult
@@ -276,7 +466,7 @@ func get_target_radius(target: Variant) -> float:
 	return 0.35
 
 
-## 取得場上所有存活敵對單位（包含 Step 3 測試木樁與 Step 4 敵軍／首領）
+## 取得場上所有存活敵對單位（包含測試木樁與敵軍／首領）
 func get_enemy_targets() -> Array[Node3D]:
 	var result: Array[Node3D] = []
 	if not is_instance_valid(hero):
@@ -289,7 +479,7 @@ func get_enemy_targets() -> Array[Node3D]:
 	return result
 
 
-## 取得場上所有存活友方單位（含主角本身與 Step 4 我方 AI）
+## 取得場上所有存活友方單位（嚴格排除 weapon_minions 權杖雙隨從）
 func get_ally_targets(include_hero: bool = true) -> Array[Node3D]:
 	var result: Array[Node3D] = []
 	if not is_instance_valid(hero):
@@ -298,6 +488,8 @@ func get_ally_targets(include_hero: bool = true) -> Array[Node3D]:
 		result.append(hero)
 	for node in hero.get_tree().get_nodes_in_group("ally_units"):
 		if node is Node3D and is_instance_valid(node) and node != hero and not node.is_queued_for_deletion():
+			if node.is_in_group("weapon_minions"):
+				continue
 			if node.has_method("is_alive") and not bool(node.call("is_alive")):
 				continue
 			result.append(node as Node3D)
@@ -351,7 +543,7 @@ func interrupt_attacker(attacker: Variant, counter_label: String) -> void:
 		GameEvents.counter_triggered.emit(counter_label, hero.global_position + Vector3(0.0, 2.1, 0.0))
 
 
-## 產生短暫 3D 扇形視覺回饋（供橫掃聖擊、斬擊與霰彈槍錐形擴散使用）
+## 產生短暫 3D 扇形視覺回饋（供橫掃、斬擊與霰彈槍錐形擴散使用）
 func spawn_temp_vfx_sector(
 	origin: Vector3,
 	forward: Vector3,

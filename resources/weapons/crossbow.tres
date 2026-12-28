@@ -6,13 +6,40 @@
 script = ExtResource("1_wd")
 weapon_id = 3
 weapon_name = "十字弓"
-light_stamina_cost = 7.5
+light_stamina_cost = 0.0
 heavy_stamina_cost = 0.0
-primary_range = 11.0
+primary_range = 12.0
 secondary_range = 8.0
+skill_names = {
+"rmb": "瞬發藥瓶",
+"q": "貫穿彈(5)",
+"e": "霰彈(2)",
+"r": "切藥瓶"
+}
+skill_cooldowns = {
+"rmb": 2.5,
+"q": 1.0,
+"e": 1.0,
+"r": 0.0
+}
+skill_stamina_costs = {
+"light": 0.0,
+"rmb": 0.0,
+"q": 0.0,
+"e": 0.0,
+"r": 0.0
+}
+attack_durations = {
+"fire_interval": 0.50,
+"throw_potion": 0.36,
+"manual_reload": 2.00
+}
 move_multipliers = {
 "throw_potion": 0.1,
 "pierce_shot": 1.4,
+"shotgun_close": 1.8,
+"shotgun_mid": 0.7,
+"shotgun_far": 0.25,
 "fire_blast": 1.8,
 "miasma_blast": 1.8,
 "thermal_shatter": 2.2,
@@ -21,6 +48,7 @@ move_multipliers = {
 stun_multipliers = {
 "throw_potion": 0.0,
 "pierce_shot": 1.0,
+"shotgun": 1.0,
 "fire_blast": 0.0,
 "thermal_shatter": 2.0,
 "chaos_collapse": 2.5
@@ -28,14 +56,27 @@ stun_multipliers = {
 resonance_gains = {
 "throw_potion": 0.0,
 "roll_reload": 5.0,
-"pierce_shot": 5.0,
+"pierce_shot": 2.0,
+"shotgun": 2.0,
 "detonate": 6.0
 }
 extra_params = {
 "bolt_speed": 28.0,
-"bolt_range": 11.0,
+"bolt_range": 12.0,
+"pierce_mag_max": 5.0,
+"shotgun_mag_max": 2.0,
+"shotgun_range": 4.5,
+"shotgun_cone_deg": 48.0,
+"shotgun_close_kb": 3.5,
+"shotgun_mid_kb": 1.5,
+"fire_interval": 0.50,
+"manual_reload_time": 2.0,
+"reload_move_speed_mult": 0.5,
+"bg_reload_time": 5.0,
+"ammo_switch_cd": 1.0,
 "throw_max_dist": 8.0,
 "throw_flight_time": 0.45,
+"vial_blast_radius": 2.4,
 "pool_radius": 2.2,
 "pool_duration": 4.0,
 "pool_intensity": 0.65,

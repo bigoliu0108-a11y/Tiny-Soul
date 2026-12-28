@@ -35,6 +35,8 @@ const DEFAULT_SPECS: Dictionary = {
 	"regen_aura":         {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 4.0,   "is_negative": false},
 	"antidote_hot":       {"duration": 6.0, "tick_damage": 0.0,   "tick_heal": 2.5,   "is_negative": false},
 	"frost_armor":        {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"cleric_shield":      {"duration": 3.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"sanctuary_guard":    {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"haste":              {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"empower":            {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 }
@@ -249,7 +251,7 @@ func get_damage_dealt_multiplier() -> float:
 	return mult
 
 
-## 承受傷害倍率：燃燒易傷 +15%、毒弱化降防 +15%、鍊金脆弱 +20%、冰霜護甲減傷 30%
+## 承受傷害倍率：燃燒易傷 +15%、毒弱化降防 +15%、鍊金脆弱 +20%、冰霜護甲 30%、教士減傷罩 30%、聖域減傷 25%（孤軍 37.5%）
 ## ignore_reduction = true（真實衝擊傷，如煉獄崩解 3.2x）時忽略減傷，保留易傷增幅
 func get_damage_taken_multiplier(ignore_reduction: bool = false) -> float:
 	var mult: float = 1.0
@@ -259,9 +261,20 @@ func get_damage_taken_multiplier(ignore_reduction: bool = false) -> float:
 		mult *= 1.15
 	if active_statuses.has("alchemy_vulnerable"):
 		mult *= 1.20
-	if not ignore_reduction and active_statuses.has("frost_armor"):
-		mult *= 0.70
+	if not ignore_reduction:
+		if active_statuses.has("frost_armor"):
+			mult *= 0.70
+		if active_statuses.has("cleric_shield"):
+			var c_int: float = clampf(float(active_statuses["cleric_shield"]["intensity"]), 0.1, 2.0)
+			mult *= maxf(0.2, 1.0 - 0.30 * c_int)
+		if active_statuses.has("sanctuary_guard"):
+			var s_int: float = clampf(float(active_statuses["sanctuary_guard"]["intensity"]), 0.1, 2.0)
+			mult *= maxf(0.2, 1.0 - 0.25 * s_int)
 	return mult
+
+
+func has_anti_light_knockback() -> bool:
+	return active_statuses.has("sanctuary_guard")
 
 
 func get_active_status_summary() -> String:
@@ -297,6 +310,8 @@ func get_temporary_modulate_tint() -> Color:
 		return Color(0.72, 0.90, 1.22, 1.0)
 	if active_statuses.has("frost_armor"):
 		return Color(0.82, 1.06, 1.25, 1.0)
+	if active_statuses.has("cleric_shield") or active_statuses.has("sanctuary_guard"):
+		return Color(1.16, 1.12, 0.86, 1.0)
 	if active_statuses.has("regen_aura") or active_statuses.has("potion_hot") or active_statuses.has("antidote_hot"):
 		return Color(0.82, 1.18, 0.85, 1.0)
 	if active_statuses.has("haste"):

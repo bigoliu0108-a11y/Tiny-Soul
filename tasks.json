@@ -1,6 +1,6 @@
 {
-  "project": "Tiny Soul - Phase 1 (ARPG Arena Playable Prototype)",
-  "phase": "Phase 1 - Step 5: Official BattleUI, Tuning Controls & Phase 1 Wrap-Up",
+  "project": "Tiny Soul - Phase 1+2 Arena Integration (v4 Baseline)",
+  "phase": "Phase 1+2 Integration - Step 4 Scepter+Shield Complete (Next: Step 5 Spear Rework)",
   "tasks": [
     {
       "id": "P1-S1-01",
@@ -191,6 +191,56 @@
       "id": "P1-S5-17",
       "description": "我方刺客（ally_assassin）偷襲部隊狀態機：鎖敵範圍下修為 1.3x；開戰前維持半透明低仇恨潛行並跟隨我方側後方 3.0m～4.0m 待命；滿足隊友/玩家交戰、1.3x 內敵方遠程施法/攻擊或孤立潛行滿 1.5s 時啟動突襲（CD 10.0s）瞬移至敵方遠程（法師優先）正後方或側面最近 NavMesh 安全點，目標死亡時 CD 退回 2.0s 緩衝重索敵；受擊或敵人進 3.5m 內即破隱，被近戰圍攻且突襲就緒時優先瞬移轉火殘存遠程脫困",
       "passes": true
+    },
+    {
+      "id": "P12-01",
+      "description": "全域輸入重映射（project.godot InputMap：Q/E/R=skill_1~3、F=switch_wheel、C=support_action、Shift=toggle_rts）、ARPG(1.0x/22-26m) 與 RTS(0.1x/42-46m) 雙模式切換、真實時間鏡頭／滑鼠／輪盤計時管線，以及三模共用 RadialWeaponWheel（武器 5 格 / 共鳴 5 格 / 命令 3 格）",
+      "passes": true
+    },
+    {
+      "id": "P12-02",
+      "description": "武器共用基底升級（weapon_data.gd、weapon_base.gd 與 5 份武器 .tres）：統一 LMB/RMB/Q/E/R 路由、擊發瞬間起算 CD（蓄力或導引取消不扣 CD）、Engine.time_scale 同步冷卻、左鍵任意時刻可被右鍵/Q/E/R/Space 取消後搖，並透過 GameEvents 廣播技能 CD 與武器專屬資源槽",
+      "passes": true
+    },
+    {
+      "id": "P12-03",
+      "description": "武士刀（#0）技能化重構：4 段普攻、右鍵劍切 1.0s 真實時間無敵霸體看破＋自動三段斬＋氣刃（3 層/15s/免 CD 不重設原 CD/切離清空）、Q 飛燕斬條件後跳＋多道獨立 hit_targets、E 飛梭斬 0~2.0s 蓄力與單目標上限 3 刀（第 2/3 刀 0.5x）、R 居合單體斬 0.3s 看破追加免費歸鞘斬（不重複乘算氣刃）",
+      "passes": true
+    },
+    {
+      "id": "P12-04",
+      "description": "權杖+盾（#1）重構：武器綁定雙無敵隨從（聖盾近衛／祈光教士，排除 Layer 2 Player_Body 與勝負統計、超 12m 閃回、切離退場）、右鍵 0s 舉盾（前 0.5s 精準格擋 +35 聖光/+9 共鳴/1s 無敵；常規格擋 0.8s 內置冷卻 +10 聖光）、滿 100 鎖定就緒觸發 10.0s 聖光化身、被動聖光懲戒、Q 跳砸嘲諷（含嘲諷目標例外）、E 雙子／孤軍聖域（排除雙隨從）、R 可移動 1.5s 導引合擊審判",
+      "passes": true
+    },
+    {
+      "id": "P12-05",
+      "description": "長矛（#2）重構：5 拍隨機華爾滋舞拍（40/30/15/10/5%，切離保留拍序）、雙層醒目 UI（腳邊 1.0m 3D 節拍弧＋底部 5 格節拍譜）、三段淨距（外 1.5x/中 1.0x/內 0.55x）、強拍免耐且無視 stamina<=0、左鍵強拍命中回 25 耐、右鍵柄擊微撤補刺、Q 疾風三連突＋裂空矛氣、E 遊龍多段突進（僅首段推 1 拍）、R 旋風大風車可移動彈推＋強拍補刺",
+      "passes": false
+    },
+    {
+      "id": "P12-06",
+      "description": "十字弓（#3）FPS 雙彈種重構：Q 貫穿彈（5 發）/ E 霰彈（2 發）共用 1.0s 切彈 CD、R 零硬直切藥瓶、左鍵 0.5s 射擊與翻滾 0.25s~0.50s 戰術補滿、2.0s 手動換彈（50% 移速可中斷）與 5.0s 背景自動補彈（切走歸零防白嫖）、右鍵 2.5s 瞬發拋瓶無地板池（同時結算敵 Debuff 與友 Buff）、貫穿彈 7 種鍊金反應（3.0s 防連鎖）與友軍刷新、霰彈 ±48° 淨距衰減擊退＋白名單 Debuff 擴散",
+      "passes": false
+    },
+    {
+      "id": "P12-07",
+      "description": "細劍+盾槍（#4）重構：位移（WASD）與攻擊射擊（滑鼠）嚴格分離、左鍵強化滑步三連刺（1.85m）、右鍵 1.2m 無無敵側滑＋0.75s 招架（前 0.50s 精準招架裝高壓特彈＋+5 共鳴＋自動反刺 1.2x；走完保底普通黑火藥）、Q 進退交錯步（首段命中才開 1.5s 二段窗）、E 火藥灑落先傷後掛 6.0s 粉塵防同幀自爆＋火花爆破（獨立於 3.0s 鍊金冷卻）、R 全彈齊發（2.4x/2.7x/3.2x＋強擊退 4.0m＋無敵滑退 3.5m 受空氣牆阻擋）",
+      "passes": false
+    },
+    {
+      "id": "P12-08",
+      "description": "RTS 指揮系統實戰化：F 鍵 5 兵種共鳴策略（槍/弓 40、盾/騎/刺 60；減員防呆 >=1 隻即可發動全數響應；點地/目標施放與右鍵取消）、C 鍵英雄周圍大範圍 8.0s 絕對命令（迴避優先／堅守陣地／全軍攻擊，排除權杖雙隨從）、Q/E/R 切換至 RTS 時顯示獨立 CD 預留空位",
+      "passes": false
+    },
+    {
+      "id": "P12-09",
+      "description": "三大測試調校介面與正式 BattleUI 升級：介面一木頭人模式（純沙包 DPS 木樁／3.0s 反擊木樁可切 MELEE/PROJECTILE/GROUND_AOE／無限耐力無 CD 滿資源開關）、介面二自走棋模式（雙方兵種配置、單點放置、只出一波 vs 週期性出兵間隔與單位上限）、介面三可展開 13 單位獨立 HP/ATK 調整閥（25%~300%, step 25%，基準值乘算不覆蓋，含全部重置與陣營批量調幅，全程 MOUSE_FILTER_STOP）",
+      "passes": false
+    },
+    {
+      "id": "P12-10",
+      "description": "Phase 1+2 整合總驗收：通過企劃書 8.3 節全 4 大項實機驗收檢查表、靜態專案完整性檢查與文件／STATUS.md 同步",
+      "passes": false
     }
   ],
   "deferred_vfx_backlog": {

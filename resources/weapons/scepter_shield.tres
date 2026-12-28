@@ -8,10 +8,45 @@ weapon_id = 1
 weapon_name = "權杖+盾"
 light_stamina_cost = 7.5
 heavy_stamina_cost = 15.0
-primary_range = 1.8
+primary_range = 1.9
 secondary_range = 4.5
+skill_names = {
+"rmb": "舉盾蓄能",
+"q": "近衛突襲",
+"e": "雙子聖域",
+"r": "天降審判"
+}
+skill_cooldowns = {
+"rmb": 0.0,
+"q": 6.0,
+"e": 8.0,
+"r": 10.0
+}
+skill_stamina_costs = {
+"light": 7.5,
+"rmb": 7.5,
+"q": 15.0,
+"e": 15.0,
+"r": 20.0
+}
+attack_durations = {
+"light_1": 0.46,
+"light_2": 0.48,
+"light_3": 0.55,
+"q_assault": 0.48,
+"e_sanctuary": 0.45,
+"r_judgment": 0.60
+}
 move_multipliers = {
 "light": 0.9,
+"light_1": 0.9,
+"light_2": 1.0,
+"light_3": 1.2,
+"q_assault": 0.8,
+"r_judgment_min": 1.5,
+"r_judgment_max": 2.2,
+"guardian_attack": 0.5,
+"cleric_attack": 0.7,
 "shockwave": 1.2,
 "holy_sweep": 1.0,
 "war_cry": 0.6,
@@ -19,6 +54,10 @@ move_multipliers = {
 }
 stun_multipliers = {
 "light": 1.0,
+"q_assault": 2.0,
+"r_judgment": 2.8,
+"guardian_attack": 2.0,
+"cleric_attack": 1.0,
 "holy_sweep": 1.0,
 "war_cry": 1.5,
 "shockwave": 1.5,
@@ -26,11 +65,13 @@ stun_multipliers = {
 }
 resonance_gains = {
 "light": 2.0,
+"skill": 5.0,
+"minion": 0.0,
 "war_cry": 2.0,
 "holy_sweep_base": 3.0,
 "holy_sweep_per_extra": 3.0,
 "holy_sweep_cap": 12.0,
-"perfect_guard": 18.0
+"perfect_guard": 9.0
 }
 extra_params = {
 "aura_radius": 4.5,
@@ -41,6 +82,34 @@ extra_params = {
 "guard_stamina_cost": 7.5,
 "guard_damage_reduction": 0.8,
 "guard_move_speed_mult": 0.5,
+"regular_guard_energy_icd": 0.8,
+"holy_energy_max": 100.0,
+"holy_energy_perfect_guard": 35.0,
+"holy_energy_regular_guard": 10.0,
+"holy_energy_q": 12.0,
+"holy_energy_e": 10.0,
+"holy_energy_r": 20.0,
+"holy_energy_guardian": 4.0,
+"holy_energy_guardian_punish": 8.0,
+"holy_energy_cleric": 6.0,
+"avatar_duration": 10.0,
+"avatar_regen_per_tick": 4.0,
+"avatar_minion_wave_radius": 1.8,
+"punish_bonus": 0.35,
+"avatar_punish_bonus": 0.60,
+"punish_stamina_restore": 5.0,
+"q_max_dist": 8.0,
+"q_radius": 3.0,
+"q_taunt_duration": 2.5,
+"q_boss_taunt_duration": 1.2,
+"q_cleric_shield_duration": 3.0,
+"q_cleric_shield_dr": 0.30,
+"e_lone_stamina_restore": 25.0,
+"e_lone_cd_reduce": 2.0,
+"r_max_channel": 1.5,
+"r_max_hold": 2.5,
+"r_radius": 3.5,
+"r_move_speed_mult": 0.5,
 "prayer_move_speed_mult": 0.5,
 "prayer_stamina_per_sec": 7.5,
 "frontal_cone_deg": 75.0,
