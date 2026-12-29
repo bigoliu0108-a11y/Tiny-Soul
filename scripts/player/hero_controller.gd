@@ -1120,6 +1120,7 @@ func _update_visuals() -> void:
 		ground_facing_indicator.visible = (current_state != HeroState.DEAD)
 		if current_state != HeroState.DEAD:
 			ground_facing_indicator.set_facing_dir(aim_dir)
+			ground_facing_indicator.set_opacity_multiplier(0.35 if is_smoke_hidden_from_mobs() else 1.0)
 
 
 func _get_desired_animation() -> StringName:
@@ -1161,7 +1162,27 @@ func _get_status_modulate() -> Color:
 		base_tint = base_tint.lerp(Color(1.48, 1.36, 0.78, 1.0), 0.72 + 0.16 * pulse)
 	if is_invincible():
 		base_tint.a = 0.68
+	if is_smoke_hidden_from_mobs():
+		base_tint = base_tint.lerp(Color(0.62, 0.66, 0.78, 1.0), 0.45)
+		base_tint.a = minf(base_tint.a, 0.38)
+	elif is_hero_in_smoke():
+		base_tint = base_tint.lerp(Color(0.78, 0.82, 0.92, 1.0), 0.25)
+		base_tint.a = minf(base_tint.a, 0.84)
 	return base_tint
+
+
+func is_hero_in_smoke() -> bool:
+	if active_weapon != null and active_weapon.has_method("is_hero_in_smoke"):
+		return bool(active_weapon.call("is_hero_in_smoke"))
+	return false
+
+
+func is_smoke_hidden_from_mobs() -> bool:
+	if current_state == HeroState.DEAD:
+		return false
+	if active_weapon != null and active_weapon.has_method("is_hero_smoke_hidden"):
+		return bool(active_weapon.call("is_hero_smoke_hidden"))
+	return false
 
 
 func _return_from_interrupt() -> void:

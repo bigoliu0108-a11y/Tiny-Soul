@@ -900,7 +900,8 @@ func _refresh_skill_slots(hero: Node) -> void:
 			var rem: float = float(info.get("remaining", 0.0))
 			var hi: bool = bool(info.get("highlighted", false))
 			var chg: String = str(info.get("charges_text", ""))
-			var status_line: String = chg if (hi and not chg.is_empty()) else ("%.1fs" % rem if rem > 0.05 else (chg if not chg.is_empty() else "就緒"))
+			var is_ready: bool = bool(info.get("ready", rem <= 0.05))
+			var status_line: String = chg if ((hi or is_ready) and not chg.is_empty()) else ("%.1fs" % rem if rem > 0.05 else (chg if not chg.is_empty() else "就緒"))
 			_skill_slot_labels[i].text = "[%s] %s\n%s" % [k, sname, status_line]
 			if hi:
 				_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.32, 0.24, 0.08, 0.95), Color(1.0, 0.88, 0.30, 1.0), 4))

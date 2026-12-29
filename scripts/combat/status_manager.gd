@@ -18,10 +18,10 @@ const DEFAULT_ALCHEMY_REACTION_COOLDOWN: float = 3.0
 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
-	"burn", "poison", "poison_weaken", "ember", "alchemy_vulnerable", "brittle", "black_powder", "chill", "slow_40", "freeze", "stun"
+	"burn", "poison", "poison_weaken", "ember", "alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_40", "freeze", "stun"
 ]
 
-## 核心狀態基準預設值（對齊企劃書 5.4 / 7.2 節）
+## 核心狀態基準預設值（對齊企劃書 5.4 / 5.5 / 7.2 節）
 const DEFAULT_SPECS: Dictionary = {
 	"burn":               {"duration": 12.0, "tick_damage": 3.0,   "tick_heal": 0.0,   "is_negative": true},
 	"poison":             {"duration": 12.0, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
@@ -30,6 +30,7 @@ const DEFAULT_SPECS: Dictionary = {
 	"alchemy_vulnerable": {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"brittle":            {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"black_powder":       {"duration": 6.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"pierce_mark":        {"duration": 8.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"chill":              {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slow_40":            {"duration": 2.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
@@ -212,6 +213,42 @@ func has_status(status_id: String) -> bool:
 	return active_statuses.has(status_id)
 
 
+## 疊層型狀態支援（供細劍+盾槍弱點穿刺 pierce_mark 上限 6 層 / 8.0s 刷新使用）
+func add_stacking_status(
+	status_id: String,
+	add_stacks: int,
+	max_stacks: int,
+	duration_override: float = -1.0,
+	target_invincible: bool = false
+) -> int:
+	if add_stacks <= 0 or max_stacks <= 0:
+		return get_status_stacks(status_id)
+	var prev_stacks: int = get_status_stacks(status_id)
+	if not apply_status(status_id, duration_override, -1.0, 1.0, target_invincible):
+		return prev_stacks
+	var entry: Dictionary = active_statuses[status_id]
+	var new_stacks: int = mini(max_stacks, prev_stacks + add_stacks)
+	entry["stacks"] = new_stacks
+	if duration_override > 0.0:
+		entry["remaining"] = duration_override
+		entry["duration"] = duration_override
+	statuses_changed.emit()
+	return new_stacks
+
+
+func get_status_stacks(status_id: String) -> int:
+	if not active_statuses.has(status_id):
+		return 0
+	return int(active_statuses[status_id].get("stacks", 1))
+
+
+func consume_status_stacks(status_id: String) -> int:
+	var stacks: int = get_status_stacks(status_id)
+	if stacks > 0:
+		remove_status(status_id)
+	return stacks
+
+
 func get_remaining(status_id: String) -> float:
 	if not active_statuses.has(status_id):
 		return 0.0
@@ -300,8 +337,13 @@ func has_anti_light_knockback() -> bool:
 func get_active_status_summary() -> String:
 	var parts: Array[String] = []
 	for status_id in active_statuses.keys():
-		var rem: float = float(active_statuses[status_id]["remaining"])
-		parts.append("%s(%.1fs)" % [status_id, rem])
+		var entry: Dictionary = active_statuses[status_id]
+		var rem: float = float(entry["remaining"])
+		var st_cnt: int = int(entry.get("stacks", 0))
+		if st_cnt > 0:
+			parts.append("%s×%d(%.1fs)" % [status_id, st_cnt, rem])
+		else:
+			parts.append("%s(%.1fs)" % [status_id, rem])
 	if alchemy_reaction_cooldown > 0.0:
 		parts.append("鍊金CD(%.1fs)" % alchemy_reaction_cooldown)
 	return "None" if parts.is_empty() else ", ".join(parts)
@@ -334,6 +376,9 @@ func get_temporary_modulate_tint() -> Color:
 		return Color(0.78, 0.86, 1.12, 1.0)
 	if active_statuses.has("black_powder"):
 		return Color(0.68, 0.62, 0.56, 1.0)
+	if active_statuses.has("pierce_mark"):
+		var pm_stacks: int = get_status_stacks("pierce_mark")
+		return Color(1.32, 0.68, 0.84, 1.0) if pm_stacks >= 3 else Color(1.16, 0.82, 0.96, 1.0)
 	if active_statuses.has("frost_armor"):
 		return Color(0.82, 1.06, 1.25, 1.0)
 	if active_statuses.has("cleric_shield") or active_statuses.has("sanctuary_guard"):

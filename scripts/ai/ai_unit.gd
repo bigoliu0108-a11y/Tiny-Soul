@@ -1645,6 +1645,10 @@ func _acquire_target() -> Node3D:
 		# 英雄死亡時不列為有效目標
 		if node == ArenaManager.hero and int(node.get("current_state")) == 8:
 			continue
+		# 細劍煙霧隱匿：玩家身處煙霧圈且未現形時，非首領敵方小怪無法索敵（首領除外）
+		if data.faction == "enemy" and not data.is_boss and node == ArenaManager.hero:
+			if node.has_method("is_smoke_hidden_from_mobs") and bool(node.call("is_smoke_hidden_from_mobs")):
+				continue
 		var t3 := node as Node3D
 		var dist: float = global_position.distance_to(t3.global_position)
 		# 低仇恨潛行待命中的刺客：敵人距離 > 3.5m 時忽略不主動索敵
@@ -1699,6 +1703,10 @@ func _is_valid_target(target: Variant) -> bool:
 		return false
 	if is_instance_valid(ArenaManager.hero) and t == ArenaManager.hero and int(t.get("current_state")) == 8:
 		return false
+	# 細劍煙霧隱匿：非首領小怪於玩家隱入煙霧時立刻失去索敵（首領不受影響）
+	if data != null and data.faction == "enemy" and not data.is_boss and is_instance_valid(ArenaManager.hero) and t == ArenaManager.hero:
+		if t.has_method("is_smoke_hidden_from_mobs") and bool(t.call("is_smoke_hidden_from_mobs")):
+			return false
 	return true
 
 
