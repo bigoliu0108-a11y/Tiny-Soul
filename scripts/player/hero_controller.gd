@@ -59,8 +59,9 @@ var collision_tier: int = ArenaManager.COLLISION_TIER_PLAYER
 @export var hitstun_roll_cancel_delay: float = 0.0 # 受擊硬直中允許按 Space 翻滾脫離的最小延遲（0.0 = 立即取消）
 @export var show_aim_debug_indicator: bool = true
 
-## 英雄獨立傷害倍率（供 13 單位調整閥單次乘算，防雙重縮放）
+## 英雄獨立傷害與移動速度倍率（供 13 單位調整閥單次乘算，防雙重縮放）
 var hero_attack_mult: float = 1.0
+var hero_speed_mult: float = 1.0
 
 ## 練招輔助開關（供木頭人模式勾選）
 var debug_infinite_stamina: bool = false
@@ -151,15 +152,17 @@ func _ready() -> void:
 	_setup_combat_components()
 	_setup_weapons()
 
-	# 套用目前 ArenaManager 之玩家血量倍率
-	apply_hp_multiplier(ArenaManager.player_hp_mult)
+	# 套用目前 ArenaManager 之玩家血量、傷害與移動速度倍率（13 單位調整閥）
+	apply_hp_multiplier(ArenaManager.get_hp_multiplier_for_unit("player"))
+	apply_attack_multiplier(ArenaManager.get_atk_multiplier_for_unit("player"))
+	apply_speed_multiplier(ArenaManager.get_spd_multiplier_for_unit("player"))
 
 	GameEvents.battle_started.connect(_on_battle_reset_requested)
 	GameEvents.battle_cleared.connect(_on_battle_cleared)
 
 	ArenaManager.register_hero(self)
 	_emit_all_telemetry()
-	GameEvents.mode_changed.emit(false, 1.0)
+	GameEvents.mode_changed.emit(false, ArenaManager.debug_time_scale)
 
 
 func _exit_tree() -> void:
@@ -205,6 +208,10 @@ func apply_hp_multiplier(mult: float) -> void:
 
 func apply_attack_multiplier(mult: float) -> void:
 	hero_attack_mult = clampf(mult, 0.25, 3.0)
+
+
+func apply_speed_multiplier(mult: float) -> void:
+	hero_speed_mult = clampf(mult, 0.25, 3.0)
 
 
 func get_effective_base_attack() -> float:
@@ -324,7 +331,7 @@ func _update_scaled_timers(delta: float) -> void:
 		knockback_timer = maxf(0.0, knockback_timer - delta)
 
 
-## ARPG ↔ RTS 模式切換（H3 防呆：切模式強制收輪盤、安全取消可取消蓄力／導引）
+## ARPG ↔ RTS 模式切換（H3 防呆：切模式強制收輪盤、安全取消可取消蓄力／導引；退出 RTS 還原至全域時間閥而非寫死 1.0）
 func set_rts_mode(enable: bool) -> void:
 	if is_rts_mode == enable:
 		return
@@ -332,7 +339,7 @@ func set_rts_mode(enable: bool) -> void:
 	_close_all_wheels()
 	if is_rts_mode and active_weapon != null:
 		active_weapon.on_rts_mode_entered()
-	Engine.time_scale = RTS_TIME_SCALE if is_rts_mode else 1.0
+	Engine.time_scale = RTS_TIME_SCALE if is_rts_mode else ArenaManager.debug_time_scale
 	GameEvents.mode_changed.emit(is_rts_mode, Engine.time_scale)
 
 
@@ -610,7 +617,7 @@ func _process_state_movement(delta: float) -> void:
 	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	move_dir = Vector3(input_vec.x, 0.0, input_vec.y).normalized() if input_vec.length_squared() > 0.0001 else Vector3.ZERO
 
-	var speed_mult: float = status_manager.get_move_speed_multiplier() if is_instance_valid(status_manager) else 1.0
+	var speed_mult: float = (status_manager.get_move_speed_multiplier() if is_instance_valid(status_manager) else 1.0) * hero_speed_mult
 	var kb_velocity: Vector3 = _compute_knockback_velocity()
 
 	# 若正在執行武器動作（且未處於 DODGE / POTION / HURT / STUNNED / FROZEN）
@@ -1019,7 +1026,10 @@ func reset_for_battle() -> void:
 	for w in weapons:
 		w.reset_all_cooldowns()
 	_close_all_wheels()
-	max_hp = maxf(1.0, base_max_hp * ArenaManager.player_hp_mult)
+	max_hp = maxf(1.0, base_max_hp * ArenaManager.get_hp_multiplier_for_unit("player"))
+	hero_attack_mult = ArenaManager.get_atk_multiplier_for_unit("player")
+	hero_speed_mult = ArenaManager.get_spd_multiplier_for_unit("player")
+	Engine.time_scale = ArenaManager.debug_time_scale
 	current_hp = max_hp
 	absorb_shield = 0.0
 	max_absorb_shield = 0.0

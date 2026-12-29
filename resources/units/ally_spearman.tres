@@ -26,4 +26,4 @@ is_ranged = false
 visual_mode = "blue_lancer"
 placeholder_style = "spearman"
 placeholder_color = Color(0.25, 0.55, 0.95, 1)
-skills = {"triple_thrust": {"mult": 0.5, "hits": 3.0, "cd": 2.5, "stun_mult": 1.0}}
+skills = {}

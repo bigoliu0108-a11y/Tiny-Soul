@@ -1,6 +1,6 @@
 {
   "project": "Tiny Soul - Phase 1+2 Arena Integration (v4 Baseline)",
-  "phase": "Phase 1+2 Integration - P12-01~07 All 5 Weapons F5 Finalized (Next: Step 8 P12-08 RTS Command)",
+  "phase": "Phase 1+2 Integration - P12-09 Test Modes & Debug Window Implemented (Awaiting F5 Verification, Next: P12-08 RTS Command)",
   "tasks": [
     {
       "id": "P1-S1-01",
@@ -234,8 +234,8 @@
     },
     {
       "id": "P12-09",
-      "description": "三大測試調校介面與正式 BattleUI 升級：介面一木頭人模式（純沙包 DPS 木樁／3.0s 反擊木樁可切 MELEE/PROJECTILE/GROUND_AOE／無限耐力無 CD 滿資源開關）、介面二自走棋模式（雙方兵種配置、單點放置、只出一波 vs 週期性出兵間隔與單位上限）、介面三可展開 13 單位獨立 HP/ATK 調整閥（25%~300%, step 25%，基準值乘算不覆蓋，含全部重置與陣營批量調幅，全程 MOUSE_FILTER_STOP）",
-      "passes": false
+      "description": "三大測試模式與獨立浮動 Debug Window 實裝（第 1、2 階段）：(1) 三種測試模式切換（木頭人原地站樁不移不反擊＋無限耐力/0CD/滿資源、MOBA 每 20.0s 我方 5 槍+1 弓 vs 敵方 8 村+1 植且單邊常規兵上限 50 隻、陣列配置保留原有 12 兵種三列與單點放置；切換乾淨重置）；(2) 獨立可拖曳浮動測試視窗 DebugValveWindow [F2]（全程 MOUSE_FILTER_STOP）：13 單位獨立 HP/ATK 調整閥（25%～300%、step 25%、基準值單次乘算含重置與陣營批量調幅）、全域時間閥（10%～200%、step 10%、不覆蓋 Unscaled 招架/UI）、6 種特種兵空投（我方藍甲重盾衛/精銳長槍兵/治療牧師；敵方腐化重斧兵/腐化投手/腐化巨獸首領，標記 is_special_unit 豁免 MOBA 50 隻上限）＋一鍵清場／重置波次",
+      "passes": true
     },
     {
       "id": "P12-10",

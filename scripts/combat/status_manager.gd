@@ -18,16 +18,20 @@ const DEFAULT_ALCHEMY_REACTION_COOLDOWN: float = 3.0
 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
-	"burn", "poison", "poison_weaken", "ember", "alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_40", "freeze", "stun"
+	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "armor_break",
+	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_40", "freeze", "stun"
 ]
 
-## 核心狀態基準預設值（對齊企劃書 5.4 / 5.5 / 7.2 節）
+## 核心狀態基準預設值（對齊企劃書 5.4 / 5.5 / 7.2 節與破坦法師 DoT 規範）
 const DEFAULT_SPECS: Dictionary = {
-	"burn":               {"duration": 12.0, "tick_damage": 3.0,   "tick_heal": 0.0,   "is_negative": true},
-	"poison":             {"duration": 12.0, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
-	"poison_weaken":      {"duration": 12.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
-	"ember":              {"duration": 2.5,  "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
-	"alchemy_vulnerable": {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"burn":               {"duration": 12.0, "tick_damage": 3.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
+	"poison":             {"duration": 12.0, "tick_damage": 2.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
+	"poison_weaken":      {"duration": 12.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
+	"ember":              {"duration": 2.5,  "tick_damage": 2.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
+	"corrupt_lingering":  {"duration": 2.0,  "tick_damage": 10.0,  "tick_heal": 0.0,   "tick_interval": 1.0, "is_negative": true},
+	"holy_flame_dot":     {"duration": 2.0,  "tick_damage": 10.0,  "tick_heal": 0.0,   "tick_interval": 1.0, "is_negative": true},
+	"armor_break":        {"duration": 5.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
+	"alchemy_vulnerable": {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
 	"brittle":            {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"black_powder":       {"duration": 6.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"pierce_mark":        {"duration": 8.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
@@ -144,11 +148,12 @@ func apply_status(
 		else:
 			tick_heal = tick_amount_override
 
+	var tick_interval: float = float(spec.get("tick_interval", TICK_INTERVAL))
 	if active_statuses.has(status_id):
 		# 同 ID 狀態不疊加：僅刷新時間並取較高傷害／治療基準
 		var existing: Dictionary = active_statuses[status_id]
 		existing["remaining"] = maxf(float(existing["remaining"]), final_dur)
-		if status_id == "potion_hot" or status_id == "regen_aura":
+		if status_id == "potion_hot" or status_id == "regen_aura" or status_id == "corrupt_lingering" or status_id == "holy_flame_dot":
 			existing["remaining"] = final_dur
 		existing["duration"] = maxf(float(existing["duration"]), final_dur)
 		existing["tick_damage"] = maxf(float(existing["tick_damage"]), tick_dmg)
@@ -160,6 +165,8 @@ func apply_status(
 			"duration": final_dur,
 			"tick_damage": tick_dmg,
 			"tick_heal": tick_heal,
+			"tick_interval": tick_interval,
+			"tick_acc": maxf(0.0, tick_interval - TICK_INTERVAL),
 			"intensity": final_intensity,
 			"is_negative": is_neg,
 		}
@@ -294,7 +301,7 @@ func get_damage_dealt_multiplier() -> float:
 	return mult
 
 
-## 承受傷害易傷倍率：燃燒易傷 +15%、毒弱化降防 +15%、脆化 +15%、鍊金脆弱 +20%
+## 承受傷害易傷倍率：燃燒易傷 +15%、毒弱化降防 +15%、脆化 +15%、鍊金脆弱 +20%、聖焰破甲 +25%
 func get_vulnerability_multiplier() -> float:
 	var mult: float = 1.0
 	if active_statuses.has("burn"):
@@ -305,6 +312,8 @@ func get_vulnerability_multiplier() -> float:
 		mult *= 1.15
 	if active_statuses.has("alchemy_vulnerable"):
 		mult *= 1.20
+	if active_statuses.has("armor_break"):
+		mult *= 1.25
 	return mult
 
 
@@ -364,6 +373,10 @@ func get_temporary_modulate_tint() -> Color:
 		return Color(1.12, 0.78, 0.92, 1.0)
 	if active_statuses.has("burn") or active_statuses.has("ember"):
 		return Color(1.28, 0.72, 0.55, 1.0)
+	if active_statuses.has("corrupt_lingering"):
+		return Color(0.92, 0.52, 1.26, 1.0)
+	if active_statuses.has("holy_flame_dot") or active_statuses.has("armor_break"):
+		return Color(1.26, 1.14, 0.64, 1.0)
 	if active_statuses.has("alchemy_vulnerable"):
 		return Color(1.26, 0.62, 0.92, 1.0)
 	if active_statuses.has("brittle"):
@@ -398,6 +411,13 @@ func _process_periodic_ticks() -> void:
 		if not active_statuses.has(status_id):
 			continue
 		var entry: Dictionary = active_statuses[status_id]
+		var t_int: float = float(entry.get("tick_interval", TICK_INTERVAL))
+		if t_int > TICK_INTERVAL + 0.01:
+			var acc: float = float(entry.get("tick_acc", 0.0)) + TICK_INTERVAL
+			if acc + 0.001 < t_int:
+				entry["tick_acc"] = acc
+				continue
+			entry["tick_acc"] = maxf(0.0, acc - t_int)
 		var dmg: float = float(entry["tick_damage"])
 		var heal: float = float(entry["tick_heal"])
 		if dmg > 0.0:

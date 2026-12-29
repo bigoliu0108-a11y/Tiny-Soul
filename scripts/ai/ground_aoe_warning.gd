@@ -1,8 +1,9 @@
 class_name GroundAoeWarning
 extends Node3D
-## 3D 地面紅圈預警與引爆（對齊企劃書 6.2 / 7.1 節）
+## 3D 地面預警圈與引爆／持續破坦 DoT 區域（對齊企劃書 6.2 / 7.1 節）
 ## - 每個實例分配唯一 aoe_id，生成瞬間發送一次 GameEvents.ground_aoe_spawned 供 AI 單次擲骰閃避。
-## - 引爆時結算 AttackType.GROUND_AOE（一律不可格擋、不可看破、不可招架）。
+## - 支援三種主題：一般紅圈 ("default")、腐化術士紫圈 ("corrupt")、聖焰法師金白／青藍法陣 ("holy_flame")。
+## - 支援破坦百分比 DoT（基礎傷害 + 目標 Max HP × %，具單跳傷害上限 max_dot_tick_damage）與離開後殘留 DoT 狀態。
 
 static var _next_aoe_id: int = 1
 
@@ -20,6 +21,16 @@ var dot_total_damage: float = 0.0
 var dot_duration: float = 0.0
 var dot_tick_interval: float = 0.5
 
+## 破坦百分比 DoT 與殘留狀態設定（供腐化術士／聖焰法師使用）
+var visual_theme: String = "default"        # "default" / "corrupt" / "holy_flame"
+var dot_status_id: String = ""              # "corrupt_lingering" / "holy_flame_dot"
+var dot_base_tick: float = 0.0              # 基礎單跳傷害
+var dot_max_hp_pct: float = 0.0             # 目標最大生命百分比（如 0.06 = 6%）
+var dot_max_tick_damage: float = 55.0       # 單跳傷害上限（防融化首領或高血量玩家）
+var dot_linger_duration: float = 2.0        # 離開範圍後殘留跳傷秒數
+var extra_status_id: String = ""            # 附加狀態（如聖焰法師 "armor_break" 易傷 +25%）
+var extra_status_duration: float = 0.0
+
 var _elapsed: float = 0.0
 var _detonated: bool = false
 var _in_dot_phase: bool = false
@@ -27,6 +38,7 @@ var _dot_elapsed: float = 0.0
 var _dot_tick_acc: float = 0.0
 var _fill_mesh: MeshInstance3D = null
 var _ring_mesh: MeshInstance3D = null
+var _orb_mesh: MeshInstance3D = null
 
 
 static func spawn(
@@ -62,13 +74,35 @@ static func spawn(
 	warn.add_to_group("arena_transient_fx")
 	warn.add_to_group("active_ground_aoe")
 	warn._build_visuals()
-	# 生成瞬間廣播唯一 aoe_id，供場上我方 AI 僅擲骰一次（防邊緣抖動）
 	GameEvents.ground_aoe_spawned.emit(warn.aoe_id, warn.global_position, warn.radius, warn.source_faction)
 	return warn
 
 
+## 設定破坦百分比 DoT 區域（腐化術士紫圈 / 聖焰法師金白青藍光球法陣）
+func configure_percent_dot_zone(
+	p_theme: String,
+	p_dot_status_id: String,
+	p_base_tick: float,
+	p_max_hp_pct: float,
+	p_max_tick_dmg: float,
+	p_linger_dur: float,
+	p_zone_dur: float,
+	p_extra_status_id: String = "",
+	p_extra_status_dur: float = 0.0
+) -> void:
+	visual_theme = p_theme
+	dot_status_id = p_dot_status_id
+	dot_base_tick = maxf(0.0, p_base_tick)
+	dot_max_hp_pct = maxf(0.0, p_max_hp_pct)
+	dot_max_tick_damage = maxf(1.0, p_max_tick_dmg)
+	dot_linger_duration = maxf(0.5, p_linger_dur)
+	dot_duration = maxf(0.5, p_zone_dur)
+	extra_status_id = p_extra_status_id
+	extra_status_duration = maxf(0.0, p_extra_status_dur)
+	_apply_theme_telegraph_visuals()
+
+
 func _build_visuals() -> void:
-	# 外框亮紅預警環
 	_ring_mesh = MeshInstance3D.new()
 	var torus := TorusMesh.new()
 	torus.inner_radius = maxf(0.1, radius - 0.14)
@@ -83,7 +117,6 @@ func _build_visuals() -> void:
 	_ring_mesh.position.y = 0.05
 	add_child(_ring_mesh)
 
-	# 內部擴張填充圓（進度滿時引爆）
 	_fill_mesh = MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = radius
@@ -101,6 +134,42 @@ func _build_visuals() -> void:
 	add_child(_fill_mesh)
 
 
+func _apply_theme_telegraph_visuals() -> void:
+	if visual_theme == "holy_flame":
+		if is_instance_valid(_ring_mesh):
+			var rmat: StandardMaterial3D = (_ring_mesh.mesh as TorusMesh).material as StandardMaterial3D
+			if rmat != null:
+				rmat.albedo_color = Color(1.0, 0.92, 0.48, 0.94)
+		if is_instance_valid(_fill_mesh):
+			var fmat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
+			if fmat != null:
+				fmat.albedo_color = Color(0.32, 0.86, 1.0, 0.30)
+		# 延遲引爆之金白／青藍降落光球
+		if _orb_mesh == null:
+			_orb_mesh = MeshInstance3D.new()
+			var sph := SphereMesh.new()
+			sph.radius = 0.34
+			sph.height = 0.68
+			var omat := StandardMaterial3D.new()
+			omat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			omat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			omat.albedo_color = Color(0.95, 0.98, 0.68, 0.95)
+			sph.material = omat
+			_orb_mesh.mesh = sph
+			_orb_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_orb_mesh.position = Vector3(0.0, 3.8, 0.0)
+			add_child(_orb_mesh)
+	elif visual_theme == "corrupt":
+		if is_instance_valid(_ring_mesh):
+			var rmat: StandardMaterial3D = (_ring_mesh.mesh as TorusMesh).material as StandardMaterial3D
+			if rmat != null:
+				rmat.albedo_color = Color(0.92, 0.22, 0.72, 0.90)
+		if is_instance_valid(_fill_mesh):
+			var fmat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
+			if fmat != null:
+				fmat.albedo_color = Color(0.76, 0.16, 0.56, 0.28)
+
+
 func _process(delta: float) -> void:
 	if _in_dot_phase:
 		_tick_dot_zone(delta)
@@ -112,19 +181,27 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_fill_mesh):
 		var s: float = lerpf(0.08, 1.0, t)
 		_fill_mesh.scale = Vector3(s, 1.0, s)
+	if is_instance_valid(_orb_mesh):
+		_orb_mesh.position.y = lerpf(3.8, 0.45, t * t)
+		var os: float = lerpf(0.85, 1.35, t)
+		_orb_mesh.scale = Vector3.ONE * os
 	if _elapsed >= telegraph_duration:
 		_detonate()
 
 
 func _detonate() -> void:
 	_detonated = true
+	if is_instance_valid(_orb_mesh):
+		_orb_mesh.queue_free()
+		_orb_mesh = null
+
 	var target_group: String = "ally_units" if source_faction == "enemy" else "enemy_units"
 	var hit_targets: Array[Node] = []
 
 	for node in get_tree().get_nodes_in_group(target_group):
 		if not (node is Node3D) or not is_instance_valid(node) or hit_targets.has(node):
 			continue
-		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+		if node.has_method("is_alive") and node.call("is_alive") != true:
 			continue
 		var t3 := node as Node3D
 		var tr_val: Variant = t3.get("collision_radius")
@@ -149,9 +226,12 @@ func _detonate() -> void:
 				pkt.attacker_tier = attacker_tier
 			if t3.has_method("receive_damage"):
 				t3.call("receive_damage", pkt)
+			if not dot_status_id.is_empty():
+				_apply_percent_dot_and_debuff(t3)
 
-	# 若帶有持續地面 DoT（如腐化術士 30% 直擊 + 70% 4.0s 地面腐化池），轉為 DoT 區域
-	if dot_total_damage > 0.0 and dot_duration > 0.0:
+	# 進入持續地面 DoT 階段（破坦百分比 DoT 狀態刷新 或 舊式固定總傷池）
+	var has_dot_zone: bool = (not dot_status_id.is_empty() or dot_total_damage > 0.0) and dot_duration > 0.0
+	if has_dot_zone:
 		_in_dot_phase = true
 		_dot_elapsed = 0.0
 		_dot_tick_acc = 0.0
@@ -159,11 +239,11 @@ func _detonate() -> void:
 			_fill_mesh.scale = Vector3.ONE
 			var fmat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
 			if fmat != null:
-				fmat.albedo_color = Color(0.55, 0.12, 0.72, 0.34)
+				fmat.albedo_color = Color(0.28, 0.82, 1.0, 0.34) if visual_theme == "holy_flame" else Color(0.55, 0.12, 0.72, 0.34)
 		if is_instance_valid(_ring_mesh):
 			var rmat: StandardMaterial3D = (_ring_mesh.mesh as TorusMesh).material as StandardMaterial3D
 			if rmat != null:
-				rmat.albedo_color = Color(0.82, 0.25, 1.0, 0.85)
+				rmat.albedo_color = Color(1.0, 0.92, 0.48, 0.92) if visual_theme == "holy_flame" else Color(0.82, 0.25, 1.0, 0.85)
 		return
 
 	# 短暫引爆閃光後自動清理
@@ -171,7 +251,7 @@ func _detonate() -> void:
 	if is_instance_valid(_fill_mesh):
 		var mat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
 		if mat != null:
-			mat.albedo_color = Color(1.0, 0.45, 0.20, 0.72)
+			mat.albedo_color = Color(1.0, 0.92, 0.55, 0.78) if visual_theme == "holy_flame" else Color(1.0, 0.45, 0.20, 0.72)
 	var tw := create_tween()
 	tw.tween_interval(0.16)
 	tw.tween_callback(queue_free)
@@ -185,13 +265,19 @@ func _tick_dot_zone(delta: float) -> void:
 		var fmat: StandardMaterial3D = (_fill_mesh.mesh as CylinderMesh).material as StandardMaterial3D
 		if fmat != null:
 			var pulse: float = 0.26 + 0.10 * (0.5 + 0.5 * sin(_dot_elapsed * 6.0))
-			fmat.albedo_color = Color(0.55, 0.12, 0.72, pulse)
+			fmat.albedo_color = Color(0.28, 0.82, 1.0, pulse) if visual_theme == "holy_flame" else Color(0.55, 0.12, 0.72, pulse)
 
-	var ticks_total: float = maxf(1.0, dot_duration / dot_tick_interval)
-	var tick_dmg: float = dot_total_damage / ticks_total
-	while _dot_tick_acc >= dot_tick_interval:
-		_dot_tick_acc -= dot_tick_interval
-		_apply_dot_tick(tick_dmg)
+	if not dot_status_id.is_empty():
+		# 破坦百分比 DoT 區域：每 0.4s 刷新圈內目標之殘留 DoT（離開後仍持續 dot_linger_duration = 2.0s）
+		while _dot_tick_acc >= 0.40:
+			_dot_tick_acc -= 0.40
+			_refresh_zone_lingering_targets()
+	else:
+		var ticks_total: float = maxf(1.0, dot_duration / dot_tick_interval)
+		var tick_dmg: float = dot_total_damage / ticks_total
+		while _dot_tick_acc >= dot_tick_interval:
+			_dot_tick_acc -= dot_tick_interval
+			_apply_dot_tick(tick_dmg)
 
 	if _dot_elapsed >= dot_duration:
 		_in_dot_phase = false
@@ -206,6 +292,45 @@ func _tick_dot_zone(delta: float) -> void:
 		tw.tween_callback(queue_free)
 
 
+func _refresh_zone_lingering_targets() -> void:
+	var target_group: String = "ally_units" if source_faction == "enemy" else "enemy_units"
+	for node in get_tree().get_nodes_in_group(target_group):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var t3 := node as Node3D
+		var tr_val: Variant = t3.get("collision_radius")
+		var target_r: float = float(tr_val) if tr_val != null else 0.45
+		var dist: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if dist <= radius + target_r:
+			_apply_percent_dot_and_debuff(t3)
+
+
+func _apply_percent_dot_and_debuff(target: Node3D) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	var sm: StatusManager = target.get_node_or_null("StatusManager") as StatusManager
+	if sm == null:
+		return
+	var target_inv: bool = target.has_method("is_invincible") and target.call("is_invincible") == true
+	var max_hp_val: float = _get_target_max_hp(target)
+	var tick_dmg: float = minf(dot_base_tick + max_hp_val * dot_max_hp_pct, dot_max_tick_damage)
+	sm.apply_status(dot_status_id, dot_linger_duration, tick_dmg, 1.0, target_inv)
+	if not extra_status_id.is_empty() and extra_status_duration > 0.0:
+		sm.apply_status(extra_status_id, extra_status_duration, -1.0, 1.0, target_inv)
+
+
+func _get_target_max_hp(target: Node3D) -> float:
+	var eff: Variant = target.get("effective_max_hp")
+	if eff != null and float(eff) > 0.0:
+		return float(eff)
+	var mhp: Variant = target.get("max_hp")
+	if mhp != null and float(mhp) > 0.0:
+		return float(mhp)
+	return 100.0
+
+
 func _apply_dot_tick(tick_dmg: float) -> void:
 	if tick_dmg <= 0.0:
 		return
@@ -213,7 +338,7 @@ func _apply_dot_tick(tick_dmg: float) -> void:
 	for node in get_tree().get_nodes_in_group(target_group):
 		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
 			continue
-		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+		if node.has_method("is_alive") and node.call("is_alive") != true:
 			continue
 		var t3 := node as Node3D
 		var tr_val: Variant = t3.get("collision_radius")

@@ -20,21 +20,43 @@ const ASSASSIN_ISOLATED_DELAY: float = 1.5
 const ASSASSIN_AMBUSH_ABORT_CD: float = 2.0
 
 @export var data: UnitData
-## 敵方小怪群追擊手感調校參數（僅套用於非首領敵軍，優化遠程拉打空間，全部乘算 Engine.time_scale）
-@export var mob_chase_speed_mult: float = 0.86        # 小怪追擊移速倍率（約 -14%，降低無腦死貼黏人感）
+## 敵方小怪群追擊手感調校參數（移速預設 1.0 與我方基準 3.5 m/s 對齊，全部乘算 Engine.time_scale）
+@export var mob_chase_speed_mult: float = 1.0         # 小怪追擊移速倍率（1.0 = 與所有單位統一基準 3.5 m/s）
 @export var mob_post_attack_pause: float = 0.32       # 小怪攻擊收招後短暫停頓（秒）
 @export var mob_attack_cd_jitter_max: float = 0.35    # 攻擊冷卻錯峰隨機延遲上限（秒）
 @export var swarm_separation_radius: float = 1.45     # 同陣營小怪主動分離半徑（公尺）
 @export var swarm_separation_strength: float = 2.60   # 同陣營小怪分離推力（m/s）
 @export var swarm_max_close_attackers: int = 4        # 目標近身圍攻槽位上限（超過者於外圈待機錯峰）
 @export var swarm_standoff_buffer: float = 1.15       # 外圈待機額外緩衝距離（公尺）
+## 破坦法師（腐化術士／聖焰法師）百分比 DoT 單跳傷害上限（預設 55.0，10～14 秒內融化盾兵且防秒殺玩家／首領）
+@export var max_dot_tick_damage: float = 55.0
 
 var collision_radius: float = 0.35
 var collision_tier: int = 1
 var effective_max_hp: float = 100.0
+var effective_atk_mult: float = 1.0
+var effective_spd_mult: float = 1.0
 var current_hp: float = 100.0
 var is_dead: bool = false
 var current_state: AIState = AIState.AUTO_ENGAGE
+
+## 木頭人測試模式（原地站樁不移動、不反擊，血量歸零或脫戰 3.5s 自動回滿）
+var is_dummy_passive: bool = false
+var is_dummy_immortal: bool = false
+var _dummy_idle_regen_timer: float = 0.0
+
+## Debug Window 手動空投特種兵屬性（is_special_unit = true 時不計入 MOBA 50 隻上限）
+var is_special_unit: bool = false
+var special_preset_id: String = ""
+var special_display_name: String = ""
+var special_hp_scale: float = 1.0
+var special_atk_scale: float = 1.0
+var special_visual_scale: float = 1.0
+var special_tint: Color = Color.WHITE
+var is_healer_special: bool = false
+var _special_tier_override: int = 0
+var _healer_pulse_timer: float = 1.2
+var _base_visual_scale: Vector3 = Vector3.ONE
 
 ## Phase 2 絕對命令接口（Phase 1 預設 "NONE"）
 var rts_command_type: String = "NONE"          # "NONE" / "EVADE_PRIORITY" / "HOLD_POSITION" / "ALL_OUT_ATTACK"
@@ -133,16 +155,60 @@ func setup(unit_data: UnitData) -> void:
 	data = unit_data
 
 
+func set_dummy_mode(passive: bool, immortal: bool = true) -> void:
+	is_dummy_passive = passive
+	is_dummy_immortal = immortal
+	if passive:
+		_cancel_current_action()
+		current_target = null
+		velocity = Vector3.ZERO
+
+
+func configure_special_preset(preset: Dictionary) -> void:
+	is_special_unit = true
+	special_preset_id = str(preset.get("preset_id", ""))
+	special_display_name = str(preset.get("display_name", ""))
+	special_hp_scale = maxf(0.25, float(preset.get("hp_scale", 1.0)))
+	special_atk_scale = maxf(0.25, float(preset.get("atk_scale", 1.0)))
+	special_visual_scale = maxf(0.6, float(preset.get("visual_scale", 1.0)))
+	var tint_val: Variant = preset.get("tint", Color.WHITE)
+	if tint_val is Color:
+		special_tint = tint_val as Color
+	is_healer_special = bool(preset.get("is_healer", false))
+	_special_tier_override = int(preset.get("collision_tier", 0))
+
+
+## 判定是否為基礎小兵（我方槍兵/弓兵、敵方腐化村民/腐化植物；排除手動空投特種兵）
+## 方案 A：基礎小兵攻擊不累積暈眩、不觸發打斷硬直，僅保留純受擊視覺與扣血回饋
+func _is_basic_minion() -> bool:
+	return data != null and not is_special_unit and data.unit_id in ArenaManager.MINION_UNIT_IDS
+
+
+func _get_display_name() -> String:
+	var base_name: String = special_display_name if not special_display_name.is_empty() else (data.display_name if data != null else "")
+	if is_dummy_passive:
+		return "[木樁] " + base_name
+	return base_name
+
+
 func _ready() -> void:
 	if data == null:
 		queue_free()
 		return
 
-	collision_radius = data.collision_radius
-	collision_tier = data.collision_tier if data.collision_tier > 0 else ArenaManager.get_unit_collision_tier(self)
+	collision_radius = data.collision_radius * (1.0 + maxf(0.0, special_visual_scale - 1.0) * 0.5)
+	if _special_tier_override > 0:
+		collision_tier = _special_tier_override
+	else:
+		collision_tier = data.collision_tier if data.collision_tier > 0 else ArenaManager.get_unit_collision_tier(self)
+	if is_special_unit:
+		add_to_group("special_drop_units")
 	var init_mult: float = ArenaManager.get_hp_multiplier_for_unit(data.unit_id)
-	effective_max_hp = data.max_hp * init_mult
+	effective_max_hp = maxf(1.0, data.max_hp * special_hp_scale * init_mult)
+	effective_atk_mult = ArenaManager.get_atk_multiplier_for_unit(data.unit_id)
+	effective_spd_mult = ArenaManager.get_spd_multiplier_for_unit(data.unit_id)
 	current_hp = effective_max_hp
+	_base_visual_scale = Vector3.ONE * special_visual_scale
 	_facing_dir = Vector3.RIGHT if data.faction == "ally" else Vector3.LEFT
 	_hold_anchor = global_position
 
@@ -210,7 +276,7 @@ func _configure_navigation() -> void:
 	if not is_instance_valid(nav_agent):
 		return
 	nav_agent.radius = data.collision_radius + 0.1
-	nav_agent.max_speed = data.move_speed
+	nav_agent.max_speed = data.move_speed * effective_spd_mult
 	nav_agent.avoidance_enabled = true
 	nav_agent.neighbor_distance = 3.5
 	nav_agent.max_neighbors = 10
@@ -241,15 +307,27 @@ func _configure_combat_components() -> void:
 		stun_component.stun_triggered.connect(_on_stun_triggered)
 
 
-## 即時套用血量倍率調節棒（按目前血量比例縮放 current_hp，同步更新 20% 暈眩門檻與首領 50% 狂暴線）
+## 即時套用血量倍率調節棒（由不可變基準值單次乘算，按目前血量比例縮放 current_hp，同步更新 20% 暈眩門檻）
 func apply_hp_multiplier(mult: float) -> void:
 	if data == null or is_dead:
 		return
 	var ratio: float = clampf(current_hp / maxf(1.0, effective_max_hp), 0.0, 1.0)
-	effective_max_hp = maxf(1.0, data.max_hp * mult)
+	effective_max_hp = maxf(1.0, data.max_hp * special_hp_scale * mult)
 	current_hp = clampf(effective_max_hp * ratio, 1.0 if current_hp > 0.0 else 0.0, effective_max_hp)
 	if is_instance_valid(stun_component):
 		stun_component.update_max_hp(effective_max_hp)
+
+
+## 即時套用傷害倍率調節棒（由不可變基準值單次乘算，不疊乘舊值）
+func apply_atk_multiplier(mult: float) -> void:
+	effective_atk_mult = clampf(mult, 0.25, 3.00)
+
+
+## 即時套用移動速度倍率調節棒（由不可變基準值單次乘算，同步更新 NavigationAgent3D.max_speed）
+func apply_spd_multiplier(mult: float) -> void:
+	effective_spd_mult = clampf(mult, 0.25, 3.00)
+	if is_instance_valid(nav_agent) and data != null:
+		nav_agent.max_speed = _get_effective_move_speed()
 
 
 func _init_skill_cooldowns() -> void:
@@ -298,6 +376,18 @@ func _physics_process(delta: float) -> void:
 		return
 
 	_tick_timers(delta)
+
+	# 木頭人站樁模式：原地站立不移動、不索敵、不反擊；受擊狀態／穿刺印記／DoT 皆正常結算
+	if is_dummy_passive:
+		current_state = AIState.AUTO_ENGAGE
+		_cancel_current_action()
+		velocity = Vector3.ZERO
+		if _dummy_idle_regen_timer > 0.0:
+			_dummy_idle_regen_timer = maxf(0.0, _dummy_idle_regen_timer - delta)
+			if _dummy_idle_regen_timer <= 0.0 and current_hp < effective_max_hp:
+				current_hp = effective_max_hp
+		_update_visuals()
+		return
 
 	# 狀態優先權 1：DISABLED（暈眩／冰凍／反制斷招／一般直擊硬直）
 	var hard_cc: bool = (is_instance_valid(status_manager) and status_manager.is_hard_cc_locked()) or _counter_stagger_timer > 0.0 or _hurt_timer > 0.0
@@ -405,6 +495,68 @@ func _tick_timers(delta: float) -> void:
 			taunt_timer = 0.0
 	if _has_corrupt_aura and not is_dead:
 		_tick_corrupt_aura(delta)
+	if is_healer_special and not is_dead and not is_dummy_passive:
+		_tick_special_healer_pulse(delta)
+
+
+## 治療牧師（特種空投輔助）每 2.0s 施放 4.8m 翡翠治療脈衝（乘算 Engine.time_scale，排除權杖雙隨從）
+func _tick_special_healer_pulse(delta: float) -> void:
+	_healer_pulse_timer -= delta
+	if _healer_pulse_timer > 0.0:
+		return
+	_healer_pulse_timer = 2.0
+	var heal_radius: float = 4.8
+	var heal_amt: float = 28.0 * effective_atk_mult
+	var healed_any: bool = false
+	for node in get_tree().get_nodes_in_group("ally_units"):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		var n3: Node3D = node as Node3D
+		if Vector2(n3.global_position.x - global_position.x, n3.global_position.z - global_position.z).length() > heal_radius:
+			continue
+		if n3 == ArenaManager.hero:
+			if int(n3.get("current_state")) != 8 and n3.has_method("heal"):
+				n3.call("heal", heal_amt)
+				healed_any = true
+		elif n3 is AIUnit:
+			var au: AIUnit = n3 as AIUnit
+			if not au.is_dead and au.current_hp < au.effective_max_hp:
+				var prev: float = au.current_hp
+				au.current_hp = minf(au.effective_max_hp, au.current_hp + heal_amt)
+				if au.current_hp - prev > 0.1:
+					GameEvents.damage_number_requested.emit(au.current_hp - prev, au.global_position + Vector3(0.0, au.data.collision_height + 0.25, 0.0), "heal")
+					healed_any = true
+	if healed_any:
+		_spawn_healer_pulse_vfx(heal_radius)
+
+
+func _spawn_healer_pulse_vfx(radius: float) -> void:
+	if get_tree() == null or get_tree().current_scene == null:
+		return
+	var ring := MeshInstance3D.new()
+	ring.add_to_group("arena_transient_fx")
+	var torus := TorusMesh.new()
+	torus.inner_radius = maxf(0.2, radius - 0.16)
+	torus.outer_radius = radius
+	torus.rings = 32
+	torus.ring_segments = 10
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.32, 0.96, 0.56, 0.65)
+	torus.material = mat
+	ring.mesh = torus
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	get_tree().current_scene.add_child(ring)
+	ring.global_position = Vector3(global_position.x, 0.09, global_position.z)
+	ring.scale = Vector3(0.25, 1.0, 0.25)
+	var tw := ring.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3.ONE, 0.42)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.42)
+	tw.chain().tween_callback(ring.queue_free)
 
 
 ## 單次擲骰閃避地面紅圈（企劃書 6.2 節）
@@ -570,6 +722,14 @@ func _tick_auto_engage(_delta: float) -> void:
 
 	if not _is_valid_target(current_target):
 		current_target = null
+		# MOBA 模式：若目前無接戰目標，沿兵線往敵方基地方向自動推進
+		if ArenaManager.test_mode == ArenaManager.TestMode.MOBA:
+			var lane_x: float = 15.5 if data.faction == "ally" else -15.5
+			var lane_z: float = clampf(global_position.z, -4.5, 4.5)
+			var lane_dest := Vector3(lane_x, 0.0, lane_z)
+			if Vector2(lane_dest.x - global_position.x, lane_dest.z - global_position.z).length() > 1.2:
+				_navigate_toward(lane_dest, 1.0)
+				return
 		_move_with_velocity(_compute_knockback_velocity())
 		return
 
@@ -640,14 +800,10 @@ func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
 				_set_skill_cd("shield_slam")
 				return true
 		"enemy_villager", "enemy_wolf":
-			if _skill_ready("pounce") and net_dist >= 1.8 and net_dist <= 4.5:
+			var pounce_max: float = data.get_skill_float("pounce", "max_range", 4.5)
+			if _skill_ready("pounce") and net_dist >= 1.8 and net_dist <= pounce_max:
 				_start_dash_attack("pounce", target, 0.55, 9.5, data.get_skill_float("pounce", "mult", 1.3), 1.0, 0.0)
 				_set_skill_cd("pounce")
-				return true
-		"enemy_lancer":
-			if _skill_ready("lunge_stab") and net_dist >= 2.0 and net_dist <= 4.8:
-				_start_dash_attack("lunge_stab", target, 0.48, 10.0, data.get_skill_float("lunge_stab", "mult", 1.4), 1.0, 0.0)
-				_set_skill_cd("lunge_stab")
 				return true
 		"boss_warden":
 			if _skill_ready("shield_charge") and net_dist >= 2.8 and net_dist <= 7.5:
@@ -658,20 +814,8 @@ func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
 
 
 func _try_attack_or_skill(target: Node3D) -> void:
-	# 1. 各兵種專屬技能（依企劃書 6.1 節全數值與冷卻）
+	# 1. 各兵種專屬技能（長槍兵／弓箭手／腐化植物已移除主動技能，僅保留基礎攻擊）
 	match data.unit_id:
-		"ally_spearman":
-			if _skill_ready("triple_thrust"):
-				_start_multi_hit_skill("triple_thrust", target, 3, 0.16, 0.5, 1.0)
-				_set_skill_cd("triple_thrust")
-				return
-
-		"ally_archer":
-			if _skill_ready("fire_arrow"):
-				_start_ranged_attack("fire_arrow", target, 0.45, 1.0, true)
-				_set_skill_cd("fire_arrow")
-				return
-
 		"ally_shield":
 			if _skill_ready("raise_shield") and _shield_guard_timer <= 0.0:
 				_shield_guard_timer = data.get_skill_float("raise_shield", "duration", 3.0)
@@ -714,10 +858,13 @@ func _try_attack_or_skill(target: Node3D) -> void:
 					if _start_assassin_ambush(ranged_tgt):
 						return
 
-		"enemy_plant":
-			if _skill_ready("vine_spike"):
-				_start_aoe_skill("vine_spike", target, 0.40, 1.2, 2.0, 0.95, 1.0, 0.0)
-				_set_skill_cd("vine_spike")
+		"ally_holy_mage":
+			if _skill_ready("holy_flame_orb"):
+				var h_rad: float = data.get_skill_float("holy_flame_orb", "radius", 2.4)
+				var h_tel: float = data.get_skill_float("holy_flame_orb", "telegraph", 0.65)
+				var h_mult: float = data.get_skill_float("holy_flame_orb", "mult", 1.2)
+				_start_aoe_skill("holy_flame_orb", target, 0.38, h_mult, h_rad, h_tel, 1.0, 0.0)
+				_set_skill_cd("holy_flame_orb")
 				return
 
 		"enemy_shield":
@@ -740,9 +887,11 @@ func _try_attack_or_skill(target: Node3D) -> void:
 				return
 
 		"enemy_lancer":
-			if _skill_ready("flurry_stab"):
-				_start_multi_hit_skill("flurry_stab", target, 3, 0.16, 0.6, 1.0)
-				_set_skill_cd("flurry_stab")
+			if _skill_ready("pierce_spike"):
+				var p_mult: float = data.get_skill_float("pierce_spike", "primary_mult", 1.2)
+				var p_stun: float = data.get_skill_float("pierce_spike", "stun_mult", 1.0)
+				_start_melee_skill("pierce_spike", target, 0.45, p_mult, p_stun, 0.0)
+				_set_skill_cd("pierce_spike")
 				return
 
 		"enemy_mage":
@@ -751,14 +900,11 @@ func _try_attack_or_skill(target: Node3D) -> void:
 				_set_skill_cd("corrupt_empower")
 				return
 			if _skill_ready("corrupt_burst"):
-				_start_aoe_skill("corrupt_burst", target, 0.45, 1.4, 2.4, 1.05, 1.0, 0.0)
+				var c_rad: float = data.get_skill_float("corrupt_burst", "radius", 2.4)
+				var c_tel: float = data.get_skill_float("corrupt_burst", "telegraph", 0.60)
+				var c_mult: float = data.get_skill_float("corrupt_burst", "mult", 1.2)
+				_start_aoe_skill("corrupt_burst", target, 0.35, c_mult, c_rad, c_tel, 1.0, 0.0)
 				_set_skill_cd("corrupt_burst")
-				return
-
-		"enemy_wolf":
-			if _skill_ready("corrupt_howl"):
-				_cast_aoe_buff("haste", 6.5, 5.0)
-				_set_skill_cd("corrupt_howl")
 				return
 
 		"boss_warden":
@@ -807,7 +953,7 @@ func _get_unit_windup_duration() -> float:
 	match data.unit_id:
 		"ally_assassin", "enemy_wolf", "enemy_villager":
 			return 0.45
-		"ally_shield", "enemy_shield", "enemy_plant", "enemy_mage":
+		"ally_shield", "enemy_shield", "enemy_mage":
 			return 0.60
 		_:
 			return 0.52
@@ -956,7 +1102,7 @@ func _is_any_ally_or_hero_in_combat() -> bool:
 		if h_state in [2, 5, 6]:  # ACTION / HURT / STUNNED
 			return true
 		var aw: Variant = hero_node.get("active_weapon")
-		if aw != null and bool(aw.get("is_busy")):
+		if aw != null and aw.get("is_busy") == true:
 			return true
 		for e in ArenaManager.active_enemies:
 			if e != null and is_instance_valid(e) and e is Node3D:
@@ -1290,7 +1436,10 @@ func _tick_active_action(delta: float) -> void:
 		_move_with_velocity(dash_vel + _compute_knockback_velocity(), true)
 		if not _action_fired and _action_timer >= _action_windup:
 			_action_fired = true
-			_deliver_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), data.attack_range + 0.85, 85.0)
+			var dash_angle: float = 105.0 if data.unit_id == "enemy_wolf" else 85.0
+			_deliver_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), data.attack_range + 0.85, dash_angle)
+			if data.unit_id == "enemy_wolf":
+				_spawn_wolf_cleave_vfx(data.attack_range + 0.85)
 		if _action_timer >= _action_total:
 			_finish_current_action()
 		return
@@ -1308,20 +1457,22 @@ func _tick_active_action(delta: float) -> void:
 	_move_with_velocity(_compute_knockback_velocity())
 	if not _action_fired and _action_timer >= _action_windup:
 		_action_fired = true
-		if _active_action_name in ["vine_spike", "corrupt_burst", "ground_slam"]:
+		if _active_action_name in ["vine_spike", "corrupt_burst", "holy_flame_orb", "ground_slam"]:
 			var spec: Dictionary = get_meta("_aoe_spec", {})
 			var total_dmg: float = _get_effective_damage() * float(spec.get("mult", 1.2))
 			var direct_dmg: float = total_dmg
 			var dot_total: float = 0.0
 			var dot_dur: float = 0.0
-			# 腐化術士傷害拆分：30% 直擊 ＋ 70% 轉為 4.0s 地面持續 DoT
 			if _active_action_name == "corrupt_burst":
-				var direct_ratio: float = data.get_skill_float("corrupt_burst", "direct_ratio", 0.30)
-				var dot_ratio: float = data.get_skill_float("corrupt_burst", "dot_ratio", 0.70)
-				dot_dur = data.get_skill_float("corrupt_burst", "dot_duration", 4.0)
+				var direct_ratio: float = data.get_skill_float("corrupt_burst", "direct_ratio", 0.35)
 				direct_dmg = total_dmg * direct_ratio
-				dot_total = total_dmg * dot_ratio
-			GroundAoeWarning.spawn(
+				dot_dur = data.get_skill_float("corrupt_burst", "dot_duration", 4.0)
+			elif _active_action_name == "holy_flame_orb":
+				var direct_ratio: float = data.get_skill_float("holy_flame_orb", "direct_ratio", 0.35)
+				direct_dmg = total_dmg * direct_ratio
+				dot_dur = data.get_skill_float("holy_flame_orb", "dot_duration", 4.0)
+
+			var warn: GroundAoeWarning = GroundAoeWarning.spawn(
 				get_parent(),
 				spec.get("pos", global_position) as Vector3,
 				self,
@@ -1335,15 +1486,51 @@ func _tick_active_action(delta: float) -> void:
 				dot_total,
 				dot_dur
 			)
+			if warn != null and _active_action_name == "corrupt_burst":
+				var atk_scale: float = special_atk_scale * effective_atk_mult
+				var base_tick: float = data.get_skill_float("corrupt_burst", "base_dot_tick", 10.0) * atk_scale
+				var hp_pct: float = data.get_skill_float("corrupt_burst", "max_hp_pct", 0.06)
+				var cap_tick: float = minf(max_dot_tick_damage, data.get_skill_float("corrupt_burst", "max_dot_tick_damage", max_dot_tick_damage))
+				var linger_dur: float = data.get_skill_float("corrupt_burst", "linger_duration", 2.0)
+				warn.configure_percent_dot_zone("corrupt", "corrupt_lingering", base_tick, hp_pct, cap_tick, linger_dur, dot_dur)
+			elif warn != null and _active_action_name == "holy_flame_orb":
+				var atk_scale: float = special_atk_scale * effective_atk_mult
+				var base_tick: float = data.get_skill_float("holy_flame_orb", "base_dot_tick", 10.0) * atk_scale
+				var hp_pct: float = data.get_skill_float("holy_flame_orb", "max_hp_pct", 0.06)
+				var cap_tick: float = minf(max_dot_tick_damage, data.get_skill_float("holy_flame_orb", "max_dot_tick_damage", max_dot_tick_damage))
+				var linger_dur: float = data.get_skill_float("holy_flame_orb", "linger_duration", 2.0)
+				var ab_dur: float = data.get_skill_float("holy_flame_orb", "armor_break_duration", 5.0)
+				warn.configure_percent_dot_zone("holy_flame", "holy_flame_dot", base_tick, hp_pct, cap_tick, linger_dur, dot_dur, "armor_break", ab_dur)
 		elif _active_action_name in ["basic_ranged", "fire_arrow"]:
 			var dmg: float = _get_effective_damage() * _multi_hit_mult
+			var is_basic_minion_shot: bool = _is_basic_minion()
+			var proj: AiProjectile = null
 			if data.unit_id == "ally_archer":
-				AiProjectile.spawn_arrow(get_parent(), global_position, _action_dir, self, data.faction, dmg, bool(get_meta("_ranged_fire", false)))
+				proj = AiProjectile.spawn_arrow(get_parent(), global_position, _action_dir, self, data.faction, dmg, bool(get_meta("_ranged_fire", false)))
+			elif data.unit_id == "ally_holy_mage":
+				proj = AiProjectile.spawn_magic_orb(get_parent(), global_position, _action_dir, self, data.faction, dmg, Color(0.45, 0.92, 1.0, 1.0))
+				if proj != null:
+					proj.speed = 18.0
+					proj.max_range = 12.5
 			else:
-				AiProjectile.spawn_magic_orb(get_parent(), global_position, _action_dir, self, data.faction, dmg)
+				proj = AiProjectile.spawn_magic_orb(get_parent(), global_position, _action_dir, self, data.faction, dmg)
+				# 腐化植物基礎射擊彈道速度與最大射程比照我方弓箭手
+				if data.unit_id == "enemy_plant" and proj != null:
+					proj.speed = 18.0
+					proj.max_range = 12.0
+			if is_basic_minion_shot and proj != null:
+				proj.stun_multiplier = 0.0
+				proj.causes_hitstun = false
+				proj.allow_stun_accumulation = false
+		elif _active_action_name == "pierce_spike":
+			_deliver_pierce_spike()
 		else:
-			var angle: float = 130.0 if _active_action_name == "heavy_cleave" else 75.0
-			_deliver_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), data.attack_range + 0.45, angle)
+			var is_wolf_cleave: bool = (data.unit_id == "enemy_wolf")
+			var angle: float = 130.0 if _active_action_name == "heavy_cleave" else (105.0 if is_wolf_cleave else 75.0)
+			var reach: float = data.attack_range + (0.65 if is_wolf_cleave else 0.45)
+			_deliver_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), reach, angle)
+			if is_wolf_cleave:
+				_spawn_wolf_cleave_vfx(reach)
 
 	if _action_timer >= _action_total:
 		_finish_current_action()
@@ -1369,10 +1556,237 @@ func _deliver_melee_strike(mult: float, stun_m: float, kb: float, reach: float, 
 		if half_angle_deg < 179.0 and to_t.length_squared() > 0.01 and _action_dir.dot(to_t.normalized()) < cos_lim:
 			continue
 		hit_once.append(t3)
-		var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, stun_m, true, kb)
+		var eff_stun: float = 0.0 if _is_basic_minion() else stun_m
+		var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, eff_stun, true, kb)
 		pkt.set_source_position(global_position)
+		if _is_basic_minion():
+			pkt.causes_hitstun = false
+			pkt.allow_stun_accumulation = false
 		if t3.has_method("receive_damage"):
 			t3.call("receive_damage", pkt)
+
+
+## 腐化刺兵專屬「近距離貫穿尖刺（隔山打牛）」：
+## 主目標 1.2x 傷；主目標身後直線／窄扇形範圍內最多 4 名敵人受到 1.4x 貫穿傷害，附清楚尖刺貫穿線條特效
+func _deliver_pierce_spike() -> void:
+	var target_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
+	var primary_mult: float = data.get_skill_float("pierce_spike", "primary_mult", 1.2)
+	var pierce_mult: float = data.get_skill_float("pierce_spike", "pierce_mult", 1.4)
+	var max_pierce: int = int(data.get_skill_float("pierce_spike", "max_pierce_targets", 4.0))
+	var pierce_len: float = data.get_skill_float("pierce_spike", "pierce_length", 6.5)
+	var pierce_hw: float = data.get_skill_float("pierce_spike", "pierce_half_width", 1.2)
+	var stun_m: float = data.get_skill_float("pierce_spike", "stun_mult", 1.0)
+	var melee_reach: float = data.attack_range + 0.75
+
+	var candidates: Array[Node3D] = []
+	for node in get_tree().get_nodes_in_group(target_group):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		candidates.append(node as Node3D)
+	if taunt_timer > 0.0 and forced_taunt_target != null and is_instance_valid(forced_taunt_target) and forced_taunt_target is Node3D:
+		var ft: Node3D = forced_taunt_target as Node3D
+		if not candidates.has(ft):
+			candidates.append(ft)
+
+	# 1. 鎖定主目標（優先 current_target 若在射程內，否則取前方最近敵人）
+	var primary: Node3D = null
+	if current_target != null and is_instance_valid(current_target) and current_target is Node3D:
+		var ct: Node3D = current_target as Node3D
+		if candidates.has(ct) and _compute_net_distance(ct) <= melee_reach:
+			primary = ct
+	if primary == null:
+		var best_d: float = INF
+		var cos_lim: float = cos(deg_to_rad(80.0))
+		for c in candidates:
+			var nd: float = _compute_net_distance(c)
+			if nd > melee_reach:
+				continue
+			var to_c := Vector3(c.global_position.x - global_position.x, 0.0, c.global_position.z - global_position.z)
+			if to_c.length_squared() > 0.01 and _action_dir.dot(to_c.normalized()) < cos_lim:
+				continue
+			if nd < best_d:
+				best_d = nd
+				primary = c
+
+	var spike_dir: Vector3 = _action_dir.normalized() if _action_dir.length_squared() > 0.001 else Vector3.LEFT
+	var origin_pt: Vector3 = global_position + spike_dir * 0.6
+	var pierced_positions: Array[Vector3] = []
+
+	if primary != null:
+		var to_p := Vector3(primary.global_position.x - global_position.x, 0.0, primary.global_position.z - global_position.z)
+		if to_p.length_squared() > 0.01:
+			spike_dir = to_p.normalized()
+		origin_pt = primary.global_position
+
+		var p_pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, _get_effective_damage() * primary_mult, stun_m, true, 0.0)
+		p_pkt.set_source_position(global_position)
+		if primary.has_method("receive_damage"):
+			primary.call("receive_damage", p_pkt)
+
+		# 2. 掃描主目標身後直線／窄扇形範圍（最多 4 名敵人，受 1.4x 貫穿傷害）
+		var rear_hits: Array[Dictionary] = []
+		for c in candidates:
+			if c == primary:
+				continue
+			var rel := Vector3(c.global_position.x - origin_pt.x, 0.0, c.global_position.z - origin_pt.z)
+			var along: float = rel.dot(spike_dir)
+			if along < -0.15 or along > pierce_len:
+				continue
+			var perp_vec: Vector3 = rel - spike_dir * along
+			var perp_dist: float = Vector2(perp_vec.x, perp_vec.z).length()
+			var tr_v: Variant = c.get("collision_radius")
+			var tr: float = float(tr_v) if tr_v != null else 0.45
+			var allowed_hw: float = pierce_hw + maxf(0.0, along) * 0.08 + tr
+			if perp_dist <= allowed_hw:
+				rear_hits.append({"node": c, "along": along})
+
+		rear_hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["along"]) < float(b["along"]))
+		var count: int = mini(max_pierce, rear_hits.size())
+		for i in range(count):
+			var tgt: Node3D = rear_hits[i]["node"] as Node3D
+			var r_pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, _get_effective_damage() * pierce_mult, stun_m, true, 0.0)
+			r_pkt.set_source_position(origin_pt)
+			r_pkt.hit_style = "crit"
+			if tgt.has_method("receive_damage"):
+				tgt.call("receive_damage", r_pkt)
+			pierced_positions.append(tgt.global_position)
+
+	_spawn_pierce_spike_vfx(global_position, origin_pt, spike_dir, pierce_len, pierced_positions)
+
+
+## 腐化刺兵貫穿尖刺視覺特效（亮紅白地面穿透光線＋沿線破土尖刺＋後排命中閃環）
+func _spawn_pierce_spike_vfx(start_pos: Vector3, primary_pos: Vector3, dir: Vector3, length: float, hit_positions: Array[Vector3]) -> void:
+	if get_tree() == null or get_tree().current_scene == null:
+		return
+	var vfx_root := Node3D.new()
+	vfx_root.add_to_group("arena_transient_fx")
+	get_tree().current_scene.add_child(vfx_root)
+
+	var end_pos: Vector3 = primary_pos + dir * length
+	var seg_vec := Vector3(end_pos.x - start_pos.x, 0.0, end_pos.z - start_pos.z)
+	var total_len: float = maxf(1.5, seg_vec.length())
+	var mid_pos: Vector3 = (start_pos + end_pos) * 0.5
+	var yaw: float = atan2(dir.x, dir.z)
+
+	# 地面雙層貫穿光帶（核心白紅＋外暈深紅）
+	var beam := MeshInstance3D.new()
+	var bmesh := BoxMesh.new()
+	bmesh.size = Vector3(0.32, 0.08, total_len)
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bmat.albedo_color = Color(1.0, 0.25, 0.32, 0.92)
+	bmesh.material = bmat
+	beam.mesh = bmesh
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.position = Vector3(mid_pos.x, 0.16, mid_pos.z)
+	beam.rotation.y = yaw
+	vfx_root.add_child(beam)
+
+	var core := MeshInstance3D.new()
+	var cmesh := BoxMesh.new()
+	cmesh.size = Vector3(0.11, 0.12, total_len)
+	var cmat := StandardMaterial3D.new()
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cmat.albedo_color = Color(1.0, 0.92, 0.92, 0.96)
+	cmesh.material = cmat
+	core.mesh = cmesh
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	core.position = Vector3(mid_pos.x, 0.22, mid_pos.z)
+	core.rotation.y = yaw
+	vfx_root.add_child(core)
+
+	# 沿主目標身後爆出 5 根猩紅尖刺椎體，清晰呈現「隔山打牛」穿透軌跡
+	var spike_mats: Array[StandardMaterial3D] = [bmat, cmat]
+	for idx in range(5):
+		var frac: float = float(idx + 1) / 5.0
+		var sp_pos: Vector3 = primary_pos + dir * (length * frac)
+		var spike := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.02
+		cone.bottom_radius = 0.22
+		cone.height = lerpf(1.15, 1.55, frac)
+		var smat := StandardMaterial3D.new()
+		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		smat.albedo_color = Color(1.0, 0.18, 0.28, 0.92)
+		cone.material = smat
+		spike.mesh = cone
+		spike.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		spike.position = Vector3(sp_pos.x, cone.height * 0.48, sp_pos.z)
+		spike.rotation = Vector3(0.28, yaw, 0.0)
+		vfx_root.add_child(spike)
+		spike_mats.append(smat)
+
+	# 後排貫穿命中目標腳底高亮閃環
+	for hp in hit_positions:
+		var ring := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.45
+		torus.outer_radius = 0.68
+		var rmat := StandardMaterial3D.new()
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.albedo_color = Color(1.0, 0.82, 0.30, 0.95)
+		torus.material = rmat
+		ring.mesh = torus
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.position = Vector3(hp.x, 0.18, hp.z)
+		vfx_root.add_child(ring)
+		spike_mats.append(rmat)
+
+	var tw := vfx_root.create_tween()
+	tw.set_parallel(true)
+	for m in spike_mats:
+		tw.tween_property(m, "albedo_color:a", 0.0, 0.48)
+	tw.chain().tween_callback(vfx_root.queue_free)
+
+
+## 腐化狼前方圓弧順劈斬視覺特效（210° 猩紅爪擊弧光）
+func _spawn_wolf_cleave_vfx(reach: float) -> void:
+	if get_tree() == null or get_tree().current_scene == null:
+		return
+	var vfx_root := Node3D.new()
+	vfx_root.add_to_group("arena_transient_fx")
+	get_tree().current_scene.add_child(vfx_root)
+	vfx_root.global_position = Vector3(global_position.x, 0.55, global_position.z)
+
+	var fwd := Vector3(_action_dir.x, 0.0, _action_dir.z)
+	if fwd.length_squared() < 0.001:
+		fwd = Vector3.LEFT
+	fwd = fwd.normalized()
+	var base_yaw: float = atan2(fwd.x, fwd.z)
+
+	var mats: Array[StandardMaterial3D] = []
+	var arc_radius: float = maxf(1.2, reach * 0.85)
+	var steps: int = 7
+	for i in range(steps):
+		var frac: float = (float(i) / float(steps - 1)) * 2.0 - 1.0  # -1.0 .. +1.0
+		var ang: float = base_yaw + deg_to_rad(frac * 95.0)
+		var seg := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.42, 0.08, 0.22)
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1.0, 0.36, 0.18, 0.88)
+		box.material = mat
+		seg.mesh = box
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		seg.position = Vector3(sin(ang) * arc_radius, 0.0, cos(ang) * arc_radius)
+		seg.rotation.y = ang
+		vfx_root.add_child(seg)
+		mats.append(mat)
+
+	var tw := vfx_root.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(vfx_root, "scale", Vector3(1.18, 1.0, 1.18), 0.24)
+	for m in mats:
+		tw.tween_property(m, "albedo_color:a", 0.0, 0.24)
+	tw.chain().tween_callback(vfx_root.queue_free)
 
 
 func _cast_aoe_buff(status_id: String, radius: float, duration: float) -> void:
@@ -1542,6 +1956,8 @@ func receive_damage(packet: DamagePacket) -> float:
 
 	current_hp = maxf(0.0, current_hp - actual)
 	_hurt_flash_timer = 0.12
+	if is_dummy_passive:
+		_dummy_idle_regen_timer = 3.5
 	if actual > 0.0:
 		GameEvents.damage_number_requested.emit(actual, global_position + Vector3(0.0, data.collision_height + 0.3, 0.0), packet.hit_style)
 
@@ -1551,8 +1967,8 @@ func receive_damage(packet: DamagePacket) -> float:
 			if not sid.is_empty():
 				status_manager.apply_status(sid, float(st.get("duration", -1.0)), float(st.get("tick_amount", -1.0)), float(st.get("intensity", 1.0)), false)
 
-	# 擊退：首領「腐化守將」免疫所有位移（企劃書 7.1 節）
-	if packet.knockback_dist > 0.0 and not data.is_boss:
+	# 擊退：首領「腐化守將」與木頭人站樁模式免疫位移
+	if packet.knockback_dist > 0.0 and not data.is_boss and not is_dummy_passive:
 		var dir: Vector3 = packet.compute_knockback_dir(global_position)
 		if dir.length_squared() > 0.0001:
 			_knockback_dir = dir
@@ -1561,6 +1977,10 @@ func receive_damage(packet: DamagePacket) -> float:
 			_knockback_speed = (2.0 * packet.knockback_dist) / KNOCKBACK_DURATION
 
 	if current_hp <= 0.0:
+		if is_dummy_immortal:
+			current_hp = effective_max_hp
+			GameEvents.counter_triggered.emit("木樁重置", global_position + Vector3(0.0, data.collision_height + 0.55, 0.0))
+			return actual
 		_die()
 		return actual
 
@@ -1632,6 +2052,7 @@ func _acquire_target() -> Node3D:
 	var best_rank: int = 999
 	var best_score: float = INF
 	var is_assassin: bool = data.unit_id == "ally_assassin"
+	var is_wolf: bool = data.unit_id == "enemy_wolf"
 	var max_detect_dist: float = BASE_DETECT_RANGE * maxf(1.0, data.detect_range_mult)
 	var fallback_best: Node3D = null
 	var fallback_score: float = INF
@@ -1666,6 +2087,20 @@ func _acquire_target() -> Node3D:
 			if ud is UnitData:
 				var udata: UnitData = ud as UnitData
 				if udata.unit_id == "enemy_mage":
+					rank = 0
+				elif udata.is_ranged:
+					rank = 1
+			if rank < best_rank or (rank == best_rank and dist < best_score):
+				best_rank = rank
+				best_score = dist
+				best = t3
+		elif is_wolf:
+			# 腐化狼優先鎖定遠程單位（1.2x 索敵範圍）：聖焰法師 / 遠程優先 > 最近近戰或英雄
+			var rank: int = 2
+			var ud: Variant = t3.get("data")
+			if ud is UnitData:
+				var udata: UnitData = ud as UnitData
+				if udata.unit_id == "ally_holy_mage":
 					rank = 0
 				elif udata.is_ranged:
 					rank = 1
@@ -1847,12 +2282,12 @@ func _get_effective_move_speed() -> float:
 		mult *= 0.65
 	if data != null and data.faction == "enemy" and not data.is_boss:
 		mult *= mob_chase_speed_mult
-	return data.move_speed * mult
+	return data.move_speed * effective_spd_mult * mult
 
 
 func _get_effective_damage() -> float:
 	var mult: float = status_manager.get_damage_dealt_multiplier() if is_instance_valid(status_manager) else 1.0
-	return data.base_damage * mult
+	return data.base_damage * special_atk_scale * effective_atk_mult * mult
 
 
 ## 建立視覺外觀（Tiny Swords 3D AnimatedSprite3D + 差異化 Placeholder 自動降級）
@@ -1908,6 +2343,18 @@ func _build_visual_representation() -> void:
 			sph.radius = 0.22
 			sph.height = 0.44
 			_add_raw_mesh(sph, Vector3(0.0, h + 0.18, 0.0), Color(0.95, 0.35, 1.0, 1.0))
+		"holy_mage":
+			# 聖焰法師（我方破坦法師）：金白長袍＋青藍聖焰光球與金色光環，與紫色腐化術士明確區隔
+			_add_part(CapsuleMesh.new(), Vector3(0.0, h * 0.5, 0.0), Vector3(r * 1.85, h, r * 1.85), Color(0.96, 0.94, 0.84, 1.0))
+			_add_box_part(Vector3(0.54, 0.16, 0.54), Vector3(0.0, h * 0.72, 0.0), Color(0.98, 0.84, 0.32, 1.0))
+			var horb := SphereMesh.new()
+			horb.radius = 0.23
+			horb.height = 0.46
+			_add_raw_mesh(horb, Vector3(0.0, h + 0.22, 0.0), Color(0.36, 0.92, 1.0, 1.0))
+			var hring := TorusMesh.new()
+			hring.inner_radius = 0.28
+			hring.outer_radius = 0.36
+			_add_raw_mesh(hring, Vector3(0.0, h + 0.22, 0.0), Color(1.0, 0.90, 0.42, 1.0))
 		"wolf":
 			_add_box_part(Vector3(0.52, 0.50, 1.18), Vector3(0.0, 0.35, 0.0), col)
 		"boss_warden":
@@ -2027,9 +2474,9 @@ func _tick_corrupt_aura(delta: float) -> void:
 func _build_overhead_bars() -> void:
 	if not is_instance_valid(overhead_root):
 		return
-	overhead_root.position = Vector3(0.0, data.collision_height + 0.35, 0.0)
+	overhead_root.position = Vector3(0.0, data.collision_height * special_visual_scale + 0.35, 0.0)
 	if is_instance_valid(name_label):
-		name_label.text = data.display_name
+		name_label.text = _get_display_name()
 		name_label.modulate = Color(0.55, 0.85, 1.0, 1.0) if data.faction == "ally" else (Color(0.95, 0.55, 1.0, 1.0) if data.is_boss else Color(1.0, 0.55, 0.55, 1.0))
 		name_label.position = Vector3(0.0, 0.34, 0.0)
 
@@ -2082,22 +2529,23 @@ func _update_visuals() -> void:
 		tint = Color(1.75 + 0.35 * pulse, 0.72 + 0.25 * pulse, 0.22, 1.0)
 	var alpha: float = 0.42 if _is_stealth_standby else 1.0
 
-	# 蓄力微抬／膨脹提示，出手後復原
+	# 蓄力微抬／膨脹提示，出手後復原（保留特種空投體型縮放）
 	visual_root.position.y = 0.12 if is_winding_up else 0.0
-	visual_root.scale = Vector3(1.07, 1.08, 1.07) if is_winding_up else Vector3.ONE
+	visual_root.scale = (_base_visual_scale * Vector3(1.07, 1.08, 1.07)) if is_winding_up else _base_visual_scale
 
+	var dname: String = _get_display_name()
 	if is_instance_valid(name_label):
 		if is_winding_up:
-			name_label.text = "⚠ " + data.display_name + "!"
+			name_label.text = "⚠ " + dname + "!"
 		elif _is_stealth_standby:
-			name_label.text = "[潛行] " + data.display_name
+			name_label.text = "[潛行] " + dname
 		else:
-			name_label.text = data.display_name
+			name_label.text = dname
 
 	if is_instance_valid(_anim_sprite):
 		_anim_sprite.flip_h = _facing_dir.x < -0.01
 		var base_mod: Color = Color(0.88, 0.68, 0.72, 1.0) if data.unit_id == "enemy_villager" else Color.WHITE
-		var final_mod: Color = base_mod * tint
+		var final_mod: Color = base_mod * special_tint * tint
 		final_mod.a = alpha
 		_anim_sprite.modulate = final_mod
 		if _active_action_name.is_empty():
@@ -2108,7 +2556,7 @@ func _update_visuals() -> void:
 		if _facing_dir.length_squared() > 0.01:
 			visual_root.rotation.y = atan2(_facing_dir.x, _facing_dir.z)
 		for i in range(_placeholder_mats.size()):
-			var c: Color = _placeholder_base_colors[i] * tint
+			var c: Color = _placeholder_base_colors[i] * special_tint * tint
 			c.a = alpha
 			_placeholder_mats[i].albedo_color = c
 
@@ -2132,8 +2580,14 @@ func _on_dot_tick(_status_id: String, amount: float) -> void:
 	if is_dead or amount <= 0.0:
 		return
 	current_hp = maxf(0.0, current_hp - amount)
+	if is_dummy_passive:
+		_dummy_idle_regen_timer = 3.5
 	GameEvents.damage_number_requested.emit(amount, global_position + Vector3(0.0, data.collision_height + 0.25, 0.0), "dot")
 	if current_hp <= 0.0:
+		if is_dummy_immortal:
+			current_hp = effective_max_hp
+			GameEvents.counter_triggered.emit("木樁重置", global_position + Vector3(0.0, data.collision_height + 0.55, 0.0))
+			return
 		_die()
 
 

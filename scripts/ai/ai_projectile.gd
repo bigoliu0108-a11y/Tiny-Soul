@@ -11,6 +11,8 @@ var speed: float = 18.0
 var max_range: float = 12.0
 var damage: float = 20.0
 var stun_multiplier: float = 1.0
+var causes_hitstun: bool = true
+var allow_stun_accumulation: bool = true
 var statuses_to_apply: Array[Dictionary] = []
 
 var _traveled: float = 0.0
@@ -107,7 +109,7 @@ func _physics_process(delta: float) -> void:
 	for node in get_tree().get_nodes_in_group(target_group):
 		if not (node is Node3D) or not is_instance_valid(node) or _hit_targets.has(node):
 			continue
-		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+		if node.has_method("is_alive") and node.call("is_alive") != true:
 			continue
 		var t3 := node as Node3D
 		var tr_val: Variant = t3.get("collision_radius")
@@ -124,6 +126,8 @@ func _physics_process(delta: float) -> void:
 				0.0
 			)
 			pkt.set_source_position(old_pos)
+			pkt.causes_hitstun = causes_hitstun
+			pkt.allow_stun_accumulation = allow_stun_accumulation
 			if attacker_tier > 0:
 				pkt.attacker_tier = attacker_tier
 			pkt.statuses_to_apply = statuses_to_apply.duplicate(true)

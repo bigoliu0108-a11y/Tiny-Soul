@@ -177,7 +177,7 @@ func _try_pay_stamina_for_beat(slot: String, default_cost: float, is_strong: boo
 func _trigger_hitstop(duration: float) -> void:
 	if duration <= 0.0 or not is_instance_valid(hero):
 		return
-	if bool(hero.get("is_rts_mode")):
+	if hero.get("is_rts_mode") == true:
 		return
 	_hitstop_active = true
 	_hitstop_end_usec = Time.get_ticks_usec() + int(duration * 1000000.0)
@@ -188,10 +188,10 @@ func _clear_hitstop_safely() -> void:
 	if _hitstop_active:
 		_hitstop_active = false
 		_hitstop_end_usec = 0
-		if is_instance_valid(hero) and bool(hero.get("is_rts_mode")):
+		if is_instance_valid(hero) and hero.get("is_rts_mode") == true:
 			Engine.time_scale = 0.1
 		else:
-			Engine.time_scale = 1.0
+			Engine.time_scale = ArenaManager.debug_time_scale
 
 
 func handle_input(_delta: float) -> void:

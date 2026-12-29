@@ -1,7 +1,7 @@
 extends Node
 ## 競技場管理單例 (Autoload: ArenaManager)
-## 負責 12 兵種三列陣型生成（前排 → 中排 → 後排，東西間距 20m、同列間隔 1.5m）、
-## 一鍵開始／一鍵清除、空場練招防呆與勝負判定（對齊企劃書 3.1 / 6.1 / 6.2 / 8.1 節）。
+## 負責三種測試模式（陣列配置 / 木頭人 / MOBA 自動出兵）、12 兵種三列陣型生成、
+## 特種兵空投（豁免 MOBA 上限）、13 單位獨立 HP/ATK 調整閥、全域時間閥與勝負判定。
 
 enum ArenaState {
 	IDLE,
@@ -11,12 +11,39 @@ enum ArenaState {
 	DEFEAT,
 }
 
+enum TestMode {
+	FORMATION,  # 陣列配置模式（保留原有 12 兵種三列配置 + 自走棋單點放置）
+	DUMMY,      # 木頭人模式（敵方原地站樁不移動、不反擊，血量歸零自動回滿）
+	MOBA,       # MOBA 模式（每 20s 雙方自動出兵推進交戰，單邊常規兵上限 50 隻，特種空投豁免）
+}
+
 signal placement_mode_changed(unit_id: String)
 signal hp_multipliers_changed()
+signal unit_multipliers_changed()
+signal test_mode_changed(mode: int)
+signal debug_time_scale_changed(scale: float)
+signal moba_wave_updated(wave_num: int, countdown: float, ally_reg: int, ally_spec: int, enemy_reg: int, enemy_spec: int)
 
 const MINION_UNIT_IDS: Array[String] = ["ally_spearman", "ally_archer", "enemy_villager", "enemy_plant"]
-const SPECIAL_UNIT_IDS: Array[String] = ["ally_shield", "ally_cavalry", "ally_assassin", "enemy_shield", "enemy_lancer", "enemy_mage", "enemy_wolf"]
+const SPECIAL_UNIT_IDS: Array[String] = ["ally_shield", "ally_cavalry", "ally_assassin", "ally_holy_mage", "enemy_shield", "enemy_lancer", "enemy_mage", "enemy_wolf"]
 const BOSS_UNIT_IDS: Array[String] = ["boss_warden"]
+
+const ALL_TUNABLE_UNIT_IDS: Array[String] = [
+	"player",
+	"ally_spearman",
+	"ally_archer",
+	"ally_shield",
+	"ally_cavalry",
+	"ally_assassin",
+	"ally_holy_mage",
+	"enemy_villager",
+	"enemy_plant",
+	"enemy_shield",
+	"enemy_lancer",
+	"enemy_mage",
+	"enemy_wolf",
+	"boss_warden",
+]
 
 ## 物理碰撞等級：玩家 (4) > 首領 (3) > 特種兵 (2) > 小兵 (1)
 const COLLISION_TIER_MINION: int = 1
@@ -37,6 +64,7 @@ const UNIT_RESOURCE_PATHS: Dictionary = {
 	"ally_shield":    "res://resources/units/ally_shield.tres",
 	"ally_cavalry":   "res://resources/units/ally_cavalry.tres",
 	"ally_assassin":  "res://resources/units/ally_assassin.tres",
+	"ally_holy_mage": "res://resources/units/ally_holy_mage.tres",
 	"enemy_villager": "res://resources/units/enemy_villager.tres",
 	"enemy_plant":    "res://resources/units/enemy_plant.tres",
 	"enemy_shield":   "res://resources/units/enemy_shield.tres",
@@ -46,7 +74,100 @@ const UNIT_RESOURCE_PATHS: Dictionary = {
 	"boss_warden":    "res://resources/units/boss_warden.tres",
 }
 
+## Debug Window 特種兵空投預設（手動生成之特種兵標記 is_special_unit = true，不計入 MOBA 50 隻上限）
+const SPECIAL_DROP_PRESETS: Dictionary = {
+	"drop_ally_heavy_shield": {
+		"preset_id": "drop_ally_heavy_shield",
+		"template_id": "ally_shield",
+		"display_name": "藍甲重盾衛",
+		"faction": "ally",
+		"hp_scale": 1.40,
+		"atk_scale": 1.05,
+		"visual_scale": 1.22,
+		"tint": Color(0.50, 0.78, 1.32, 1.0),
+		"collision_tier": 2,
+		"is_healer": false,
+	},
+	"drop_ally_elite_lancer": {
+		"preset_id": "drop_ally_elite_lancer",
+		"template_id": "ally_spearman",
+		"display_name": "精銳長槍兵",
+		"faction": "ally",
+		"hp_scale": 1.50,
+		"atk_scale": 1.55,
+		"visual_scale": 1.20,
+		"tint": Color(0.75, 1.18, 1.35, 1.0),
+		"collision_tier": 2,
+		"is_healer": false,
+	},
+	"drop_ally_priest": {
+		"preset_id": "drop_ally_priest",
+		"template_id": "ally_archer",
+		"display_name": "治療牧師",
+		"faction": "ally",
+		"hp_scale": 1.35,
+		"atk_scale": 1.00,
+		"visual_scale": 1.15,
+		"tint": Color(0.65, 1.35, 0.85, 1.0),
+		"collision_tier": 2,
+		"is_healer": true,
+	},
+	"drop_ally_holy_mage": {
+		"preset_id": "drop_ally_holy_mage",
+		"template_id": "ally_holy_mage",
+		"display_name": "聖焰法師",
+		"faction": "ally",
+		"hp_scale": 1.00,
+		"atk_scale": 1.00,
+		"visual_scale": 1.08,
+		"tint": Color(1.0, 1.0, 1.0, 1.0),
+		"collision_tier": 2,
+		"is_healer": false,
+	},
+	"drop_enemy_heavy_axe": {
+		"preset_id": "drop_enemy_heavy_axe",
+		"template_id": "enemy_lancer",
+		"display_name": "腐化重斧兵",
+		"faction": "enemy",
+		"hp_scale": 1.45,
+		"atk_scale": 1.45,
+		"visual_scale": 1.28,
+		"tint": Color(1.38, 0.44, 0.44, 1.0),
+		"collision_tier": 2,
+		"is_healer": false,
+	},
+	"drop_enemy_thrower": {
+		"preset_id": "drop_enemy_thrower",
+		"template_id": "enemy_mage",
+		"display_name": "腐化投手",
+		"faction": "enemy",
+		"hp_scale": 1.25,
+		"atk_scale": 1.25,
+		"visual_scale": 1.20,
+		"tint": Color(1.08, 0.56, 1.38, 1.0),
+		"collision_tier": 2,
+		"is_healer": false,
+	},
+	"drop_enemy_boss": {
+		"preset_id": "drop_enemy_boss",
+		"template_id": "boss_warden",
+		"display_name": "腐化巨獸首領",
+		"faction": "enemy",
+		"hp_scale": 1.00,
+		"atk_scale": 1.00,
+		"visual_scale": 1.06,
+		"tint": Color(1.04, 0.92, 1.12, 1.0),
+		"collision_tier": 3,
+		"is_healer": false,
+	},
+}
+
+## MOBA 自動出兵設定（@export 可調；每 20s 我方 5 槍 + 1 弓 vs 敵方 8 村 + 1 植，單邊常規兵上限 50 隻）
+@export var moba_wave_interval: float = 20.0
+@export var max_moba_units_per_team: int = 50
+
 var state: ArenaState = ArenaState.IDLE
+var test_mode: TestMode = TestMode.FORMATION
 var arena_root: Node3D = null
 var hero: Node3D = null
 var active_boss: Variant = null
@@ -54,7 +175,24 @@ var active_allies: Array = []
 var active_enemies: Array = []
 var initial_enemy_count: int = 0
 
-## 四類單位獨立血量倍率（預設 1.0 = 100%，由測試面板 25%～500% 拉桿即時調整）
+## MOBA 模式波次運行狀態（計時乘算 Engine.time_scale）
+var moba_wave_timer: float = 0.0
+var moba_wave_number: int = 0
+var moba_paused: bool = false
+
+## 木頭人模式開關（預設 true：原地站樁不移動、不反擊）
+var dummy_passive_enabled: bool = true
+
+## 全域時間閥（10% ~ 200%，step 10%，預設 70% = 0.7x；退出 RTS 0.1x 時還原至此值而非寫死 1.0）
+const DEFAULT_TIME_SCALE: float = 0.7
+var debug_time_scale: float = DEFAULT_TIME_SCALE
+
+## 13 單位獨立血量／傷害／移動速度倍率（25% ~ 300%，step 25%，由基準值單次乘算不覆蓋）
+var unit_hp_multipliers: Dictionary = {}
+var unit_atk_multipliers: Dictionary = {}
+var unit_spd_multipliers: Dictionary = {}
+
+## 保留舊版 4 類欄位供相容查詢（隨 player 同步）
 var minion_hp_mult: float = 1.0
 var special_hp_mult: float = 1.0
 var boss_hp_mult: float = 1.0
@@ -65,10 +203,23 @@ var placement_unit_id: String = ""
 
 var _unit_scene: PackedScene = null
 var _unit_data_cache: Dictionary = {}
+var _moba_hud_emit_accum: float = 0.0
 
 
 func _ready() -> void:
+	_init_unit_multipliers()
 	_preload_unit_catalog()
+	Engine.time_scale = debug_time_scale
+
+
+func _init_unit_multipliers() -> void:
+	unit_hp_multipliers.clear()
+	unit_atk_multipliers.clear()
+	unit_spd_multipliers.clear()
+	for uid in ALL_TUNABLE_UNIT_IDS:
+		unit_hp_multipliers[uid] = 1.0
+		unit_atk_multipliers[uid] = 1.0
+		unit_spd_multipliers[uid] = 1.0
 
 
 func _preload_unit_catalog() -> void:
@@ -80,10 +231,30 @@ func _preload_unit_catalog() -> void:
 			_unit_data_cache[uid] = res
 
 
+func _process(delta: float) -> void:
+	if test_mode != TestMode.MOBA or state != ArenaState.IN_BATTLE:
+		return
+	# MOBA 波次間隔乘算 Engine.time_scale（Godot _process 的 delta 已乘算 time_scale）
+	if not moba_paused:
+		moba_wave_timer -= delta
+		if moba_wave_timer <= 0.0:
+			_spawn_moba_wave()
+			moba_wave_timer = moba_wave_interval
+
+	_moba_hud_emit_accum += delta
+	if _moba_hud_emit_accum >= 0.10 or moba_paused:
+		_moba_hud_emit_accum = 0.0
+		_emit_moba_status()
+
+
 func register_arena(root: Node3D) -> void:
 	arena_root = root
 	state = ArenaState.IDLE
+	test_mode = TestMode.FORMATION
 	initial_enemy_count = 0
+	moba_wave_timer = 0.0
+	moba_wave_number = 0
+	moba_paused = false
 	active_boss = null
 	active_allies.clear()
 	active_enemies.clear()
@@ -103,6 +274,8 @@ func get_unit_data(unit_id: String) -> UnitData:
 
 
 func get_unit_hp_category(unit_id: String) -> String:
+	if unit_id == "player":
+		return "player"
 	if unit_id in BOSS_UNIT_IDS:
 		return "boss"
 	if unit_id in MINION_UNIT_IDS:
@@ -111,13 +284,311 @@ func get_unit_hp_category(unit_id: String) -> String:
 
 
 func get_hp_multiplier_for_unit(unit_id: String) -> float:
-	match get_unit_hp_category(unit_id):
-		"minion":
-			return minion_hp_mult
-		"boss":
-			return boss_hp_mult
+	return float(unit_hp_multipliers.get(unit_id, 1.0))
+
+
+func get_atk_multiplier_for_unit(unit_id: String) -> float:
+	return float(unit_atk_multipliers.get(unit_id, 1.0))
+
+
+func get_spd_multiplier_for_unit(unit_id: String) -> float:
+	return float(unit_spd_multipliers.get(unit_id, 1.0))
+
+
+## 全域時間閥設定（10% ~ 200%，固定 5% 一格；不影響 RTS 0.1x 覆寫與 Unscaled 真實時間視窗）
+func set_debug_time_scale(scale: float) -> void:
+	var step_idx: int = int(round(clampf(scale, 0.10, 2.00) * 20.0))
+	debug_time_scale = clampf(float(step_idx) * 0.05, 0.10, 2.00)
+	var in_rts: bool = is_instance_valid(hero) and hero.get("is_rts_mode") == true
+	if not in_rts:
+		Engine.time_scale = debug_time_scale
+	debug_time_scale_changed.emit(debug_time_scale)
+
+
+## 三種測試模式切換（乾淨重置所有單位、暫態特效、波次與英雄狀態避免殘留）
+func set_test_mode(mode: int) -> void:
+	clear_placement_mode()
+	_clear_units_and_fx()
+	test_mode = clampi(mode, 0, 2) as TestMode
+	moba_wave_number = 0
+	moba_wave_timer = 0.0
+	moba_paused = false
+
+	if is_instance_valid(hero):
+		if test_mode != TestMode.DUMMY:
+			hero.set("debug_infinite_stamina", false)
+			hero.set("debug_no_cooldown", false)
+		hero.global_position = get_hero_spawn_position()
+		if hero.has_method("reset_for_battle"):
+			hero.call("reset_for_battle")
+
+	GameEvents.battle_cleared.emit()
+
+	match test_mode:
+		TestMode.DUMMY:
+			state = ArenaState.EMPTY_PRACTICE
+			spawn_default_dummy_pack()
+		TestMode.MOBA:
+			state = ArenaState.IN_BATTLE
+			_spawn_moba_wave()
+			moba_wave_timer = moba_wave_interval
+			_emit_moba_status()
+			GameEvents.battle_started.emit(0)
+		TestMode.FORMATION:
+			state = ArenaState.IDLE
+
+	test_mode_changed.emit(int(test_mode))
+
+
+func get_test_mode_name(mode: int = -1) -> String:
+	var m: int = int(test_mode) if mode < 0 else mode
+	match m:
+		TestMode.DUMMY:
+			return "木頭人模式"
+		TestMode.MOBA:
+			return "MOBA 模式"
 		_:
-			return special_hp_mult
+			return "陣列配置"
+
+
+## 木頭人模式：開關原地站樁（不移動、不反擊）與自動滿血重置
+func set_dummy_passive(passive: bool) -> void:
+	dummy_passive_enabled = passive
+	for unit in active_enemies:
+		if unit == null or not is_instance_valid(unit):
+			continue
+		if unit.has_method("set_dummy_mode"):
+			unit.call("set_dummy_mode", passive, test_mode == TestMode.DUMMY)
+
+
+## 生成木頭人預設陣列（1 首領木樁 + 3 聚怪小兵木樁 + 1 菁英盾兵木樁）
+func spawn_default_dummy_pack() -> void:
+	if arena_root == null or _unit_scene == null:
+		return
+	var hero_pos: Vector3 = hero.global_position if is_instance_valid(hero) else get_hero_spawn_position()
+	var base_x: float = clampf(hero_pos.x + 6.5, -14.0, 12.0)
+	_spawn_dummy_unit("boss_warden", Vector3(base_x + 2.0, 0.0, 0.0))
+	_spawn_dummy_unit("enemy_villager", Vector3(base_x - 0.5, 0.0, -3.6))
+	_spawn_dummy_unit("enemy_villager", Vector3(base_x + 0.8, 0.0, -2.8))
+	_spawn_dummy_unit("enemy_villager", Vector3(base_x - 0.4, 0.0, -1.9))
+	_spawn_dummy_unit("enemy_shield", Vector3(base_x + 0.6, 0.0, 3.2))
+
+
+func spawn_dummy_unit_near_hero(unit_id: String, count: int = 1) -> void:
+	if arena_root == null or _unit_scene == null or not _unit_data_cache.has(unit_id):
+		return
+	var hero_pos: Vector3 = hero.global_position if is_instance_valid(hero) else Vector3.ZERO
+	var start_z: float = -float(count - 1) * 0.75
+	for i in range(maxi(1, count)):
+		var pos := Vector3(
+			clampf(hero_pos.x + 5.5 + randf_range(-0.6, 0.8), -ARENA_HALF_EXTENT + 1.5, ARENA_HALF_EXTENT - 1.5),
+			0.0,
+			clampf(hero_pos.z + start_z + float(i) * 1.5, -ARENA_HALF_EXTENT + 1.5, ARENA_HALF_EXTENT - 1.5)
+		)
+		_spawn_dummy_unit(unit_id, pos)
+
+
+func _spawn_dummy_unit(unit_id: String, pos: Vector3) -> Node3D:
+	if arena_root == null or _unit_scene == null or not _unit_data_cache.has(unit_id):
+		return null
+	var ud: UnitData = _unit_data_cache[unit_id] as UnitData
+	var inst: Node3D = _unit_scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	if inst.has_method("setup"):
+		inst.call("setup", ud)
+	if inst.has_method("set_dummy_mode"):
+		inst.call("set_dummy_mode", dummy_passive_enabled, true)
+	arena_root.add_child(inst)
+	inst.global_position = _clamp_to_arena(pos, ud.collision_radius + 0.5)
+	register_unit(inst, ud.faction, ud.unit_id)
+	if ud.is_boss:
+		active_boss = inst
+	return inst
+
+
+## MOBA 模式：手動觸發下一波／暫停／清場並重置波次
+func set_moba_paused(paused: bool) -> void:
+	moba_paused = paused
+	_emit_moba_status()
+
+
+func force_next_moba_wave() -> void:
+	if test_mode != TestMode.MOBA:
+		return
+	if state != ArenaState.IN_BATTLE:
+		state = ArenaState.IN_BATTLE
+	_spawn_moba_wave()
+	moba_wave_timer = moba_wave_interval
+	_emit_moba_status()
+
+
+## 一鍵清場／重置波次（依當前模式乾淨重建）
+func clear_units_and_reset_waves() -> void:
+	clear_placement_mode()
+	_clear_units_and_fx()
+	moba_wave_number = 0
+	moba_wave_timer = 0.0
+	if is_instance_valid(hero):
+		hero.global_position = get_hero_spawn_position()
+		if hero.has_method("reset_for_battle"):
+			hero.call("reset_for_battle")
+	GameEvents.battle_cleared.emit()
+
+	match test_mode:
+		TestMode.MOBA:
+			state = ArenaState.IN_BATTLE
+			_spawn_moba_wave()
+			moba_wave_timer = moba_wave_interval
+			_emit_moba_status()
+		TestMode.DUMMY:
+			state = ArenaState.EMPTY_PRACTICE
+			spawn_default_dummy_pack()
+		TestMode.FORMATION:
+			state = ArenaState.IDLE
+
+
+## 統計單邊常規兵數量（嚴格排除手動空投之特種兵 is_special_unit == true）
+func get_moba_regular_count(faction: String) -> int:
+	var arr: Array = active_allies if faction == "ally" else active_enemies
+	var count: int = 0
+	for unit in arr:
+		if unit == null or not is_instance_valid(unit) or unit.is_queued_for_deletion():
+			continue
+		if unit.has_method("is_alive") and unit.call("is_alive") != true:
+			continue
+		if unit.get("is_special_unit") == true:
+			continue
+		count += 1
+	return count
+
+
+func get_special_drop_count(faction: String) -> int:
+	var arr: Array = active_allies if faction == "ally" else active_enemies
+	var count: int = 0
+	for unit in arr:
+		if unit == null or not is_instance_valid(unit) or unit.is_queued_for_deletion():
+			continue
+		if unit.has_method("is_alive") and unit.call("is_alive") != true:
+			continue
+		if unit.get("is_special_unit") == true:
+			count += 1
+	return count
+
+
+func _spawn_moba_wave() -> void:
+	if arena_root == null or _unit_scene == null:
+		return
+	moba_wave_number += 1
+
+	# 我方波次：5 名長槍兵 + 1 名弓箭手（若常規兵達上限 50 則暫緩我方出兵）
+	var ally_reg: int = get_moba_regular_count("ally")
+	var ally_budget: int = maxi(0, max_moba_units_per_team - ally_reg)
+	if ally_budget > 0:
+		var ally_queue: Array[String] = [
+			"ally_spearman", "ally_spearman", "ally_spearman", "ally_spearman", "ally_spearman",
+			"ally_archer",
+		]
+		var to_spawn: int = mini(ally_budget, ally_queue.size())
+		for i in range(to_spawn):
+			var uid: String = ally_queue[i]
+			var ud: UnitData = get_unit_data(uid)
+			if ud == null:
+				continue
+			var is_back: bool = (uid == "ally_archer")
+			var sx: float = -17.4 if is_back else -15.6
+			var sz: float = 0.0 if is_back else (-3.0 + float(i) * 1.5)
+			_spawn_single_unit(ud, Vector3(sx, 0.0, sz))
+
+	# 敵方波次：8 名腐化村民 + 1 名腐化植物（若常規兵達上限 50 則暫緩敵方出兵）
+	var enemy_reg: int = get_moba_regular_count("enemy")
+	var enemy_budget: int = maxi(0, max_moba_units_per_team - enemy_reg)
+	if enemy_budget > 0:
+		var enemy_queue: Array[String] = [
+			"enemy_villager", "enemy_villager", "enemy_villager", "enemy_villager",
+			"enemy_villager", "enemy_villager", "enemy_villager", "enemy_villager",
+			"enemy_plant",
+		]
+		var to_spawn: int = mini(enemy_budget, enemy_queue.size())
+		for i in range(to_spawn):
+			var uid: String = enemy_queue[i]
+			var ud: UnitData = get_unit_data(uid)
+			if ud == null:
+				continue
+			var is_back: bool = (uid == "enemy_plant")
+			var row: int = i / 4
+			var col: int = i % 4
+			var sx: float = 17.6 if is_back else (15.2 + float(row) * 1.2)
+			var sz: float = 0.0 if is_back else (-2.25 + float(col) * 1.5)
+			_spawn_single_unit(ud, Vector3(sx, 0.0, sz))
+
+	_emit_moba_status()
+
+
+func _emit_moba_status() -> void:
+	moba_wave_updated.emit(
+		moba_wave_number,
+		maxf(0.0, moba_wave_timer),
+		get_moba_regular_count("ally"),
+		get_special_drop_count("ally"),
+		get_moba_regular_count("enemy"),
+		get_special_drop_count("enemy")
+	)
+
+
+## 手動空投特種兵（標記 is_special_unit = true，嚴格不計入 MOBA 50 隻上限）
+func spawn_special_drop(preset_id: String, near_hero: bool = true) -> Node3D:
+	if arena_root == null or _unit_scene == null or not SPECIAL_DROP_PRESETS.has(preset_id):
+		return null
+	var preset: Dictionary = SPECIAL_DROP_PRESETS[preset_id] as Dictionary
+	var template_id: String = str(preset.get("template_id", ""))
+	var ud: UnitData = get_unit_data(template_id)
+	if ud == null:
+		return null
+
+	var faction: String = str(preset.get("faction", ud.faction))
+	var spawn_pos: Vector3
+	if near_hero and is_instance_valid(hero):
+		var offset_x: float = -2.6 if faction == "ally" else 5.2
+		spawn_pos = Vector3(
+			hero.global_position.x + offset_x + randf_range(-0.7, 0.7),
+			0.0,
+			hero.global_position.z + randf_range(-2.2, 2.2)
+		)
+	else:
+		var base_x: float = -14.2 if faction == "ally" else 14.2
+		spawn_pos = Vector3(base_x + randf_range(-0.8, 0.8), 0.0, randf_range(-3.0, 3.0))
+
+	spawn_pos = _clamp_to_arena(spawn_pos, ud.collision_radius + 0.6)
+
+	var inst: Node3D = _unit_scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	if inst.has_method("setup"):
+		inst.call("setup", ud)
+	if inst.has_method("configure_special_preset"):
+		inst.call("configure_special_preset", preset)
+	if test_mode == TestMode.DUMMY and faction == "enemy" and inst.has_method("set_dummy_mode"):
+		inst.call("set_dummy_mode", dummy_passive_enabled, true)
+
+	arena_root.add_child(inst)
+	inst.global_position = spawn_pos
+	register_unit(inst, ud.faction, ud.unit_id)
+	if ud.is_boss:
+		active_boss = inst
+
+	if test_mode == TestMode.FORMATION:
+		if faction == "enemy":
+			initial_enemy_count += 1
+			if state == ArenaState.IDLE or state == ArenaState.EMPTY_PRACTICE or state == ArenaState.VICTORY:
+				state = ArenaState.IN_BATTLE
+		elif state == ArenaState.IDLE:
+			state = ArenaState.EMPTY_PRACTICE
+	elif test_mode == TestMode.MOBA:
+		_emit_moba_status()
+
+	GameEvents.counter_triggered.emit("空投：%s" % str(preset.get("display_name", ud.display_name)), spawn_pos + Vector3(0.0, 2.4, 0.0))
+	return inst
 
 
 ## 取得單位之物理碰撞等級（玩家 4 > 首領 3 > 特種兵 2 > 小兵 1）
@@ -145,7 +616,6 @@ func get_unit_collision_tier(unit: Variant) -> int:
 
 
 ## 依物理碰撞等級結算推擠與擠開（高壓低擠開至兩側、同級實體互相碰撞推開、低撞高不可穿透）
-## 回傳 {"pushed_lower": Array, "hit_same_tier": Array, "blocked_by_higher": Array}
 func resolve_tier_push(
 	mover: CharacterBody3D,
 	move_dir_hint: Vector3 = Vector3.ZERO,
@@ -183,12 +653,14 @@ func resolve_tier_push(
 		var other: Node3D = other_var as Node3D
 		if other.is_queued_for_deletion():
 			continue
-		if other.has_method("is_alive") and not bool(other.call("is_alive")):
+		if other.has_method("is_alive") and other.call("is_alive") != true:
 			continue
 		if other == hero and int(other.get("current_state")) == 8:
 			continue
-		# 主角閃避翻滾或無敵突進斬期間不與其他單位互擠
-		if other == hero and (int(other.get("current_state")) == 3 or (other.has_method("is_ignoring_unit_collision") and bool(other.call("is_ignoring_unit_collision")))):
+		if other == hero and (int(other.get("current_state")) == 3 or (other.has_method("is_ignoring_unit_collision") and other.call("is_ignoring_unit_collision") == true)):
+			continue
+		# 木頭人站樁模式不推擠移位
+		if other.get("is_dummy_passive") == true:
 			continue
 
 		var other_r_v: Variant = other.get("collision_radius")
@@ -211,7 +683,6 @@ func resolve_tier_push(
 		var other_tier: int = get_unit_collision_tier(other)
 
 		if mover_tier > other_tier:
-			# 高優先級擠過／往兩側推開低優先級單位（自身不受阻擋）
 			var push_dir: Vector3 = n_dir
 			if has_fwd:
 				var perp := Vector3(-fwd.z, 0.0, fwd.x)
@@ -222,7 +693,6 @@ func resolve_tier_push(
 			other.global_position = _clamp_to_arena(other.global_position + push_dir * push_amt, other_r)
 			(result["pushed_lower"] as Array).append(other)
 		elif mover_tier == other_tier:
-			# 同等級：維持實體碰撞（衝鋒中給予些微慣性推擠且不強制中斷）
 			if is_charging:
 				var push_dir: Vector3 = n_dir
 				if has_fwd:
@@ -236,7 +706,6 @@ func resolve_tier_push(
 				mover.global_position = _clamp_to_arena(mover.global_position - n_dir * (overlap * 0.50), mover_r)
 			(result["hit_same_tier"] as Array).append(other)
 		else:
-			# 低撞高：不可穿透，將移動者推離高等級單位前方
 			mover.global_position = _clamp_to_arena(mover.global_position - n_dir * (overlap + 0.02), mover_r)
 			(result["blocked_by_higher"] as Array).append(other)
 
@@ -249,31 +718,151 @@ func _clamp_to_arena(pos: Vector3, radius: float) -> Vector3:
 	return Vector3(clampf(pos.x, -lim, lim), 0.0, clampf(pos.z, -lim, lim))
 
 
-## 即時更新指定類別之血量倍率，並同步縮放場上已存在單位（或玩家）的 Max HP / 當前 HP / 20% 暈眩門檻
-func set_hp_multiplier(category: String, mult: float) -> void:
-	var clamped: float = clampf(mult, 0.25, 5.0)
-	match category:
-		"minion":
-			minion_hp_mult = clamped
-		"special":
-			special_hp_mult = clamped
-		"boss":
-			boss_hp_mult = clamped
-		"player":
-			player_hp_mult = clamped
-			if is_instance_valid(hero) and hero.has_method("apply_hp_multiplier"):
-				hero.call("apply_hp_multiplier", clamped)
-			hp_multipliers_changed.emit()
-			return
+## 13 單位獨立血量倍率（25% ~ 300%，step 5%；由不可變基準值單次乘算，即時縮放場上單位）
+func set_unit_hp_multiplier(unit_id: String, mult: float) -> void:
+	if not unit_hp_multipliers.has(unit_id):
+		return
+	var step_idx: int = int(round(clampf(mult, 0.25, 3.00) * 20.0))
+	var clamped: float = clampf(float(step_idx) * 0.05, 0.25, 3.00)
+	unit_hp_multipliers[unit_id] = clamped
+
+	if unit_id == "player":
+		player_hp_mult = clamped
+		if is_instance_valid(hero) and hero.has_method("apply_hp_multiplier"):
+			hero.call("apply_hp_multiplier", clamped)
+	else:
+		for unit in active_allies + active_enemies:
+			if unit == null or not is_instance_valid(unit):
+				continue
+			var ud: Variant = unit.get("data")
+			if ud is UnitData and (ud as UnitData).unit_id == unit_id:
+				if unit.has_method("apply_hp_multiplier"):
+					unit.call("apply_hp_multiplier", clamped)
+
+	hp_multipliers_changed.emit()
+	unit_multipliers_changed.emit()
+
+
+## 13 單位獨立傷害倍率（25% ~ 300%，step 5%；由不可變基準值單次乘算，即時生效）
+func set_unit_atk_multiplier(unit_id: String, mult: float) -> void:
+	if not unit_atk_multipliers.has(unit_id):
+		return
+	var step_idx: int = int(round(clampf(mult, 0.25, 3.00) * 20.0))
+	var clamped: float = clampf(float(step_idx) * 0.05, 0.25, 3.00)
+	unit_atk_multipliers[unit_id] = clamped
+
+	if unit_id == "player":
+		if is_instance_valid(hero) and hero.has_method("apply_attack_multiplier"):
+			hero.call("apply_attack_multiplier", clamped)
+	else:
+		for unit in active_allies + active_enemies:
+			if unit == null or not is_instance_valid(unit):
+				continue
+			var ud: Variant = unit.get("data")
+			if ud is UnitData and (ud as UnitData).unit_id == unit_id:
+				if unit.has_method("apply_atk_multiplier"):
+					unit.call("apply_atk_multiplier", clamped)
+
+	unit_multipliers_changed.emit()
+
+
+## 13 單位獨立移動速度倍率（25% ~ 300%，step 5%；由不可變基準值單次乘算，即時生效於場上與新生成單位）
+func set_unit_spd_multiplier(unit_id: String, mult: float) -> void:
+	if not unit_spd_multipliers.has(unit_id):
+		return
+	var step_idx: int = int(round(clampf(mult, 0.25, 3.00) * 20.0))
+	var clamped: float = clampf(float(step_idx) * 0.05, 0.25, 3.00)
+	unit_spd_multipliers[unit_id] = clamped
+
+	if unit_id == "player":
+		if is_instance_valid(hero) and hero.has_method("apply_speed_multiplier"):
+			hero.call("apply_speed_multiplier", clamped)
+	else:
+		for unit in active_allies + active_enemies:
+			if unit == null or not is_instance_valid(unit):
+				continue
+			var ud: Variant = unit.get("data")
+			if ud is UnitData and (ud as UnitData).unit_id == unit_id:
+				if unit.has_method("apply_spd_multiplier"):
+					unit.call("apply_spd_multiplier", clamped)
+
+	unit_multipliers_changed.emit()
+
+
+func reset_all_unit_multipliers() -> void:
+	for uid in ALL_TUNABLE_UNIT_IDS:
+		unit_hp_multipliers[uid] = 1.0
+		unit_atk_multipliers[uid] = 1.0
+		unit_spd_multipliers[uid] = 1.0
+	minion_hp_mult = 1.0
+	special_hp_mult = 1.0
+	boss_hp_mult = 1.0
+	player_hp_mult = 1.0
+
+	if is_instance_valid(hero):
+		if hero.has_method("apply_hp_multiplier"):
+			hero.call("apply_hp_multiplier", 1.0)
+		if hero.has_method("apply_attack_multiplier"):
+			hero.call("apply_attack_multiplier", 1.0)
+		if hero.has_method("apply_speed_multiplier"):
+			hero.call("apply_speed_multiplier", 1.0)
 
 	for unit in active_allies + active_enemies:
 		if unit == null or not is_instance_valid(unit):
 			continue
-		var ud: Variant = unit.get("data")
-		if ud is UnitData and get_unit_hp_category((ud as UnitData).unit_id) == category:
-			if unit.has_method("apply_hp_multiplier"):
-				unit.call("apply_hp_multiplier", clamped)
+		if unit.has_method("apply_hp_multiplier"):
+			unit.call("apply_hp_multiplier", 1.0)
+		if unit.has_method("apply_atk_multiplier"):
+			unit.call("apply_atk_multiplier", 1.0)
+		if unit.has_method("apply_spd_multiplier"):
+			unit.call("apply_spd_multiplier", 1.0)
+
 	hp_multipliers_changed.emit()
+	unit_multipliers_changed.emit()
+
+
+## 陣營批量調幅（faction: "ally" / "enemy"；stat_kind: "hp" / "atk" / "spd"；delta_mult: ±0.25）
+func adjust_faction_multipliers(faction: String, stat_kind: String, delta_mult: float) -> void:
+	var targets: Array[String] = []
+	for uid in ALL_TUNABLE_UNIT_IDS:
+		if uid == "player":
+			continue
+		if faction == "ally" and uid.begins_with("ally_"):
+			targets.append(uid)
+		elif faction == "enemy" and (uid.begins_with("enemy_") or uid == "boss_warden"):
+			targets.append(uid)
+
+	for uid in targets:
+		if stat_kind == "hp":
+			var cur: float = float(unit_hp_multipliers.get(uid, 1.0))
+			set_unit_hp_multiplier(uid, cur + delta_mult)
+		elif stat_kind == "spd":
+			var cur: float = float(unit_spd_multipliers.get(uid, 1.0))
+			set_unit_spd_multiplier(uid, cur + delta_mult)
+		else:
+			var cur: float = float(unit_atk_multipliers.get(uid, 1.0))
+			set_unit_atk_multiplier(uid, cur + delta_mult)
+
+
+## 保留舊版四類介面供向後相容
+func set_hp_multiplier(category: String, mult: float) -> void:
+	var step_idx: int = int(round(clampf(mult, 0.25, 3.00) * 20.0))
+	var clamped: float = clampf(float(step_idx) * 0.05, 0.25, 3.00)
+	match category:
+		"minion":
+			minion_hp_mult = clamped
+			for uid in MINION_UNIT_IDS:
+				set_unit_hp_multiplier(uid, clamped)
+		"special":
+			special_hp_mult = clamped
+			for uid in SPECIAL_UNIT_IDS:
+				set_unit_hp_multiplier(uid, clamped)
+		"boss":
+			boss_hp_mult = clamped
+			for uid in BOSS_UNIT_IDS:
+				set_unit_hp_multiplier(uid, clamped)
+		"player":
+			set_unit_hp_multiplier("player", clamped)
 
 
 ## 自走棋式單點放置模式控制
@@ -295,7 +884,7 @@ func is_placement_mode_active() -> bool:
 	return not placement_unit_id.is_empty()
 
 
-## 點擊草地任意位置單獨生成 1 隻指定單位（直接套用目前血量倍率）
+## 點擊草地任意位置單獨生成 1 隻指定單位（直接套用目前血量與傷害倍率）
 func spawn_single_unit_at(unit_id: String, world_pos: Vector3) -> Node3D:
 	if arena_root == null or _unit_scene == null or not _unit_data_cache.has(unit_id):
 		return null
@@ -310,18 +899,20 @@ func spawn_single_unit_at(unit_id: String, world_pos: Vector3) -> Node3D:
 		return null
 	if inst.has_method("setup"):
 		inst.call("setup", ud)
+	if test_mode == TestMode.DUMMY and ud.faction == "enemy" and inst.has_method("set_dummy_mode"):
+		inst.call("set_dummy_mode", dummy_passive_enabled, true)
 	arena_root.add_child(inst)
 	inst.global_position = clamped_pos
 	register_unit(inst, ud.faction, ud.unit_id)
 	if ud.is_boss:
 		active_boss = inst
-	# 單點放置敵人時自動進入戰鬥判定狀態；僅放置我方則維持空場練招不誤跳勝利
-	if ud.faction == "enemy":
-		initial_enemy_count += 1
-		if state == ArenaState.IDLE or state == ArenaState.EMPTY_PRACTICE or state == ArenaState.VICTORY:
-			state = ArenaState.IN_BATTLE
-	elif state == ArenaState.IDLE:
-		state = ArenaState.EMPTY_PRACTICE
+	if test_mode == TestMode.FORMATION:
+		if ud.faction == "enemy":
+			initial_enemy_count += 1
+			if state == ArenaState.IDLE or state == ArenaState.EMPTY_PRACTICE or state == ArenaState.VICTORY:
+				state = ArenaState.IN_BATTLE
+		elif state == ArenaState.IDLE:
+			state = ArenaState.EMPTY_PRACTICE
 	return inst
 
 
@@ -329,7 +920,7 @@ func is_in_combat() -> bool:
 	return state == ArenaState.IN_BATTLE or state == ArenaState.EMPTY_PRACTICE
 
 
-## 一鍵開始：清空殘留物 → 重置主角滿血/滿耐/3瓶藥並歸位 → 依三列陣型生成雙方部隊
+## 一鍵開始（陣列配置模式）：清空殘留物 → 重置主角滿血/滿耐/3瓶藥並歸位 → 依三列陣型生成雙方部隊
 func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}) -> void:
 	_clear_units_and_fx()
 
@@ -345,7 +936,6 @@ func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}) -
 	if initial_enemy_count > 0:
 		state = ArenaState.IN_BATTLE
 	else:
-		# 空場練招模式：敵方總數 == 0 時絕不誤跳勝利（企劃書 8.1 節）
 		state = ArenaState.EMPTY_PRACTICE
 
 	GameEvents.battle_started.emit(initial_enemy_count)
@@ -354,10 +944,14 @@ func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}) -
 ## 一鍵清除：清除全部 AI 單位與殘留投射物／紅圈，重置主角狀態（3/3 藥劑）
 func clear_arena() -> void:
 	_clear_units_and_fx()
+	moba_wave_number = 0
+	moba_wave_timer = 0.0
 	if is_instance_valid(hero):
 		hero.global_position = get_hero_spawn_position()
 	state = ArenaState.IDLE
 	GameEvents.battle_cleared.emit()
+	if test_mode == TestMode.MOBA:
+		_emit_moba_status()
 
 
 func _clear_units_and_fx() -> void:
@@ -395,7 +989,6 @@ func _spawn_faction_formation(faction: String, counts: Dictionary) -> void:
 		for _i in range(n):
 			(rows[row_key] as Array).append(ud)
 
-	# 西側我方：前 -8.5 / 中 -10.5 / 後 -12.5；東側敵方：前 +11.5 / 中 +13.5 / 後 +15.5（前排相距 20.0m）
 	var row_x: Dictionary = (
 		{"front": -8.5, "mid": -10.5, "back": -12.5}
 		if faction == "ally"
@@ -457,6 +1050,8 @@ func notify_unit_died(unit: Node3D, faction: String, unit_id: String) -> void:
 	if unit == active_boss:
 		active_boss = null
 	GameEvents.unit_died.emit(unit, faction, unit_id)
+	if test_mode == TestMode.MOBA:
+		_emit_moba_status()
 	check_battle_outcome()
 
 
@@ -470,7 +1065,9 @@ func notify_hero_died() -> void:
 func check_battle_outcome() -> void:
 	if state != ArenaState.IN_BATTLE:
 		return
-	# 勝利條件：開戰時敵方配置總數 > 0 且場上敵軍全滅（空場練招不誤跳勝利）
+	# MOBA 與木頭人模式不因單波清空誤跳 VICTORY
+	if test_mode == TestMode.MOBA or test_mode == TestMode.DUMMY:
+		return
 	if initial_enemy_count > 0 and get_alive_enemy_count() == 0:
 		state = ArenaState.VICTORY
 		GameEvents.victory_triggered.emit()
@@ -505,7 +1102,7 @@ func _count_alive(units: Array) -> int:
 	var count: int = 0
 	for unit in units:
 		if unit != null and is_instance_valid(unit) and not unit.is_queued_for_deletion():
-			if unit.has_method("is_alive") and not bool(unit.call("is_alive")):
+			if unit.has_method("is_alive") and unit.call("is_alive") != true:
 				continue
 			count += 1
 	return count
