@@ -392,6 +392,27 @@ func try_intercept_incoming_attack(_packet: DamagePacket) -> Dictionary:
 	return {"handled": false}
 
 
+func has_super_armor() -> bool:
+	return false
+
+
+func is_stun_immune_active() -> bool:
+	return false
+
+
+func is_knockback_immune_active() -> bool:
+	return false
+
+
+func get_passive_damage_reduction() -> float:
+	return 0.0
+
+
+## 是否允許在真實時間無敵期間內仍可觸發主動連彈反制（如權杖+盾 1.0s 無敵內連彈精準格擋）
+func can_chain_counter_while_invincible() -> bool:
+	return false
+
+
 func is_action_blocking_movement() -> bool:
 	return is_busy
 

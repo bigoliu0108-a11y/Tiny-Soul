@@ -61,6 +61,13 @@ var _hero_status_label: Label
 
 var _weapon_status_label: Label
 var _weapon_slot_panels: Array[PanelContainer] = []
+var _waltz_bar_panel: PanelContainer = null
+var _waltz_cell_panels: Array[PanelContainer] = []
+var _waltz_cell_labels: Array[Label] = []
+var _vial_bar_panel: PanelContainer = null
+var _vial_cell_panels: Array[PanelContainer] = []
+var _vial_cell_masks: Array[ColorRect] = []
+var _vial_cell_labels: Array[Label] = []
 
 var _resonance_bar: ProgressBar
 var _resonance_text: Label
@@ -361,6 +368,91 @@ func _build_bottom_center_weapons() -> void:
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chip.add_child(lbl)
 		_weapon_slot_panels.append(chip)
+
+	# 長矛專屬：底部中央放大 3 拍華爾滋節拍譜（僅裝備 #2 長矛時顯示）
+	_waltz_bar_panel = PanelContainer.new()
+	_waltz_bar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_waltz_bar_panel.offset_left = -225.0
+	_waltz_bar_panel.offset_top = -134.0
+	_waltz_bar_panel.offset_right = 225.0
+	_waltz_bar_panel.offset_bottom = -90.0
+	_waltz_bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_waltz_bar_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.12, 0.88), Color(0.85, 0.75, 0.35, 0.65), 6))
+	_waltz_bar_panel.visible = false
+	add_child(_waltz_bar_panel)
+
+	var wrow := HBoxContainer.new()
+	wrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	wrow.add_theme_constant_override("separation", 10)
+	wrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_waltz_bar_panel.add_child(wrow)
+
+	_waltz_cell_panels.clear()
+	_waltz_cell_labels.clear()
+	for _i in range(3):
+		var cell := PanelContainer.new()
+		cell.custom_minimum_size = Vector2(132.0, 32.0)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrow.add_child(cell)
+		var clbl := Label.new()
+		clbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		clbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		clbl.add_theme_font_size_override("font_size", 12)
+		clbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_child(clbl)
+		_waltz_cell_panels.append(cell)
+		_waltz_cell_labels.append(clbl)
+
+	# 十字弓專屬：底部中央三藥瓶（火 / 毒 / 冰）獨立 4.0s CD 槽位與遮罩（僅裝備 #3 十字弓時顯示）
+	_vial_bar_panel = PanelContainer.new()
+	_vial_bar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_vial_bar_panel.offset_left = -225.0
+	_vial_bar_panel.offset_top = -134.0
+	_vial_bar_panel.offset_right = 225.0
+	_vial_bar_panel.offset_bottom = -90.0
+	_vial_bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vial_bar_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.12, 0.88), Color(0.55, 0.72, 0.90, 0.65), 6))
+	_vial_bar_panel.visible = false
+	add_child(_vial_bar_panel)
+
+	var vrow := HBoxContainer.new()
+	vrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	vrow.add_theme_constant_override("separation", 10)
+	vrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vial_bar_panel.add_child(vrow)
+
+	_vial_cell_panels.clear()
+	_vial_cell_masks.clear()
+	_vial_cell_labels.clear()
+	for _j in range(3):
+		var vcell := PanelContainer.new()
+		vcell.custom_minimum_size = Vector2(132.0, 32.0)
+		vcell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vrow.add_child(vcell)
+
+		var holder := Control.new()
+		holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vcell.add_child(holder)
+
+		var cd_mask := ColorRect.new()
+		cd_mask.color = Color(0.04, 0.05, 0.08, 0.74)
+		cd_mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cd_mask.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		cd_mask.anchor_right = 0.0
+		holder.add_child(cd_mask)
+
+		var vlbl := Label.new()
+		vlbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		vlbl.add_theme_font_size_override("font_size", 12)
+		vlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(vlbl)
+
+		_vial_cell_panels.append(vcell)
+		_vial_cell_masks.append(cd_mask)
+		_vial_cell_labels.append(vlbl)
 
 
 ## 3. 右上：Resonance / 100 測試條與戰場兵力
@@ -729,9 +821,14 @@ func _update_weapon_slot_highlights() -> void:
 
 
 func _refresh_hero_vitals() -> void:
+	var hero: Node = ArenaManager.hero
+	var shield_hp: float = float(hero.get("absorb_shield")) if is_instance_valid(hero) else 0.0
 	_hp_bar.max_value = maxf(1.0, _max_hp)
 	_hp_bar.value = _hp
-	_hp_text.text = "HP  %.0f / %.0f" % [_hp, _max_hp]
+	if shield_hp > 0.5:
+		_hp_text.text = "HP  %.0f / %.0f  (+%.0f 護盾)" % [_hp, _max_hp, shield_hp]
+	else:
+		_hp_text.text = "HP  %.0f / %.0f" % [_hp, _max_hp]
 
 	_stamina_bar.max_value = maxf(1.0, _max_stamina)
 	_stamina_bar.value = _stamina
@@ -741,7 +838,6 @@ func _refresh_hero_vitals() -> void:
 	_stun_bar.value = _stun
 	_stun_text.text = "STUN  %.0f / %.0f" % [_stun, _max_stun]
 
-	var hero: Node = ArenaManager.hero
 	var is_stunned: bool = false
 	var stiff_val: float = 0.0
 	var status_str: String = "無"
@@ -823,6 +919,124 @@ func _refresh_weapon_panel() -> void:
 	var hero: Node = ArenaManager.hero
 	if is_instance_valid(hero) and hero.has_method("get_active_weapon_status_text"):
 		_weapon_status_label.text = str(hero.call("get_active_weapon_status_text"))
+		var aw: Variant = hero.get("active_weapon")
+		if aw != null and is_instance_valid(aw):
+			if aw.has_method("is_holy_avatar_active") and bool(aw.call("is_holy_avatar_active")):
+				_weapon_status_label.modulate = Color(1.0, 0.94, 0.42, 1.0)
+			elif aw.has_method("is_holy_avatar_ready") and bool(aw.call("is_holy_avatar_ready")):
+				_weapon_status_label.modulate = Color(1.0, 0.86, 0.58, 1.0)
+			elif aw.has_method("is_current_beat_strong") and bool(aw.call("is_current_beat_strong")):
+				_weapon_status_label.modulate = Color(1.0, 0.93, 0.38, 1.0)
+			elif aw is WeaponCrossbow:
+				var alch: int = int(aw.get("current_alchemy"))
+				if alch == 0:
+					_weapon_status_label.modulate = Color(0.86, 0.68, 1.0, 1.0)
+				elif alch == 1:
+					_weapon_status_label.modulate = Color(0.62, 0.92, 1.0, 1.0)
+				else:
+					_weapon_status_label.modulate = Color(1.0, 0.72, 0.45, 1.0)
+			else:
+				_weapon_status_label.modulate = Color.WHITE
+			_refresh_spear_waltz_bar(aw)
+			_refresh_crossbow_vial_bar(aw)
+		else:
+			if _waltz_bar_panel != null:
+				_waltz_bar_panel.visible = false
+			if _vial_bar_panel != null:
+				_vial_bar_panel.visible = false
+
+
+func _refresh_spear_waltz_bar(active_weapon: Variant) -> void:
+	if _waltz_bar_panel == null:
+		return
+	if active_weapon == null or not is_instance_valid(active_weapon) or not active_weapon.has_method("get_weapon_resource_state"):
+		_waltz_bar_panel.visible = false
+		return
+	var res: Dictionary = active_weapon.call("get_weapon_resource_state") as Dictionary
+	if str(res.get("resource_id", "")) != "spear_waltz":
+		_waltz_bar_panel.visible = false
+		return
+
+	_waltz_bar_panel.visible = true
+	var extra: Dictionary = res.get("extra", {}) as Dictionary
+	var cur_idx: int = int(extra.get("index", 0))
+	var beat3_perfect: bool = bool(extra.get("beat3_perfect", false))
+	var beat_names: Array[String] = ["1 快刺", "2 180°橫掃", "3 ★終結長突"]
+	for i in range(mini(3, _waltz_cell_panels.size())):
+		var is_climax: bool = (i == 2)
+		var is_curr: bool = (i == cur_idx)
+		var is_past: bool = (i < cur_idx)
+		var cell: PanelContainer = _waltz_cell_panels[i]
+		var lbl: Label = _waltz_cell_labels[i]
+		if is_curr:
+			if is_climax:
+				var bg: Color = Color(0.55, 0.38, 0.05, 0.98) if beat3_perfect else Color(0.42, 0.28, 0.06, 0.96)
+				cell.add_theme_stylebox_override("panel", _make_panel_style(bg, Color(1.0, 0.96, 0.28, 1.0), 5))
+				lbl.text = "▶ 3 ★精準+30%" if beat3_perfect else "▶ 3 ★終結0耐"
+				lbl.modulate = Color(1.0, 0.98, 0.65, 1.0)
+			else:
+				cell.add_theme_stylebox_override("panel", _make_panel_style(Color(0.12, 0.26, 0.38, 0.96), Color(0.55, 0.92, 1.0, 1.0), 5))
+				lbl.text = "▶ %s" % beat_names[i]
+				lbl.modulate = Color(0.88, 0.97, 1.0, 1.0)
+		elif is_past:
+			cell.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.09, 0.11, 0.65), Color(0.35, 0.38, 0.42, 0.35), 4))
+			lbl.text = "%s ✓" % beat_names[i]
+			lbl.modulate = Color(0.55, 0.58, 0.62, 0.75)
+		else:
+			if is_climax:
+				cell.add_theme_stylebox_override("panel", _make_panel_style(Color(0.24, 0.18, 0.06, 0.88), Color(0.95, 0.78, 0.24, 0.80), 4))
+				lbl.text = beat_names[i]
+				lbl.modulate = Color(1.0, 0.88, 0.45, 0.95)
+			else:
+				cell.add_theme_stylebox_override("panel", _make_panel_style(Color(0.11, 0.13, 0.18, 0.82), Color(0.52, 0.58, 0.68, 0.50), 4))
+				lbl.text = beat_names[i]
+				lbl.modulate = Color(0.80, 0.84, 0.90, 0.88)
+
+
+func _refresh_crossbow_vial_bar(active_weapon: Variant) -> void:
+	if _vial_bar_panel == null:
+		return
+	if active_weapon == null or not is_instance_valid(active_weapon) or not active_weapon.has_method("get_weapon_resource_state"):
+		_vial_bar_panel.visible = false
+		return
+	var res: Dictionary = active_weapon.call("get_weapon_resource_state") as Dictionary
+	if str(res.get("resource_id", "")) != "crossbow_ammo":
+		_vial_bar_panel.visible = false
+		return
+
+	_vial_bar_panel.visible = true
+	var extra: Dictionary = res.get("extra", {}) as Dictionary
+	var cur_alch: int = int(extra.get("alchemy", 2))
+	var cd_max: float = maxf(0.1, float(extra.get("vial_cd_max", 4.0)))
+	var cds: Dictionary = extra.get("vial_cds", {}) as Dictionary
+	# 順序：火(2) / 毒(0) / 冰(1)
+	var defs: Array[Dictionary] = [
+		{"key": "fire",   "alch": 2, "label": "火焰", "bg": Color(0.32, 0.14, 0.06, 0.92), "border": Color(1.0, 0.52, 0.20, 1.0), "txt": Color(1.0, 0.86, 0.65, 1.0)},
+		{"key": "poison", "alch": 0, "label": "劇毒", "bg": Color(0.24, 0.10, 0.34, 0.92), "border": Color(0.78, 0.42, 1.0, 1.0), "txt": Color(0.92, 0.78, 1.0, 1.0)},
+		{"key": "ice",    "alch": 1, "label": "寒冰", "bg": Color(0.08, 0.22, 0.32, 0.92), "border": Color(0.38, 0.88, 1.0, 1.0), "txt": Color(0.78, 0.96, 1.0, 1.0)},
+	]
+	for i in range(mini(3, _vial_cell_panels.size())):
+		var d: Dictionary = defs[i]
+		var rem: float = float(cds.get(str(d["key"]), 0.0))
+		var is_sel: bool = (cur_alch == int(d["alch"]))
+		var cell: PanelContainer = _vial_cell_panels[i]
+		var mask: ColorRect = _vial_cell_masks[i]
+		var lbl: Label = _vial_cell_labels[i]
+		var bg_col: Color = d["bg"] as Color
+		var brd_col: Color = d["border"] as Color
+		if is_sel:
+			cell.add_theme_stylebox_override("panel", _make_panel_style(bg_col, Color(1.0, 0.96, 0.55, 1.0), 5))
+		else:
+			cell.add_theme_stylebox_override("panel", _make_panel_style(Color(bg_col.r * 0.6, bg_col.g * 0.6, bg_col.b * 0.6, 0.78), Color(brd_col.r, brd_col.g, brd_col.b, 0.45), 4))
+
+		var ratio: float = clampf(rem / cd_max, 0.0, 1.0)
+		mask.visible = rem > 0.05
+		mask.anchor_right = ratio
+
+		var prefix: String = "▶ " if is_sel else ""
+		var state_s: String = "%.1fs" % rem if rem > 0.05 else "就緒"
+		lbl.text = "%s%s  %s" % [prefix, str(d["label"]), state_s]
+		lbl.modulate = Color(0.72, 0.75, 0.80, 0.88) if rem > 0.05 else (d["txt"] as Color)
 
 
 func _refresh_top_right_and_boss() -> void:

@@ -39,6 +39,10 @@ func _on_damage_number(amount: float, world_pos: Vector3, style: String) -> void
 		"heal":
 			col = Color(0.35, 1.0, 0.48, 1.0)
 			size = 16
+		"shield":
+			col = Color(0.68, 0.94, 1.0, 1.0)
+			size = 16
+			txt = "盾 -%s" % txt
 
 	_spawn_entry(txt, world_pos + Vector3(randf_range(-0.35, 0.35), 0.1, randf_range(-0.2, 0.2)), col, size, 0.85)
 

@@ -8,8 +8,8 @@ weapon_id = 2
 weapon_name = "長矛"
 light_stamina_cost = 7.5
 heavy_stamina_cost = 10.0
-primary_range = 3.5
-secondary_range = 1.4
+primary_range = 4.5
+secondary_range = 1.575
 skill_names = {
 "rmb": "柄擊微撤",
 "q": "疾風三連突",
@@ -30,25 +30,26 @@ skill_stamina_costs = {
 "r": 15.0
 }
 attack_durations = {
-"light_1": 0.42,
+"light_1": 0.36,
 "light_2": 0.44,
-"light_3": 0.50,
+"light_3": 0.54,
 "rmb_sweep": 0.46,
 "q_flurry": 0.50,
-"e_dash": 0.28,
-"r_whirlwind": 1.00
+"e_dash": 0.42,
+"r_whirlwind": 3.00
 }
 move_multipliers = {
 "light": 1.0,
 "light_1": 0.9,
 "light_2": 1.0,
-"light_3": 1.1,
+"light_3": 1.2,
 "butt_sweep": 0.8,
+"butt_bowling_collision": 0.3,
 "butt_strong_thrust": 1.0,
 "q_flurry_hit": 0.65,
 "q_wind_wave": 0.9,
 "e_dragon_dash": 0.9,
-"r_whirlwind_tick": 0.45,
+"r_whirlwind_tick": 0.30,
 "r_strong_thrust": 1.0,
 "counter_lunge": 1.2,
 "waltz_retreat": 1.1,
@@ -70,20 +71,32 @@ resonance_gains = {
 "inner": 0.0
 }
 extra_params = {
-"outer_min_ratio": 0.75,
-"mid_min_ratio": 0.40,
+"outer_min_ratio": 0.70,
+"mid_min_ratio": 0.35,
 "outer_dmg_mult": 1.5,
 "mid_dmg_mult": 1.0,
-"inner_dmg_mult": 0.55,
+"inner_dmg_mult": 0.60,
+"beat2_sweep_range": 3.8,
+"beat2_inner_knockback": 2.8,
+"beat3_range_mult": 1.2,
+"beat3_perfect_dmg_bonus": 0.30,
+"beat3_perfect_window": 0.90,
+"beat3_hitstop_duration": 0.055,
 "strong_light_stamina_restore": 25.0,
-"rmb_knockback_dist": 3.0,
+"rmb_knockback_dist": 3.6,
 "rmb_retreat_dist": 1.0,
-"q_wave_range": 4.5,
-"e_dash_dist": 4.0,
+"rmb_bowling_duration": 0.5,
+"rmb_bowling_stagger": 0.6,
+"rmb_bowling_slow_duration": 2.0,
+"q_wave_range": 5.5,
+"e_dash_dist": 12.0,
 "e_recast_window": 2.0,
-"r_whirlwind_radius": 3.5,
-"r_whirlwind_hits": 5.0,
-"r_strong_speed_bonus": 0.40,
+"e_slow_duration": 2.0,
+"r_whirlwind_radius": 4.5,
+"r_whirlwind_hits": 18.0,
+"r_whirlwind_push_kb": 2.6,
+"r_move_speed_mult": 1.35,
+"r_strong_speed_bonus": 0.15,
 "max_tip_stacks": 3.0,
 "tip_decay_time": 4.0,
 "followup_window": 1.0

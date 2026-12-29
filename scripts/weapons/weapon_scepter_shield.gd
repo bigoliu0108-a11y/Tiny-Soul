@@ -1,14 +1,16 @@
 class_name WeaponScepterShield
 extends WeaponBase
-## #1 權杖+盾 — v4 雙隨從協同、舉盾專精、聖光懲戒與聖光化身（對齊企劃書 5.2 / 9.2 節）
+## #1 權杖+盾 — v4 雙隨從 4 層 AI 協同、舉盾重舉冷卻、聖光懲戒與強化聖光化身（對齊企劃書 5.2 / 9.2 節）
 ## - 左鍵：3 段聖槌連擊（0.9x→1.0x→1.2x，0ms 出手，隨時可被右鍵 / Q / E / R / Space 取消）
-## - 右鍵：0s CD 舉盾（移速 50%）；前 0.5s（真實時間）精準格擋（0 耐、斷招、+9 共鳴、1.0s 無敵、+35 聖光）；
-##         超過 0.5s 常規格擋（±75° 減傷 80%、扣 7.5 耐［化身期 0 耐］、+10 聖光含 0.8s 內置冷卻）
-## - 聖光能量（0～100）滿 100 鎖定就緒 → 下一次 Q / E / R 或精準格擋啟動 10.0s 聖光化身（切離權杖立即歸零中止）
+## - 右鍵：舉盾（移速 50%）；前 0.5s（真實時間）精準格擋（0 耐、斷招、+9 共鳴、1.0s 無敵、基礎 +35 ×0.5 = +17.5 聖光）；
+##         超過 0.5s 常規格擋（±75° 減傷 80%、扣 7.5 耐［化身期 0 耐］、基礎 +10 ×0.5 = +5 聖光含 0.8s 內置冷卻）；
+##         取消／放開舉盾後進入 0.7s 重舉短冷卻（乘算 Engine.time_scale，防狂點刷新精準格擋窗）
+## - 聖光能量（0～100，化身外全來源 ×0.5）滿 100 鎖定就緒 → 下一次 Q / E / R 或精準格擋啟動 10.0s 聖光化身：
+##         0 耐霸體、免疫暈眩、額外 20% 減傷（受 85% 總減傷上限約束）、30% Max HP 吸收護盾、隨從攻速 +50%＋1.8m 震波、4.5m 恢復光環
 ## - 被動「聖光懲戒」：Q/R 或隨從命中暈眩／4.0s 暈眩免疫期敵人 +35%（化身 +60%），英雄技能並回 +5 耐力
-## - Q 近衛突襲（6s / 15 耐）：近衛跳砸 3.0m（0.8x / 2.0x 暈）嘲諷 2.5s（首領 1.2s 不斷紅圈）＋教士 3s 30% 減傷罩（+12 聖光）
-## - E 雙子聖域（8s / 15 耐）：近衛超 3.5m 閃回，雙隨從展開 4.5m 光環 5s；4.5m 內無其他友軍觸發「孤軍聖域」（+10 聖光）
-## - R 天降審判（10s / 20 耐）：可移動 50% 導引 1.5s（滿蓄最多停 1.0s 自動施放，可隨時取消不扣資源），合擊 3.5m（1.5x→2.2x / 2.8x 暈 / +20 聖光）
+## - Q 近衛突襲（6s / 15 耐）：近衛跳砸 3.0m（0.8x / 2.0x 暈）嘲諷 2.5s（首領 1.2s 不斷紅圈）並駐守 3.0s＋教士 3s 30% 減傷罩（+12×0.5 聖光）
+## - E 雙子聖域（8s / 15 耐）：強制召回駐守／超距近衛，雙隨從展開 4.5m 光環 5s；4.5m 內無其他友軍觸發「孤軍聖域」（+10×0.5 聖光）
+## - R 天降審判（10s / 20 耐）：可移動 50% 導引 1.5s（滿蓄最多停 1.0s 自動施放，可隨時取消不扣資源），合擊 3.5m（1.5x→2.2x / 2.8x 暈 / +20×0.5 聖光）
 
 ## 聖光能量與 10.0s 聖光化身（乘算 Engine.time_scale；切離權杖歸零中止）
 var holy_energy: float = 0.0
@@ -31,7 +33,13 @@ var _regular_guard_energy_icd: float = 0.0      # 常規格擋 +10 聖光 0.8s �
 var sanctuary_timer: float = 0.0
 var sanctuary_is_lone: bool = false
 var _aura_pulse_accum: float = 0.0
+var _avatar_vfx_root: Node3D = null
+var _avatar_vfx_time: float = 0.0
+var _avatar_halo_lower: MeshInstance3D = null
+var _avatar_halo_mid: MeshInstance3D = null
+var _avatar_glow_col: MeshInstance3D = null
 var _avatar_regen_ring: MeshInstance3D = null
+var _avatar_particles: Array[MeshInstance3D] = []
 
 ## R 天降審判可移動導引（最多 1.5s 蓄滿，滿後最多停留 1.0s 自動轟下）
 var _is_channeling_r: bool = false
@@ -46,11 +54,17 @@ func on_equip() -> void:
 
 
 func on_unequip() -> void:
-	# 切離權杖：立即退場雙隨從、中止聖光化身並歸零聖光能量（企劃書 5.2 節）
+	# 切離權杖：立即退場雙隨從、中止聖光化身、清除吸收護盾並歸零聖光能量（企劃書 5.2 節）
+	if _is_guarding and not _perfect_guard_consumed:
+		_start_guard_recast_cooldown()
+	if holy_avatar_timer > 0.0:
+		print("[Scepter] 切離權杖：聖光化身提前結束")
 	holy_energy = 0.0
 	holy_avatar_timer = 0.0
 	sanctuary_timer = 0.0
 	sanctuary_is_lone = false
+	if is_instance_valid(hero) and hero.has_method("clear_absorb_shield"):
+		hero.call("clear_absorb_shield")
 	_clear_r_preview()
 	_clear_avatar_ring()
 	_despawn_minions()
@@ -64,6 +78,8 @@ func reset_all_cooldowns() -> void:
 	sanctuary_timer = 0.0
 	sanctuary_is_lone = false
 	_regular_guard_energy_icd = 0.0
+	if is_instance_valid(hero) and hero.has_method("clear_absorb_shield"):
+		hero.call("clear_absorb_shield")
 	_clear_r_preview()
 	_clear_avatar_ring()
 	if is_instance_valid(guardian_minion):
@@ -82,7 +98,15 @@ func on_rts_mode_entered() -> void:
 		_stop_guard()
 
 
+func on_interrupted() -> void:
+	if _is_guarding and not _perfect_guard_consumed:
+		_start_guard_recast_cooldown()
+	super.on_interrupted()
+
+
 func on_dodge_started() -> void:
+	if _is_guarding and not _perfect_guard_consumed:
+		_start_guard_recast_cooldown()
 	if _is_channeling_r:
 		_clear_r_preview()
 	super.on_dodge_started()
@@ -105,11 +129,25 @@ func is_holy_avatar_active() -> bool:
 
 func is_holy_avatar_ready() -> bool:
 	var max_e: float = data.get_param("holy_energy_max", 100.0) if data != null else 100.0
-	return holy_avatar_timer <= 0.0 and holy_energy >= max_e - 0.001
+	return holy_avatar_timer <= 0.0 and holy_energy >= max_e - 0.1
 
 
 func has_super_armor() -> bool:
 	return is_holy_avatar_active()
+
+
+func is_stun_immune_active() -> bool:
+	return is_holy_avatar_active()
+
+
+func get_passive_damage_reduction() -> float:
+	if not is_holy_avatar_active():
+		return 0.0
+	return data.get_param("avatar_damage_reduction", 0.20) if data != null else 0.20
+
+
+func can_chain_counter_while_invincible() -> bool:
+	return _is_guarding and _perfect_guard_timer > 0.0 and not _perfect_guard_consumed
 
 
 func can_cancel_for_dodge() -> bool:
@@ -126,23 +164,45 @@ func fill_weapon_resource() -> void:
 
 
 func add_holy_energy(amount: float) -> void:
-	# 化身期間不累積新能量（企劃書 5.2 節）
+	# 化身期間不累積新能量；化身期間外統一套用 holy_energy_gain_mult（預設 0.5x，企劃書 5.2 節）
 	if holy_avatar_timer > 0.0 or amount <= 0.0:
 		return
+	var gain_mult: float = data.get_param("holy_energy_gain_mult", 0.5) if data != null else 0.5
+	var effective_gain: float = amount * maxf(0.0, gain_mult)
+	if effective_gain <= 0.0:
+		return
 	var max_e: float = data.get_param("holy_energy_max", 100.0) if data != null else 100.0
-	var was_ready: bool = holy_energy >= max_e - 0.001
-	holy_energy = minf(max_e, holy_energy + amount)
-	if not was_ready and holy_energy >= max_e - 0.001 and is_instance_valid(hero):
+	var was_ready: bool = holy_energy >= max_e - 0.1
+	holy_energy = minf(max_e, holy_energy + effective_gain)
+	if holy_energy >= max_e - 0.1:
+		holy_energy = max_e
+	if not was_ready and holy_energy >= max_e - 0.1 and is_instance_valid(hero):
 		GameEvents.counter_triggered.emit("聖光化身就緒!", hero.global_position + Vector3(0.0, 2.45, 0.0))
+	emit_hud_telemetry()
 
 
 func _try_activate_holy_avatar_if_ready() -> bool:
 	if not is_holy_avatar_ready():
 		return false
-	holy_avatar_timer = data.get_param("avatar_duration", 10.0)
+	var dur: float = data.get_param("avatar_duration", 10.0)
+	# 啟動瞬間立即消耗聖光能量歸零，讓玩家一眼確認已進入聖光化身
+	holy_energy = 0.0
+	holy_avatar_timer = dur
+	_avatar_vfx_time = 0.0
+	var shield_amt: float = 0.0
 	if is_instance_valid(hero):
-		GameEvents.counter_triggered.emit("聖光化身啟動! (10s)", hero.global_position + Vector3(0.0, 2.55, 0.0))
-		spawn_temp_vfx_disc(hero.global_position, 4.5, Color(1.0, 0.94, 0.42, 0.72), 0.35)
+		# 賦予最大生命值 30% 之吸收護盾（持續至化身結束或護盾耗盡）
+		var shield_ratio: float = data.get_param("avatar_shield_max_hp_ratio", 0.30)
+		var hero_max_hp: float = float(hero.get("max_hp"))
+		shield_amt = hero_max_hp * shield_ratio
+		if hero.has_method("grant_absorb_shield"):
+			hero.call("grant_absorb_shield", shield_amt)
+		GameEvents.counter_triggered.emit("★ 聖光化身啟動! (%.0fs / +%.0f護盾)" % [dur, shield_amt], hero.global_position + Vector3(0.0, 2.60, 0.0))
+		spawn_temp_vfx_disc(hero.global_position, data.get_param("aura_radius", 4.5), Color(1.0, 0.96, 0.55, 0.85), 0.45)
+		_spawn_expanding_holy_ring(hero.global_position, data.get_param("aura_radius", 4.5), Color(1.0, 0.98, 0.68, 0.95), 0.42)
+		_update_avatar_regen_ring(true, 0.0)
+	print("[Scepter] 聖光化身啟動 (%.1fs) | 聖光能量已歸零 | 護盾 +%.0f" % [dur, shield_amt])
+	emit_hud_telemetry()
 	return true
 
 
@@ -173,17 +233,17 @@ func get_punish_damage_multiplier(punishable: bool) -> float:
 func handle_input(_delta: float) -> void:
 	var inp: Dictionary = poll_skill_inputs()
 
-	# 1. R 天降審判導引中：右鍵舉盾取消（不扣資源）、放開 R 合擊轟下
+	# 1. R 天降審判導引中：右鍵取消導引（不扣資源；若重舉冷卻就緒則直接轉入舉盾）、放開 R 合擊轟下
 	if _is_channeling_r:
 		if bool(inp["rmb_just"]):
 			_cancel_r_channel()
-			_start_guard()
+			_try_start_guard()
 			return
 		if not bool(inp["r_held"]):
 			_release_r_judgment()
 		return
 
-	# 2. 舉盾中：可隨時按 Q / E / R 強制解除並出招；放開右鍵解除舉盾
+	# 2. 舉盾中：可隨時按 Q / E / R 強制解除並出招；放開右鍵解除舉盾（啟動重舉短冷卻）
 	if _is_guarding:
 		if bool(inp["q_just"]):
 			_stop_guard()
@@ -201,12 +261,12 @@ func handle_input(_delta: float) -> void:
 			_stop_guard()
 		return
 
-	# 3. 技能與 0s CD 舉盾：左鍵普攻任意時刻皆可取消後搖
+	# 3. 技能與舉盾（重舉短冷卻防連點刷新精準格擋窗）：左鍵普攻任意時刻皆可取消後搖
 	if bool(inp["rmb_just"]):
-		if can_cancel_for_skill_or_dodge():
+		if can_cancel_for_skill_or_dodge() and not is_skill_on_cooldown("rmb"):
 			if is_busy:
 				cancel_current_action_for_override()
-			_start_guard()
+			_try_start_guard()
 		return
 
 	if bool(inp["q_just"]):
@@ -263,18 +323,35 @@ func _try_start_light_attack() -> void:
 	start_action("light_%d" % _light_step_active, &"scepter_light", dur, false, true)
 
 
-## 右鍵：0s CD 舉盾（鐵壁蓄能，前 0.5s 真實時間精準格擋）
-func _start_guard() -> void:
+## 右鍵：舉盾（鐵壁蓄能，前 0.5s 真實時間精準格擋；取消後進入 guard_recast_cooldown 防連點）
+func _try_start_guard() -> bool:
+	if is_skill_on_cooldown("rmb"):
+		return false
 	combo_step = 0
 	_is_guarding = true
 	_perfect_guard_timer = data.get_param("perfect_guard_window", 0.50)
 	_perfect_guard_consumed = false
 	start_action("guard", &"scepter_guard", 99.0, false, false)
+	return true
+
+
+func _start_guard_recast_cooldown() -> void:
+	var recast_cd: float = data.get_param("guard_recast_cooldown", 0.70) if data != null else 0.70
+	if recast_cd > 0.0:
+		start_cooldown("rmb", recast_cd)
 
 
 func _stop_guard() -> void:
+	var was_guarding: bool = _is_guarding
+	var had_perfect_guard: bool = _perfect_guard_consumed
 	_is_guarding = false
 	_perfect_guard_timer = 0.0
+	if was_guarding:
+		if had_perfect_guard:
+			# 精準格擋無視重舉 CD，讓玩家可無縫接續連彈
+			skill_cooldowns_remaining["rmb"] = 0.0
+		else:
+			_start_guard_recast_cooldown()
 	if current_move_id == "guard":
 		cancel_current_action_for_override()
 
@@ -337,6 +414,11 @@ func _on_guardian_q_slam_land(slam_pos: Vector3) -> void:
 
 	spawn_temp_vfx_disc(slam_pos, radius, Color(1.0, 0.86, 0.28, 0.72), 0.30)
 
+	# 優先權 2：近衛跳砸落地後強制進入 3.0s 嘲諷駐守（禁止跟隨英雄，直到倒數歸零或施放 E 召回）
+	if is_instance_valid(guardian_minion):
+		var hold_dur: float = data.get_param("q_taunt_hold_duration", 3.0)
+		guardian_minion.enter_skill_hold(slam_pos, hold_dur)
+
 	for e in get_enemy_targets():
 		var dist: float = Vector2(e.global_position.x - slam_pos.x, e.global_position.z - slam_pos.z).length()
 		if dist > radius + get_target_radius(e):
@@ -378,13 +460,13 @@ func _try_start_e_sanctuary() -> void:
 	combo_step = 0
 	_move_dir_locked = get_hero_aim_dir()
 	_move_hit_fired = true
-	start_action("e_sanctuary", &"scepter_holy_sweep", data.get_duration("e_sanctuary", 0.45), false, false)
+	start_action("e_sanctuary", &"scepter_sanctuary", data.get_duration("e_sanctuary", 0.45), false, false)
 
 	_ensure_minions_alive()
-	# 若近衛距英雄 > 3.5m 立即回防再展開雙光環
+	# 若近衛正處於 Q 嘲諷駐守（SKILL_HOLD）、跳躍中或距英雄 > 3.5m，立即強制召回再展開雙光環
 	if is_instance_valid(guardian_minion):
 		var g_dist: float = Vector2(guardian_minion.global_position.x - hero.global_position.x, guardian_minion.global_position.z - hero.global_position.z).length()
-		if g_dist > 3.5 or guardian_minion.is_leaping:
+		if guardian_minion.is_in_skill_hold() or g_dist > 3.5 or guardian_minion.is_leaping:
 			guardian_minion.instant_recall_to_hero()
 		guardian_minion.play_cast_visual()
 	if is_instance_valid(cleric_minion):
@@ -520,15 +602,21 @@ func _tick_weapon(delta: float, unscaled_dt: float) -> void:
 	if _regular_guard_energy_icd > 0.0:
 		_regular_guard_energy_icd = maxf(0.0, _regular_guard_energy_icd - delta)
 
-	# 聖光化身 10.0s 倒數（乘算 Engine.time_scale；結束歸零聖光能量）
+	# 聖光化身 10.0s 倒數（乘算 Engine.time_scale；結束移除剩餘吸收護盾與光環並提示）
 	if holy_avatar_timer > 0.0:
 		holy_avatar_timer = maxf(0.0, holy_avatar_timer - delta)
 		if holy_avatar_timer <= 0.0:
 			holy_energy = 0.0
+			if is_instance_valid(hero) and hero.has_method("clear_absorb_shield"):
+				hero.call("clear_absorb_shield")
 			_clear_avatar_ring()
+			if is_instance_valid(hero):
+				GameEvents.counter_triggered.emit("聖光化身結束", hero.global_position + Vector3(0.0, 2.35, 0.0))
+			print("[Scepter] 聖光化身結束")
+			emit_hud_telemetry()
 
-	# 雙子聖域／聖光化身基礎恢復光環結算
-	_tick_sanctuary_and_avatar_auras(delta)
+	# 雙子聖域／聖光化身基礎恢復光環結算與周身特效更新
+	_tick_sanctuary_and_avatar_auras(delta, unscaled_dt)
 
 	if not is_busy:
 		return
@@ -582,7 +670,7 @@ func _fire_light_mace(mult: float, step_idx: int) -> void:
 		hero.call("add_resonance", data.get_resonance_gain("light", 2.0))
 
 
-func _tick_sanctuary_and_avatar_auras(delta: float) -> void:
+func _tick_sanctuary_and_avatar_auras(delta: float, unscaled_dt: float = 0.016) -> void:
 	if sanctuary_timer > 0.0:
 		sanctuary_timer = maxf(0.0, sanctuary_timer - delta)
 		if sanctuary_timer <= 0.0:
@@ -593,7 +681,7 @@ func _tick_sanctuary_and_avatar_auras(delta: float) -> void:
 				cleric_minion.set_sanctuary_ring_visible(false)
 
 	var avatar_on: bool = is_holy_avatar_active()
-	_update_avatar_regen_ring(avatar_on)
+	_update_avatar_regen_ring(avatar_on, unscaled_dt)
 
 	if sanctuary_timer <= 0.0 and not avatar_on:
 		_aura_pulse_accum = 0.0
@@ -647,17 +735,24 @@ func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
 		if get_hero_aim_dir().dot(to_source) < cos_limit:
 			return {"handled": false}
 
-	# 1. 精準格擋（前 0.5s 真實時間，按住不刷新；與常規格擋 0.8s ICD 獨立）
+	# 1. 精準格擋（前 0.5s 真實時間，按住不刷新；成功清除重舉 CD、+8 耐力、釋放 3.2m 360° 擊退波、連彈能量再減半）
 	if _perfect_guard_timer > 0.0 and not _perfect_guard_consumed:
+		var is_chain_during_invincible: bool = float(hero.get("realtime_invincible_timer")) > 0.0
 		_perfect_guard_consumed = true
 		_perfect_guard_timer = 0.0
+		skill_cooldowns_remaining["rmb"] = 0.0
 		hero.call("add_resonance", data.get_resonance_gain("perfect_guard", 9.0))
+		hero.call("restore_stamina", data.get_param("perfect_guard_stamina_restore", 8.0))
 		hero.call("grant_realtime_invincibility", data.get_param("perfect_guard_invincible", 1.0))
 		interrupt_attacker(packet.attacker, "PERFECT GUARD")
-		# 若能量早已滿 100 鎖定就緒，直接啟動 10.0s 聖光化身；否則累積 +35 聖光
+		_fire_perfect_guard_holy_wave()
+		# 若能量已滿 (>= 99.9) 鎖定就緒，直接啟動 10.0s 聖光化身並扣能歸零；否則累積聖光能量（1.0s 無敵內連彈再 ×0.5）
 		if not _try_activate_holy_avatar_if_ready():
-			add_holy_energy(data.get_param("holy_energy_perfect_guard", 35.0))
-		spawn_temp_vfx_disc(hero.global_position, 2.8, Color(1.0, 0.95, 0.45, 0.78), 0.28)
+			var pg_energy: float = data.get_param("holy_energy_perfect_guard", 35.0)
+			if is_chain_during_invincible:
+				pg_energy *= data.get_param("perfect_guard_chain_energy_mult", 0.5)
+			add_holy_energy(pg_energy)
+		emit_hud_telemetry()
 		return {"handled": true, "damage_multiplier": 0.0, "no_hitstun": true, "counter_type": "PERFECT GUARD"}
 
 	# 2. 常規格擋（化身期 0 耐力；平時扣 7.5 耐力，不足破防）
@@ -786,33 +881,215 @@ func _spawn_judgment_pillar(pos: Vector3, radius: float) -> void:
 	tw.tween_callback(pillar.queue_free)
 
 
-func _update_avatar_regen_ring(show_ring: bool) -> void:
+## 精準格擋 360° 環形聖光波（半徑 3.2m：0.1x 傷害、擊退周圍敵人、強制中斷輕型敵人並給予 0.8s 輕微硬直）
+func _fire_perfect_guard_holy_wave() -> void:
+	if not is_instance_valid(hero) or data == null:
+		return
+	var wave_radius: float = data.get_param("perfect_guard_wave_radius", 3.2)
+	var wave_mult: float = data.get_param("perfect_guard_wave_mult", 0.1)
+	var wave_kb: float = data.get_param("perfect_guard_wave_knockback", 2.4)
+	var wave_stagger: float = data.get_param("perfect_guard_wave_stagger", 0.8)
+	var wave_dmg: float = get_hero_base_attack() * wave_mult
+	var origin: Vector3 = hero.global_position
+
+	spawn_temp_vfx_disc(origin, wave_radius, Color(1.0, 0.96, 0.58, 0.62), 0.26)
+	_spawn_expanding_holy_ring(origin, wave_radius, Color(1.0, 0.98, 0.72, 0.95), 0.26)
+
+	for e in get_enemy_targets():
+		var dist: float = Vector2(e.global_position.x - origin.x, e.global_position.z - origin.z).length()
+		if dist > wave_radius + get_target_radius(e):
+			continue
+		var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, wave_dmg, 0.0, false, wave_kb)
+		pkt.causes_hitstun = false
+		pkt.set_source_position(origin)
+		pkt.hit_style = "weak"
+		if e.has_method("receive_damage"):
+			e.call("receive_damage", pkt)
+			if e.has_method("set_last_hit_note"):
+				e.call("set_last_hit_note", "聖光彈反波")
+		if e.has_method("apply_light_stagger"):
+			e.call("apply_light_stagger", wave_stagger)
+
+
+func _spawn_expanding_holy_ring(origin: Vector3, target_radius: float, col: Color, duration: float) -> void:
+	if not is_instance_valid(hero) or hero.get_parent() == null:
+		return
+	var ring := MeshInstance3D.new()
+	ring.add_to_group("arena_transient_fx")
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.82
+	torus.outer_radius = 1.0
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = col
+	torus.material = mat
+	ring.mesh = torus
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hero.get_parent().add_child(ring)
+	ring.global_position = Vector3(origin.x, 0.14, origin.z)
+	ring.scale = Vector3(0.55, 1.0, 0.55)
+	var tw := ring.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ring, "scale", Vector3(target_radius, 1.0, target_radius), duration)
+	tw.tween_property(mat, "albedo_color:a", 0.0, duration)
+	tw.chain().tween_callback(ring.queue_free)
+
+
+func _update_avatar_regen_ring(show_ring: bool, unscaled_dt: float = 0.016) -> void:
 	if not is_instance_valid(hero) or hero.get_parent() == null:
 		return
 	if show_ring:
-		if not is_instance_valid(_avatar_regen_ring):
-			_avatar_regen_ring = MeshInstance3D.new()
-			var r: float = data.get_param("aura_radius", 4.5)
-			var torus := TorusMesh.new()
-			torus.inner_radius = maxf(0.2, r - 0.14)
-			torus.outer_radius = r
-			var mat := StandardMaterial3D.new()
-			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			mat.albedo_color = Color(1.0, 0.94, 0.42, 0.35)
-			torus.material = mat
-			_avatar_regen_ring.mesh = torus
-			_avatar_regen_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			hero.get_parent().add_child(_avatar_regen_ring)
-		_avatar_regen_ring.global_position = Vector3(hero.global_position.x, 0.04, hero.global_position.z)
+		if not is_instance_valid(_avatar_vfx_root):
+			_build_avatar_vfx()
+		_avatar_vfx_time += maxf(0.0, unscaled_dt)
+		_avatar_vfx_root.global_position = Vector3(hero.global_position.x, 0.0, hero.global_position.z)
+
+		# 雙周身金白光輪緩慢旋轉＋呼吸脈動
+		var pulse: float = 0.5 + 0.5 * sin(_avatar_vfx_time * 5.2)
+		if is_instance_valid(_avatar_halo_lower):
+			_avatar_halo_lower.rotation.y = _avatar_vfx_time * 1.8
+			var s_lo: float = 0.96 + 0.08 * pulse
+			_avatar_halo_lower.scale = Vector3(s_lo, 1.0, s_lo)
+		if is_instance_valid(_avatar_halo_mid):
+			_avatar_halo_mid.rotation.y = -_avatar_vfx_time * 2.4
+			_avatar_halo_mid.position.y = 1.05 + 0.14 * sin(_avatar_vfx_time * 3.8)
+		if is_instance_valid(_avatar_glow_col):
+			var g_mat: StandardMaterial3D = (_avatar_glow_col.mesh as CylinderMesh).material as StandardMaterial3D
+			if g_mat != null:
+				g_mat.albedo_color.a = 0.16 + 0.10 * pulse
+		if is_instance_valid(_avatar_regen_ring):
+			var r_mat: StandardMaterial3D = (_avatar_regen_ring.mesh as TorusMesh).material as StandardMaterial3D
+			if r_mat != null:
+				r_mat.albedo_color.a = 0.58 + 0.24 * pulse
+
+		# 上升金白聖光粒子環繞主角螺旋升起
+		var count: int = _avatar_particles.size()
+		for i in range(count):
+			var p: MeshInstance3D = _avatar_particles[i]
+			if not is_instance_valid(p):
+				continue
+			var phase: float = fmod(_avatar_vfx_time * 0.85 + float(i) / float(max(1, count)), 1.0)
+			var ang: float = _avatar_vfx_time * 2.2 + float(i) * (TAU / float(max(1, count)))
+			var orbit_r: float = 0.72 + 0.22 * sin(phase * PI)
+			p.position = Vector3(cos(ang) * orbit_r, 0.15 + phase * 2.15, sin(ang) * orbit_r)
+			var p_scale: float = sin(phase * PI) * 1.15
+			p.scale = Vector3.ONE * maxf(0.05, p_scale)
 	else:
 		_clear_avatar_ring()
 
 
+func _build_avatar_vfx() -> void:
+	_avatar_vfx_root = Node3D.new()
+	_avatar_vfx_root.name = "HolyAvatarVFX"
+	_avatar_vfx_root.add_to_group("arena_transient_fx")
+	hero.get_parent().add_child(_avatar_vfx_root)
+
+	var r: float = data.get_param("aura_radius", 4.5)
+
+	# 1. 4.5m 基礎回血光環邊界（外圈亮金環＋柔和微光圓盤）
+	_avatar_regen_ring = MeshInstance3D.new()
+	var outer_torus := TorusMesh.new()
+	outer_torus.inner_radius = maxf(0.2, r - 0.18)
+	outer_torus.outer_radius = r
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	outer_mat.albedo_color = Color(1.0, 0.94, 0.45, 0.72)
+	outer_torus.material = outer_mat
+	_avatar_regen_ring.mesh = outer_torus
+	_avatar_regen_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_avatar_regen_ring.position = Vector3(0.0, 0.06, 0.0)
+	_avatar_vfx_root.add_child(_avatar_regen_ring)
+
+	var fill_disc := MeshInstance3D.new()
+	var disc_mesh := CylinderMesh.new()
+	disc_mesh.top_radius = r
+	disc_mesh.bottom_radius = r
+	disc_mesh.height = 0.02
+	var disc_mat := StandardMaterial3D.new()
+	disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	disc_mat.albedo_color = Color(1.0, 0.96, 0.62, 0.13)
+	disc_mesh.material = disc_mat
+	fill_disc.mesh = disc_mesh
+	fill_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fill_disc.position = Vector3(0.0, 0.03, 0.0)
+	_avatar_vfx_root.add_child(fill_disc)
+
+	# 2. 主角周身金白色護體光柱輪廓
+	_avatar_glow_col = MeshInstance3D.new()
+	var col_mesh := CylinderMesh.new()
+	col_mesh.top_radius = 0.72
+	col_mesh.bottom_radius = 0.92
+	col_mesh.height = 2.05
+	var col_mat := StandardMaterial3D.new()
+	col_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	col_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	col_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	col_mat.albedo_color = Color(1.0, 0.97, 0.74, 0.22)
+	col_mesh.material = col_mat
+	_avatar_glow_col.mesh = col_mesh
+	_avatar_glow_col.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_avatar_glow_col.position = Vector3(0.0, 1.05, 0.0)
+	_avatar_vfx_root.add_child(_avatar_glow_col)
+
+	# 3. 腳邊與腰際雙層金白光環
+	_avatar_halo_lower = MeshInstance3D.new()
+	var lo_t := TorusMesh.new()
+	lo_t.inner_radius = 0.82
+	lo_t.outer_radius = 0.98
+	var lo_mat := StandardMaterial3D.new()
+	lo_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lo_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	lo_mat.albedo_color = Color(1.0, 0.98, 0.75, 0.88)
+	lo_t.material = lo_mat
+	_avatar_halo_lower.mesh = lo_t
+	_avatar_halo_lower.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_avatar_halo_lower.position = Vector3(0.0, 0.14, 0.0)
+	_avatar_vfx_root.add_child(_avatar_halo_lower)
+
+	_avatar_halo_mid = MeshInstance3D.new()
+	var mid_t := TorusMesh.new()
+	mid_t.inner_radius = 0.68
+	mid_t.outer_radius = 0.80
+	var mid_mat := StandardMaterial3D.new()
+	mid_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mid_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mid_mat.albedo_color = Color(1.0, 0.96, 0.62, 0.78)
+	mid_t.material = mid_mat
+	_avatar_halo_mid.mesh = mid_t
+	_avatar_halo_mid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_avatar_halo_mid.position = Vector3(0.0, 1.05, 0.0)
+	_avatar_vfx_root.add_child(_avatar_halo_mid)
+
+	# 4. 8 顆螺旋上升金白聖光粒子
+	_avatar_particles.clear()
+	var orb_mat := StandardMaterial3D.new()
+	orb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	orb_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	orb_mat.albedo_color = Color(1.0, 0.99, 0.82, 0.94)
+	for _i in range(8):
+		var orb := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 0.08
+		sp.height = 0.16
+		sp.material = orb_mat
+		orb.mesh = sp
+		orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_avatar_vfx_root.add_child(orb)
+		_avatar_particles.append(orb)
+
+
 func _clear_avatar_ring() -> void:
-	if is_instance_valid(_avatar_regen_ring):
-		_avatar_regen_ring.queue_free()
+	if is_instance_valid(_avatar_vfx_root):
+		_avatar_vfx_root.queue_free()
+	_avatar_vfx_root = null
+	_avatar_halo_lower = null
+	_avatar_halo_mid = null
+	_avatar_glow_col = null
 	_avatar_regen_ring = null
+	_avatar_particles.clear()
 
 
 ## 舉盾與 R 天降審判導引期間皆允許自由移動（移速 50%）
@@ -861,20 +1138,26 @@ func get_weapon_resource_state() -> Dictionary:
 func get_weapon_status_text() -> String:
 	var energy_txt: String
 	if is_holy_avatar_active():
-		energy_txt = "【聖光化身 %.1fs | 0耐霸體】" % holy_avatar_timer
+		var sh: float = float(hero.get("absorb_shield")) if is_instance_valid(hero) else 0.0
+		var sh_max: float = float(hero.get("max_absorb_shield")) if is_instance_valid(hero) else 0.0
+		var sh_str: String = "護盾 %.0f/%.0f" % [sh, sh_max] if sh > 0.5 else "護盾 0/%.0f" % sh_max
+		energy_txt = "★ 聖光化身 (%.1fs) | %s | 0耐霸體/免暈/減傷20%%" % [holy_avatar_timer, sh_str]
 	elif is_holy_avatar_ready():
-		energy_txt = "聖光 100/100 【化身就緒!】"
+		energy_txt = "聖光 100.0/100 【化身就緒! Q/E/R 或精準格擋啟動】"
 	else:
-		energy_txt = "聖光 %.0f/100" % holy_energy
+		energy_txt = "聖光 %.1f/100" % holy_energy
 
 	var sanc_txt: String = ""
 	if sanctuary_timer > 0.0:
 		sanc_txt = " | %s %.1fs" % ["孤軍聖域" if sanctuary_is_lone else "雙子聖域", sanctuary_timer]
 
+	var guard_cd_rem: float = get_skill_cooldown_remaining("rmb")
+	var guard_cd_txt: String = " | 重舉CD %.1fs" % guard_cd_rem if (not _is_guarding and guard_cd_rem > 0.05) else ""
+
 	if _is_channeling_r:
 		var ratio: float = clampf(_r_channel_elapsed / maxf(0.1, data.get_param("r_max_channel", 1.5)), 0.0, 1.0)
 		var mult_now: float = lerpf(data.get_move_mult("r_judgment_min", 1.5), data.get_move_mult("r_judgment_max", 2.2), ratio)
-		return "權杖+盾 | %s | 天降審判導引 %.0f%% (%.2fx，放開 R 轟落 / 右鍵或 Space 取消)%s" % [energy_txt, ratio * 100.0, mult_now, sanc_txt]
+		return "權杖+盾 | %s | 天降審判導引 %.0f%% (%.2fx，放開 R 轟落 / 右鍵或 Space 取消)%s%s" % [energy_txt, ratio * 100.0, mult_now, sanc_txt, guard_cd_txt]
 	if _is_guarding:
-		return "權杖+盾 | %s | %s%s" % [energy_txt, "精準格擋窗!" if _perfect_guard_timer > 0.0 else "常規格擋 (移速50%%)", sanc_txt]
-	return "權杖+盾 | %s | 雙隨從協同 | 連段 %d/3%s" % [energy_txt, combo_step, sanc_txt]
+		return "權杖+盾 | %s | %s%s" % [energy_txt, "精準格擋窗!" if _perfect_guard_timer > 0.0 else "常規格擋 (移速50%)", sanc_txt]
+	return "權杖+盾 | %s | 雙隨從協同 | 連段 %d/3%s%s" % [energy_txt, combo_step, sanc_txt, guard_cd_txt]

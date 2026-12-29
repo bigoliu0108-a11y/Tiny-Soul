@@ -4,18 +4,46 @@ extends Node3D
 ## - 僅隸屬 weapon_minions 群組（嚴格排除於 ally_units / 勝負統計 / RTS F&C / E 孤軍聖域 / 十字弓友軍 Buff）
 ## - 採純 Node3D 無物理碰撞體，100% 不會對 Layer 2: Player_Body 產生實體阻擋防卡牆角
 ## - 無敵且預設不可選取（僅受 Q 近衛突襲嘲諷之敵人透過 H1 白名單短暫鎖定，傷害固定回傳 0）
-## - 若 res://assets/minions/<id>/ 已放入散圖或 SpriteFrames 則自動載入，否則顯示金白 3D Placeholder
+## - 4 層優先權狀態機：
+##   1. TELEPORT_LEASH：非 Q 跳躍且非 SKILL_HOLD 時，距英雄 > 12.0m 閃現回防
+##   2. SKILL_HOLD：Q 近衛跳砸落地後 taunt_hold_timer = 3.0s 留在落點敲擊與嘲諷，禁止跟隨（E 可強制召回）
+##   3. COMBAT：距英雄 近衛 7.5m / 教士 8.5m 內有存活敵即主動迎擊（近衛貼臉、教士 ~3.5m），目標死亡或距英雄 > 10.0m 脫戰
+##   4. FOLLOW：無敵且非 SKILL_HOLD 時維持前後陣型（近衛前 2.5～3.0m / 教士後 2.5～3.0m），距站位 > 4.0m 才追隨
 
-const BLINK_RECALL_DISTANCE: float = 12.0
+enum MinionState {
+	TELEPORT_LEASH,
+	SKILL_HOLD,
+	COMBAT,
+	FOLLOW,
+}
+
+const DEFAULT_LEASH_DISTANCE: float = 12.0
+const DEFAULT_GUARDIAN_ENGAGE_RADIUS: float = 7.5
+const DEFAULT_CLERIC_ENGAGE_RADIUS: float = 8.5
+const DEFAULT_DISENGAGE_RADIUS: float = 10.0
+const DEFAULT_FOLLOW_TRIGGER_DIST: float = 4.0
+const DEFAULT_CLERIC_PREFERRED_DIST: float = 3.5
 
 var role: String = "guardian"                   # "guardian" / "cleric"
 var owner_weapon: WeaponScepterShield = null
 var hero: CharacterBody3D = null
 var collision_radius: float = 0.40
+var current_state: MinionState = MinionState.FOLLOW
 
-var _attack_timer: float = 0.6
+var _attack_timer: float = 0.45
 var _attack_flash_timer: float = 0.0
-var _move_speed: float = 6.2
+var _move_speed: float = 6.4
+
+## 優先權 2：Q 嘲諷駐守（乘算 Engine.time_scale；E 雙子聖域可強制提前清除並召回）
+var taunt_hold_timer: float = 0.0
+var _hold_anchor_pos: Vector3 = Vector3.ZERO
+var _hold_taunt_pulse_timer: float = 0.0
+
+## 優先權 3：COMBAT 目標鎖定（使用 Variant 防釋放目標型別報錯）
+var _combat_target: Variant = null
+
+## 優先權 4：FOLLOW 滯後追隨旗標（超過 4.0m 才啟動追隨，抵達站位 0.55m 內停下）
+var _is_following: bool = false
 
 ## Q 近衛跳砸拋物線狀態
 var is_leaping: bool = false
@@ -25,12 +53,14 @@ var _leap_start_pos: Vector3 = Vector3.ZERO
 var _leap_end_pos: Vector3 = Vector3.ZERO
 var _leap_callback: Callable = Callable()
 
-## E 雙子聖域 4.5m 光環顯示
+## E 雙子聖域 4.5m 光環顯示與外觀節點
 var _sanctuary_ring: MeshInstance3D = null
 var _visual_root: Node3D = null
 var _sprite_3d: AnimatedSprite3D = null
 var _placeholder_root: Node3D = null
 var _label_3d: Label3D = null
+var _facing_dir: Vector3 = Vector3.RIGHT
+var _ground_facing_indicator: GroundFacingIndicator = null
 
 
 func setup(p_role: String, p_weapon: WeaponScepterShield, p_hero: CharacterBody3D) -> void:
@@ -41,8 +71,12 @@ func setup(p_role: String, p_weapon: WeaponScepterShield, p_hero: CharacterBody3
 	add_to_group("weapon_minions")
 	_build_visuals()
 	_build_sanctuary_ring()
+	_build_ground_facing_indicator()
 	if is_instance_valid(hero):
+		_facing_dir = owner_weapon.get_hero_aim_dir() if is_instance_valid(owner_weapon) else Vector3.RIGHT
 		global_position = _compute_ideal_anchor_pos()
+		if is_instance_valid(_ground_facing_indicator):
+			_ground_facing_indicator.snap_facing_dir(_facing_dir)
 
 
 func is_untargetable() -> bool:
@@ -51,6 +85,22 @@ func is_untargetable() -> bool:
 
 func is_alive() -> bool:
 	return is_inside_tree() and not is_queued_for_deletion()
+
+
+func is_in_skill_hold() -> bool:
+	return taunt_hold_timer > 0.0
+
+
+func get_state_name() -> String:
+	match current_state:
+		MinionState.TELEPORT_LEASH:
+			return "LEASH"
+		MinionState.SKILL_HOLD:
+			return "HOLD"
+		MinionState.COMBAT:
+			return "COMBAT"
+		_:
+			return "FOLLOW"
 
 
 ## 無敵隨從受擊接口（嘲諷期間敵人攻擊命中固定返還 0 傷、無硬直）
@@ -80,9 +130,27 @@ func set_sanctuary_ring_visible(show_ring: bool, radius: float = 4.5, is_lone: b
 				mat.albedo_color = Color(1.0, 0.92, 0.38, 0.42) if is_lone else Color(0.55, 1.0, 0.72, 0.32)
 
 
+func enter_skill_hold(anchor_pos: Vector3, duration: float = 3.0) -> void:
+	taunt_hold_timer = maxf(0.0, duration)
+	_hold_anchor_pos = _clamp_arena_pos(anchor_pos)
+	_hold_taunt_pulse_timer = 0.45
+	_combat_target = null
+	_is_following = false
+	current_state = MinionState.SKILL_HOLD
+
+
+func clear_skill_hold() -> void:
+	taunt_hold_timer = 0.0
+	_hold_taunt_pulse_timer = 0.0
+
+
 func instant_recall_to_hero() -> void:
 	is_leaping = false
 	_leap_callback = Callable()
+	clear_skill_hold()
+	_combat_target = null
+	_is_following = false
+	current_state = MinionState.FOLLOW
 	if is_instance_valid(hero):
 		global_position = _compute_ideal_anchor_pos()
 		if is_instance_valid(owner_weapon):
@@ -90,6 +158,9 @@ func instant_recall_to_hero() -> void:
 
 
 func start_leap_slam(target_pos: Vector3, on_land: Callable) -> void:
+	clear_skill_hold()
+	_combat_target = null
+	_is_following = false
 	is_leaping = true
 	_leap_elapsed = 0.0
 	_leap_duration = 0.34
@@ -116,59 +187,211 @@ func _process(delta: float) -> void:
 	if _attack_flash_timer > 0.0:
 		_attack_flash_timer = maxf(0.0, _attack_flash_timer - delta)
 
-	# 1. Q 近衛跳砸拋物線期間
-	if is_leaping:
-		_tick_leap(delta)
-		return
-
-	# 2. 超距 > 12.0m 自動閃現回防（企劃書 5.2 節）
-	var dist_to_hero: float = Vector2(global_position.x - hero.global_position.x, global_position.z - hero.global_position.z).length()
-	if dist_to_hero > BLINK_RECALL_DISTANCE:
-		instant_recall_to_hero()
-		return
-
-	# 3. 索敵與自動普攻（化身期攻速 +50% 並附加 1.8m 聖光震波）
 	var avatar_active: bool = owner_weapon.is_holy_avatar_active()
 	var atk_speed_mult: float = 1.5 if avatar_active else 1.0
+	if _attack_timer > 0.0:
+		_attack_timer = maxf(0.0, _attack_timer - delta * atk_speed_mult)
+
+	# 0. Q 近衛跳砸拋物線期間（跳躍中不觸發 TELEPORT_LEASH 與 FOLLOW）
+	if is_leaping:
+		_tick_leap(delta)
+		_update_visual_feedback(avatar_active)
+		return
+
+	# 優先權 2：SKILL_HOLD（Q 嘲諷駐守；倒數乘算 Engine.time_scale，期間禁止跟隨英雄與閃現拉回）
+	if taunt_hold_timer > 0.0:
+		taunt_hold_timer = maxf(0.0, taunt_hold_timer - delta)
+		current_state = MinionState.SKILL_HOLD
+		_process_skill_hold(delta, avatar_active)
+		_update_visual_feedback(avatar_active)
+		return
+
+	# 優先權 1：TELEPORT_LEASH（保底閃現；僅在非 Q 跳躍且非 SKILL_HOLD 時，距英雄 > 12.0m 閃現回防）
+	var leash_dist: float = _get_param("minion_leash_dist", DEFAULT_LEASH_DISTANCE)
+	var dist_to_hero: float = _horizontal_dist(global_position, hero.global_position)
+	if dist_to_hero > leash_dist:
+		current_state = MinionState.TELEPORT_LEASH
+		instant_recall_to_hero()
+		_update_visual_feedback(avatar_active)
+		return
+
+	# 優先權 3：COMBAT（主動接敵；英雄周圍 近衛 7.5m / 教士 8.5m 觸發，目標死亡或距英雄 > 10.0m 脫戰）
+	var combat_node: Node3D = _resolve_combat_target()
+	if combat_node != null:
+		current_state = MinionState.COMBAT
+		_is_following = false
+		_process_combat(delta, combat_node, avatar_active)
+		_update_visual_feedback(avatar_active)
+		return
+
+	# 優先權 4：FOLLOW（前後陣型跟隨；無敵且非 SKILL_HOLD 時，距站位 > 4.0m 才邁步追隨）
+	current_state = MinionState.FOLLOW
+	_process_follow(delta)
+	_update_visual_feedback(avatar_active)
+
+
+func _process_skill_hold(delta: float, avatar_active: bool) -> void:
+	var q_radius: float = _get_param("q_radius", 3.0)
 	var base_interval: float = 1.4 if role == "guardian" else 1.6
-	var attack_range: float = 2.4 if role == "guardian" else 3.0
-	var engage_radius: float = 4.2 if role == "guardian" else 4.8
+	var attack_range: float = 2.4 if role == "guardian" else 4.2
 
-	var target: Node3D = _find_nearest_enemy(engage_radius)
-	var desired_pos: Vector3 = _compute_ideal_anchor_pos()
-	if target != null and role == "guardian":
-		# 近衛會在錨點附近主動迎擊近距離敵人，但不過度遠離英雄
-		var to_t := Vector3(target.global_position.x - global_position.x, 0.0, target.global_position.z - global_position.z)
-		var stand_dist: float = collision_radius + owner_weapon.get_target_radius(target) + 0.75
+	# 駐守期間持續對落點周圍非首領敵人維持嘲諷（嚴格尊重首領 1.2s 減半規則不延長首領嘲諷）
+	_hold_taunt_pulse_timer -= delta
+	if _hold_taunt_pulse_timer <= 0.0:
+		_hold_taunt_pulse_timer = 0.50
+		for e in owner_weapon.get_enemy_targets():
+			if not e.has_method("apply_taunt"):
+				continue
+			var ud: Variant = e.get("data")
+			if ud is UnitData and (ud as UnitData).is_boss:
+				continue
+			if _horizontal_dist(e.global_position, global_position) <= q_radius + owner_weapon.get_target_radius(e):
+				e.call("apply_taunt", self, minf(1.2, maxf(0.6, taunt_hold_timer)))
+
+	# 在落點附近索敵並留守敲擊（不跟隨英雄，移動範圍限制於落點 2.4m 內）
+	var local_target: Node3D = _find_nearest_enemy_to_point(_hold_anchor_pos, q_radius + 1.5)
+	if local_target != null:
+		var to_t := Vector3(local_target.global_position.x - global_position.x, 0.0, local_target.global_position.z - global_position.z)
+		var stand_dist: float = collision_radius + owner_weapon.get_target_radius(local_target) + 0.55
 		if to_t.length() > stand_dist:
-			var step_target: Vector3 = target.global_position - to_t.normalized() * stand_dist
-			if step_target.distance_to(hero.global_position) <= 5.5:
-				desired_pos = step_target
+			var desired: Vector3 = local_target.global_position - to_t.normalized() * stand_dist
+			var offset_from_hold := Vector3(desired.x - _hold_anchor_pos.x, 0.0, desired.z - _hold_anchor_pos.z)
+			if offset_from_hold.length() > 2.4:
+				desired = _hold_anchor_pos + offset_from_hold.normalized() * 2.4
+			_move_towards(desired, delta)
+		else:
+			_update_facing(to_t.x)
+			if _attack_flash_timer <= 0.0:
+				_play_anim(&"idle")
 
-	# 平滑移動至定位點
-	var move_vec := Vector3(desired_pos.x - global_position.x, 0.0, desired_pos.z - global_position.z)
+		if _attack_timer <= 0.0 and _compute_net_dist_to(local_target) <= attack_range:
+			_execute_minion_attack(local_target, avatar_active)
+			_attack_timer = base_interval
+	else:
+		if _horizontal_dist(global_position, _hold_anchor_pos) > 0.25:
+			_move_towards(_hold_anchor_pos, delta)
+		elif _attack_flash_timer <= 0.0:
+			_play_anim(&"idle")
+
+
+func _resolve_combat_target() -> Node3D:
+	var engage_radius: float = (
+		_get_param("guardian_engage_radius", DEFAULT_GUARDIAN_ENGAGE_RADIUS)
+		if role == "guardian"
+		else _get_param("cleric_engage_radius", DEFAULT_CLERIC_ENGAGE_RADIUS)
+	)
+	var disengage_radius: float = _get_param("minion_disengage_radius", DEFAULT_DISENGAGE_RADIUS)
+
+	# 先檢查現有鎖定目標是否仍存活且未超出距英雄 10.0m 脫戰線（滯後防抽搐）
+	if _combat_target != null and is_instance_valid(_combat_target) and _combat_target is Node3D:
+		var ct: Node3D = _combat_target as Node3D
+		var still_alive: bool = not ct.is_queued_for_deletion() and (not ct.has_method("is_alive") or bool(ct.call("is_alive")))
+		if still_alive and _horizontal_dist(ct.global_position, hero.global_position) <= disengage_radius:
+			return ct
+
+	_combat_target = null
+
+	# 只要英雄周圍 近衛 7.5m / 教士 8.5m 內有存活敵人，即主動迎擊（取距隨從最近者）
+	var best: Node3D = null
+	var best_minion_dist: float = INF
+	for e in owner_weapon.get_enemy_targets():
+		if _horizontal_dist(e.global_position, hero.global_position) > engage_radius:
+			continue
+		var md: float = _horizontal_dist(global_position, e.global_position)
+		if md < best_minion_dist:
+			best_minion_dist = md
+			best = e
+
+	_combat_target = best
+	return best
+
+
+func _process_combat(delta: float, target: Node3D, avatar_active: bool) -> void:
+	var base_interval: float = 1.4 if role == "guardian" else 1.6
+	var attack_range: float = 2.4 if role == "guardian" else 4.2
+	var to_t := Vector3(target.global_position.x - global_position.x, 0.0, target.global_position.z - global_position.z)
+	var center_dist: float = to_t.length()
+
+	if role == "guardian":
+		# 近衛主動貼臉接戰
+		var stand_dist: float = collision_radius + owner_weapon.get_target_radius(target) + 0.55
+		if center_dist > stand_dist + 0.15:
+			var desired: Vector3 = target.global_position - to_t.normalized() * stand_dist
+			_move_towards(desired, delta)
+		else:
+			_update_facing(to_t.x)
+			if _attack_flash_timer <= 0.0:
+				_play_anim(&"idle")
+	else:
+		# 教士保持中距離 ~3.5m（2.9m～4.0m 穩定帶防抽搐）
+		var pref_dist: float = _get_param("cleric_preferred_dist", DEFAULT_CLERIC_PREFERRED_DIST)
+		if center_dist > pref_dist + 0.50:
+			var approach_pos: Vector3 = target.global_position - to_t.normalized() * pref_dist
+			_move_towards(approach_pos, delta)
+		elif center_dist < maxf(1.8, pref_dist - 0.60):
+			var away_dir: Vector3 = (-to_t.normalized()) if center_dist > 0.05 else Vector3(-1.0, 0.0, 0.0)
+			var retreat_pos: Vector3 = _clamp_arena_pos(target.global_position + away_dir * pref_dist)
+			# 後撤時不超出距英雄 9.5m 範圍
+			var h_off := Vector3(retreat_pos.x - hero.global_position.x, 0.0, retreat_pos.z - hero.global_position.z)
+			if h_off.length() > 9.5:
+				retreat_pos = _clamp_arena_pos(hero.global_position + h_off.normalized() * 9.5)
+			_move_towards(retreat_pos, delta)
+		else:
+			_update_facing(to_t.x)
+			if _attack_flash_timer <= 0.0:
+				_play_anim(&"idle")
+
+	if _attack_timer <= 0.0 and _compute_net_dist_to(target) <= attack_range:
+		_execute_minion_attack(target, avatar_active)
+		_attack_timer = base_interval
+
+
+func _process_follow(delta: float) -> void:
+	var anchor_pos: Vector3 = _compute_ideal_anchor_pos()
+	var trigger_dist: float = _get_param("minion_follow_trigger_dist", DEFAULT_FOLLOW_TRIGGER_DIST)
+	var dist_to_anchor: float = _horizontal_dist(global_position, anchor_pos)
+
+	if dist_to_anchor > trigger_dist:
+		_is_following = true
+
+	if _is_following:
+		if dist_to_anchor <= 0.55:
+			_is_following = false
+			if _attack_flash_timer <= 0.0:
+				_play_anim(&"idle")
+		else:
+			_move_towards(anchor_pos, delta)
+	else:
+		if _attack_flash_timer <= 0.0:
+			_play_anim(&"idle")
+
+
+func _move_towards(target_pos: Vector3, delta: float) -> void:
+	var clamped: Vector3 = _clamp_arena_pos(target_pos)
+	var move_vec := Vector3(clamped.x - global_position.x, 0.0, clamped.z - global_position.z)
 	var move_dist: float = move_vec.length()
-	if move_dist > 0.12:
+	if move_dist > 0.10:
 		var step: float = minf(move_dist, _move_speed * delta)
-		global_position = _clamp_arena_pos(global_position + move_vec.normalized() * step)
-		_update_facing(move_vec.x)
+		var dir_norm: Vector3 = move_vec.normalized()
+		global_position = _clamp_arena_pos(global_position + dir_norm * step)
+		_set_facing_vec(dir_norm)
 		if _attack_flash_timer <= 0.0:
 			_play_anim(&"run")
 	elif _attack_flash_timer <= 0.0:
 		_play_anim(&"idle")
 
-	# 普攻冷卻倒數與結算
-	_attack_timer -= delta * atk_speed_mult
-	if _attack_timer <= 0.0 and target != null:
-		var net_d: float = _compute_net_dist_to(target)
-		if net_d <= attack_range:
-			_execute_minion_attack(target, avatar_active)
-			_attack_timer = base_interval
 
-	# 視覺回饋（攻擊瞬間微跳＋化身金光）
-	if is_instance_valid(_visual_root):
+func _update_visual_feedback(avatar_active: bool) -> void:
+	if is_instance_valid(_visual_root) and not is_leaping:
 		_visual_root.position.y = 0.14 * (_attack_flash_timer / 0.25) if _attack_flash_timer > 0.0 else 0.0
+	if is_instance_valid(_ground_facing_indicator):
+		_ground_facing_indicator.set_facing_dir(_facing_dir)
 	if is_instance_valid(_label_3d):
+		var base_name: String = "聖盾近衛" if role == "guardian" else "祈光教士"
+		if taunt_hold_timer > 0.0:
+			_label_3d.text = "%s [駐守 %.1fs]" % [base_name, taunt_hold_timer]
+		else:
+			_label_3d.text = base_name
 		_label_3d.modulate = Color(1.0, 0.94, 0.42, 1.0) if avatar_active else Color(0.96, 0.94, 0.84, 0.95)
 
 
@@ -180,7 +403,7 @@ func _tick_leap(delta: float) -> void:
 	global_position = pos
 	if is_instance_valid(_visual_root):
 		_visual_root.position.y = sin(t * PI) * 2.2
-	_update_facing(_leap_end_pos.x - _leap_start_pos.x)
+	_set_facing_vec(Vector3(_leap_end_pos.x - _leap_start_pos.x, 0.0, _leap_end_pos.z - _leap_start_pos.z))
 
 	if t >= 1.0:
 		is_leaping = false
@@ -194,7 +417,7 @@ func _tick_leap(delta: float) -> void:
 
 func _execute_minion_attack(target: Node3D, avatar_active: bool) -> void:
 	_attack_flash_timer = 0.22
-	_update_facing(target.global_position.x - global_position.x)
+	_set_facing_vec(Vector3(target.global_position.x - global_position.x, 0.0, target.global_position.z - global_position.z))
 	_play_anim(&"attack")
 
 	var mult: float = (
@@ -231,7 +454,7 @@ func _execute_minion_attack(target: Node3D, avatar_active: bool) -> void:
 				tag += "(懲戒)"
 			target.call("set_last_hit_note", tag)
 
-	# 累積聖光能量（隨從普攻固定 +0 共鳴）
+	# 累積聖光能量（由 owner_weapon.add_holy_energy 統一套用 holy_energy_gain_mult；隨從普攻固定 +0 共鳴）
 	if dealt > 0.0:
 		if role == "guardian":
 			var gain: float = (
@@ -251,7 +474,7 @@ func _execute_minion_attack(target: Node3D, avatar_active: bool) -> void:
 		for e in owner_weapon.get_enemy_targets():
 			if e == target:
 				continue
-			var d: float = Vector2(e.global_position.x - target.global_position.x, e.global_position.z - target.global_position.z).length()
+			var d: float = _horizontal_dist(e.global_position, target.global_position)
 			if d <= wave_r + owner_weapon.get_target_radius(e):
 				var wpkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, wave_dmg, 0.0, false, 0.0)
 				wpkt.set_source_position(target.global_position)
@@ -266,21 +489,21 @@ func _compute_ideal_anchor_pos() -> Vector3:
 	var right := Vector3(-fwd.z, 0.0, fwd.x).normalized()
 	var offset: Vector3
 	if role == "guardian":
-		# 側前方 1.8m～2.5m（約 2.15m）
-		offset = fwd * 1.75 + right * 1.25
+		# 前後陣型：近衛偏前 2.5～3.0m（約 2.72m）
+		offset = fwd * 2.55 + right * 0.95
 	else:
-		# 側後方 2.0m～2.8m（約 2.35m）
-		offset = -fwd * 1.95 - right * 1.30
+		# 前後陣型：教士偏後 2.5～3.0m（約 2.72m）
+		offset = -fwd * 2.55 - right * 0.95
 	return _clamp_arena_pos(Vector3(hero.global_position.x, 0.0, hero.global_position.z) + offset)
 
 
-func _find_nearest_enemy(max_dist: float) -> Node3D:
+func _find_nearest_enemy_to_point(point: Vector3, max_dist: float) -> Node3D:
 	if not is_instance_valid(owner_weapon):
 		return null
 	var best: Node3D = null
 	var best_d: float = max_dist
 	for e in owner_weapon.get_enemy_targets():
-		var d: float = _compute_net_dist_to(e)
+		var d: float = _horizontal_dist(point, e.global_position)
 		if d <= best_d:
 			best_d = d
 			best = e
@@ -294,9 +517,26 @@ func _compute_net_dist_to(target: Node3D) -> float:
 	return maxf(0.0, a.distance_to(b) - collision_radius - tr)
 
 
+func _horizontal_dist(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _get_param(key: String, default_val: float) -> float:
+	if is_instance_valid(owner_weapon) and owner_weapon.data != null:
+		return owner_weapon.data.get_param(key, default_val)
+	return default_val
+
+
 func _clamp_arena_pos(pos: Vector3) -> Vector3:
 	var lim: float = ArenaManager.ARENA_HALF_EXTENT - 0.80
 	return Vector3(clampf(pos.x, -lim, lim), 0.0, clampf(pos.z, -lim, lim))
+
+
+func _set_facing_vec(dir: Vector3) -> void:
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	if flat.length_squared() > 0.0004:
+		_facing_dir = flat.normalized()
+		_update_facing(_facing_dir.x)
 
 
 func _update_facing(dx: float) -> void:
@@ -305,6 +545,13 @@ func _update_facing(dx: float) -> void:
 			_sprite_3d.flip_h = true
 		elif dx > 0.05:
 			_sprite_3d.flip_h = false
+
+
+func _build_ground_facing_indicator() -> void:
+	_ground_facing_indicator = GroundFacingIndicator.new()
+	_ground_facing_indicator.name = "GroundFacingIndicator"
+	add_child(_ground_facing_indicator)
+	_ground_facing_indicator.configure(GroundFacingIndicator.FactionStyle.ALLY, collision_radius, _facing_dir)
 
 
 func _play_anim(anim_name: StringName) -> void:
@@ -328,7 +575,7 @@ func _build_visuals() -> void:
 			_sprite_3d = AnimatedSprite3D.new()
 			_sprite_3d.sprite_frames = sf
 			_sprite_3d.pixel_size = 0.0065
-			_sprite_3d.position = Vector3(0.0, 0.98, 0.0)
+			_sprite_3d.position = Vector3(0.0, 0.92, 0.0)
 			_sprite_3d.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 			_sprite_3d.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 			_visual_root.add_child(_sprite_3d)

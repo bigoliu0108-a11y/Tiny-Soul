@@ -20,6 +20,14 @@ const ASSASSIN_ISOLATED_DELAY: float = 1.5
 const ASSASSIN_AMBUSH_ABORT_CD: float = 2.0
 
 @export var data: UnitData
+## 敵方小怪群追擊手感調校參數（僅套用於非首領敵軍，優化遠程拉打空間，全部乘算 Engine.time_scale）
+@export var mob_chase_speed_mult: float = 0.86        # 小怪追擊移速倍率（約 -14%，降低無腦死貼黏人感）
+@export var mob_post_attack_pause: float = 0.32       # 小怪攻擊收招後短暫停頓（秒）
+@export var mob_attack_cd_jitter_max: float = 0.35    # 攻擊冷卻錯峰隨機延遲上限（秒）
+@export var swarm_separation_radius: float = 1.45     # 同陣營小怪主動分離半徑（公尺）
+@export var swarm_separation_strength: float = 2.60   # 同陣營小怪分離推力（m/s）
+@export var swarm_max_close_attackers: int = 4        # 目標近身圍攻槽位上限（超過者於外圈待機錯峰）
+@export var swarm_standoff_buffer: float = 1.15       # 外圈待機額外緩衝距離（公尺）
 
 var collision_radius: float = 0.35
 var collision_tier: int = 1
@@ -44,6 +52,7 @@ var forced_taunt_target: Variant = null         # H1 嘲諷白名單（供權杖
 var taunt_timer: float = 0.0                    # 乘算 Engine.time_scale（普通 2.5s / 首領 1.2s）
 var _retarget_timer: float = 0.0
 var _basic_cd_timer: float = 0.0
+var _post_attack_pause_timer: float = 0.0
 var _skill_cooldowns: Dictionary = {}
 
 ## 動作前搖／衝刺／特殊狀態
@@ -86,8 +95,16 @@ var _hurt_timer: float = 0.0
 var _hurt_flash_timer: float = 0.0
 var _counter_stagger_timer: float = 0.0
 var _knockback_timer: float = 0.0
+var _knockback_duration: float = KNOCKBACK_DURATION
 var _knockback_speed: float = 0.0
 var _knockback_dir: Vector3 = Vector3.ZERO
+## 長矛柄擊「保齡球碰撞效應」擊飛狀態（0.5s 內撞到其他同陣營單位造成 0.3x 傷＋0.6s 硬直＋40% 緩速）
+var _bowling_timer: float = 0.0
+var _bowling_attacker: Variant = null
+var _bowling_damage: float = 0.0
+var _bowling_stagger: float = 0.6
+var _bowling_slow_duration: float = 2.0
+var _bowling_hit_targets: Array = []
 var _facing_dir: Vector3 = Vector3.RIGHT
 var _normal_collision_mask: int = 1
 
@@ -107,6 +124,7 @@ var _has_rvo_velocity: bool = false
 @onready var status_manager: StatusManager = $StatusManager
 @onready var stun_component: StunComponent = $StunComponent
 @onready var visual_root: Node3D = $VisualRoot
+@onready var ground_facing_indicator: GroundFacingIndicator = $GroundFacingIndicator
 @onready var overhead_root: Node3D = $OverheadUI
 @onready var name_label: Label3D = $OverheadUI/NameLabel
 
@@ -149,6 +167,7 @@ func _ready() -> void:
 	_configure_navigation()
 	_configure_combat_components()
 	_build_visual_representation()
+	_configure_ground_facing_indicator()
 	_build_corrupt_aura_if_needed()
 	_build_overhead_bars()
 	_init_skill_cooldowns()
@@ -160,6 +179,19 @@ func _ready() -> void:
 	GameEvents.ground_aoe_spawned.connect(_on_ground_aoe_spawned)
 	if data.is_boss:
 		GameEvents.boss_registered.emit(self)
+
+
+func _configure_ground_facing_indicator() -> void:
+	if not is_instance_valid(ground_facing_indicator) or data == null:
+		return
+	var style: GroundFacingIndicator.FactionStyle
+	if data.is_boss:
+		style = GroundFacingIndicator.FactionStyle.BOSS
+	elif data.faction == "ally":
+		style = GroundFacingIndicator.FactionStyle.ALLY
+	else:
+		style = GroundFacingIndicator.FactionStyle.ENEMY
+	ground_facing_indicator.configure(style, data.collision_radius, _facing_dir)
 
 
 func _configure_collision_shapes() -> void:
@@ -222,6 +254,8 @@ func apply_hp_multiplier(mult: float) -> void:
 
 func _init_skill_cooldowns() -> void:
 	_skill_cooldowns.clear()
+	if data != null and data.faction == "enemy" and not data.is_boss and mob_attack_cd_jitter_max > 0.0:
+		_basic_cd_timer = randf_range(0.0, mob_attack_cd_jitter_max)
 	for sk in data.skills.keys():
 		# 刺客突襲開局即就緒以便開戰／遠程施法瞬間切入；其餘技能錯開 0.4s～1.2s
 		if data.unit_id == "ally_assassin" and sk == "ambush":
@@ -335,6 +369,8 @@ func _physics_process(delta: float) -> void:
 func _tick_timers(delta: float) -> void:
 	if _basic_cd_timer > 0.0:
 		_basic_cd_timer = maxf(0.0, _basic_cd_timer - delta)
+	if _post_attack_pause_timer > 0.0:
+		_post_attack_pause_timer = maxf(0.0, _post_attack_pause_timer - delta)
 	for sk in _skill_cooldowns.keys():
 		if float(_skill_cooldowns[sk]) > 0.0:
 			_skill_cooldowns[sk] = maxf(0.0, float(_skill_cooldowns[sk]) - delta)
@@ -354,6 +390,12 @@ func _tick_timers(delta: float) -> void:
 		_counter_stagger_timer = maxf(0.0, _counter_stagger_timer - delta)
 	if _knockback_timer > 0.0:
 		_knockback_timer = maxf(0.0, _knockback_timer - delta)
+	if _bowling_timer > 0.0:
+		_bowling_timer = maxf(0.0, _bowling_timer - delta)
+		if not is_dead:
+			_tick_bowling_collisions()
+		if _bowling_timer <= 0.0:
+			_bowling_hit_targets.clear()
 	if _evade_timer > 0.0:
 		_evade_timer = maxf(0.0, _evade_timer - delta)
 	if taunt_timer > 0.0:
@@ -533,11 +575,32 @@ func _tick_auto_engage(_delta: float) -> void:
 
 	var tgt: Node3D = current_target as Node3D
 	_face_target(tgt)
+	# 非首領敵軍攻擊收招後短暫停頓（乘算 Engine.time_scale），避免收刀瞬間立刻磁吸黏回玩家
+	if _post_attack_pause_timer > 0.0:
+		_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.45)
+		return
+
 	var net_dist: float = _compute_net_distance(tgt)
+	var is_enemy_melee_mob: bool = data.faction == "enemy" and not data.is_boss and not data.is_ranged
 	if net_dist <= data.attack_range:
-		_move_with_velocity(_compute_knockback_velocity())
+		_move_with_velocity(_compute_knockback_velocity() + (_compute_swarm_separation_vector() * 0.55 if is_enemy_melee_mob else Vector3.ZERO))
 		_try_attack_or_skill(tgt)
 	else:
+		# 圍攻錯峰／外圈待機：若近身已有足夠同陣營小怪貼身，外圍小怪保持緩衝距離緩慢游走待機，不疊團死貼
+		if is_enemy_melee_mob and swarm_max_close_attackers > 0 and _count_closer_melee_peers(tgt, net_dist) >= swarm_max_close_attackers:
+			var standoff_dist: float = data.attack_range + swarm_standoff_buffer
+			if net_dist <= standoff_dist:
+				var to_t: Vector3 = _dir_to(tgt)
+				var tangent := Vector3(-to_t.z, 0.0, to_t.x) * _ambush_flank_sign
+				var spd: float = _get_effective_move_speed() * 0.52
+				var sep: Vector3 = _compute_swarm_separation_vector()
+				var back_off: Vector3 = (-to_t * (spd * 0.45)) if net_dist < standoff_dist - 0.35 else Vector3.ZERO
+				var wait_vel: Vector3 = tangent * spd + sep + back_off
+				_move_with_velocity(wait_vel + _compute_knockback_velocity())
+				return
+			_navigate_toward(tgt.global_position, 0.85)
+			return
+
 		# 遠距衝鋒／撲擊類技能可在稍遠距離主動起手
 		if _try_gap_closer_skill(tgt, net_dist):
 			return
@@ -712,10 +775,11 @@ func _try_attack_or_skill(target: Node3D) -> void:
 				_set_skill_cd("heavy_cleave")
 				return
 
-	# 2. 基礎普通攻擊（統一 1.0x）
+	# 2. 基礎普通攻擊（統一 1.0x；非首領敵軍附加輕微隨機錯峰冷卻，避免 12 隻整齊同步揮刀）
 	if _basic_cd_timer <= 0.0:
 		var atk_speed: float = status_manager.get_attack_speed_multiplier() if is_instance_valid(status_manager) else 1.0
-		_basic_cd_timer = data.basic_attack_cooldown / maxf(atk_speed, 0.3)
+		var cd_jitter: float = randf_range(0.0, mob_attack_cd_jitter_max) if (data.faction == "enemy" and not data.is_boss and mob_attack_cd_jitter_max > 0.0) else 0.0
+		_basic_cd_timer = (data.basic_attack_cooldown + cd_jitter) / maxf(atk_speed, 0.3)
 		if data.is_ranged:
 			_start_ranged_attack("basic_ranged", target, 0.45, 1.0, false)
 		else:
@@ -1351,7 +1415,8 @@ func _try_hit_charge_target(target: Variant, mult: float, stun_m: float, kb: flo
 		t3.call("receive_damage", pkt)
 
 
-func _finish_current_action() -> void:
+func _finish_current_action(apply_recovery_pause: bool = true) -> void:
+	var had_action: bool = not _active_action_name.is_empty()
 	_active_action_name = ""
 	_action_timer = 0.0
 	_action_total = 0.0
@@ -1365,10 +1430,12 @@ func _finish_current_action() -> void:
 	_ambush_target = null
 	_multi_hit_remaining = 0
 	collision_mask = _normal_collision_mask
+	if apply_recovery_pause and had_action and data != null and data.faction == "enemy" and not data.is_boss and mob_post_attack_pause > 0.0:
+		_post_attack_pause_timer = maxf(_post_attack_pause_timer, mob_post_attack_pause)
 
 
 func _cancel_current_action() -> void:
-	_finish_current_action()
+	_finish_current_action(false)
 
 
 ## 英雄反制成功時強制中斷（含首領「腐化守將」）
@@ -1377,6 +1444,74 @@ func on_counter_interrupted(_counter_label: String) -> void:
 		return
 	_cancel_current_action()
 	_counter_stagger_timer = 1.2
+
+
+## 輕微硬直與強制中斷（供權杖精準格擋 360° 環形聖光波、長矛保齡球撞擊等使用；首領免疫波及中斷）
+func apply_light_stagger(duration: float) -> void:
+	if is_dead or (data != null and data.is_boss):
+		return
+	_cancel_current_action()
+	_hurt_timer = maxf(_hurt_timer, duration)
+	_hurt_flash_timer = maxf(_hurt_flash_timer, 0.16)
+
+
+## 長矛右鍵柄擊微撤「保齡球碰撞效應」：進入 0.5s 擊飛／撞擊狀態（乘算 Engine.time_scale）
+func start_bowling_knockback(
+	attacker: Variant,
+	dir: Vector3,
+	knockback_dist: float,
+	duration: float,
+	collision_dmg: float,
+	stagger_dur: float = 0.6,
+	slow_dur: float = 2.0
+) -> void:
+	if is_dead or (data != null and data.is_boss):
+		return
+	var flat_dir := Vector3(dir.x, 0.0, dir.z)
+	if flat_dir.length_squared() <= 0.0001:
+		return
+	var dur: float = maxf(0.10, duration)
+	_cancel_current_action()
+	_knockback_dir = flat_dir.normalized()
+	_knockback_duration = dur
+	_knockback_timer = dur
+	_knockback_speed = (2.0 * maxf(0.5, knockback_dist)) / dur
+	_hurt_timer = maxf(_hurt_timer, dur)
+	_bowling_timer = dur
+	_bowling_attacker = attacker
+	_bowling_damage = maxf(0.0, collision_dmg)
+	_bowling_stagger = stagger_dur
+	_bowling_slow_duration = slow_dur
+	_bowling_hit_targets.clear()
+	_bowling_hit_targets.append(self)
+
+
+func _tick_bowling_collisions() -> void:
+	var group_name: String = "enemy_units" if (data != null and data.faction == "enemy") else "ally_units"
+	var my_r: float = data.collision_radius if data != null else 0.35
+	for node in get_tree().get_nodes_in_group(group_name):
+		if node == self or not is_instance_valid(node) or not (node is Node3D) or _bowling_hit_targets.has(node):
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var other: Node3D = node as Node3D
+		var other_r: float = 0.35
+		var od: Variant = other.get("data")
+		if od is UnitData:
+			other_r = (od as UnitData).collision_radius
+		var dist: float = Vector2(other.global_position.x - global_position.x, other.global_position.z - global_position.z).length()
+		if dist <= my_r + other_r + 0.55:
+			_bowling_hit_targets.append(other)
+			var pkt := DamagePacket.create(_bowling_attacker, "player", DamagePacket.AttackType.MELEE, _bowling_damage, 0.5, false, 1.4)
+			pkt.causes_hitstun = false
+			pkt.set_source_position(global_position)
+			pkt.hit_style = "normal"
+			pkt.statuses_to_apply.append({"id": "slow_40", "duration": _bowling_slow_duration, "intensity": 1.0})
+			if other.has_method("receive_damage"):
+				other.call("receive_damage", pkt)
+			if other.has_method("apply_light_stagger"):
+				other.call("apply_light_stagger", _bowling_stagger)
+			GameEvents.counter_triggered.emit("撞擊!", other.global_position + Vector3(0.0, 1.9, 0.0))
 
 
 ## 統一受擊管線
@@ -1421,6 +1556,7 @@ func receive_damage(packet: DamagePacket) -> float:
 		var dir: Vector3 = packet.compute_knockback_dir(global_position)
 		if dir.length_squared() > 0.0001:
 			_knockback_dir = dir
+			_knockback_duration = KNOCKBACK_DURATION
 			_knockback_timer = KNOCKBACK_DURATION
 			_knockback_speed = (2.0 * packet.knockback_dist) / KNOCKBACK_DURATION
 
@@ -1449,6 +1585,8 @@ func _die() -> void:
 	_clear_charge_indicator()
 	if _corrupt_aura_root != null and is_instance_valid(_corrupt_aura_root):
 		_corrupt_aura_root.visible = false
+	if is_instance_valid(ground_facing_indicator):
+		ground_facing_indicator.visible = false
 	_cancel_current_action()
 	collision_layer = 0
 	collision_mask = 0
@@ -1564,8 +1702,58 @@ func _is_valid_target(target: Variant) -> bool:
 	return true
 
 
+func _compute_swarm_separation_vector() -> Vector3:
+	if data == null or data.faction != "enemy" or data.is_boss:
+		return Vector3.ZERO
+	if swarm_separation_radius <= 0.05 or swarm_separation_strength <= 0.01:
+		return Vector3.ZERO
+	var sep := Vector3.ZERO
+	var count: int = 0
+	var rad_sq: float = swarm_separation_radius * swarm_separation_radius
+	for node in get_tree().get_nodes_in_group("enemy_units"):
+		if node == self or not is_instance_valid(node) or not (node is Node3D):
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var other: Node3D = node as Node3D
+		var diff := Vector3(global_position.x - other.global_position.x, 0.0, global_position.z - other.global_position.z)
+		var d_sq: float = diff.length_squared()
+		if d_sq < rad_sq and d_sq > 0.0001:
+			var d: float = sqrt(d_sq)
+			var weight: float = (swarm_separation_radius - d) / swarm_separation_radius
+			sep += (diff / d) * weight
+			count += 1
+		elif d_sq <= 0.0001:
+			sep += Vector3(_ambush_flank_sign, 0.0, 0.35).normalized()
+			count += 1
+	if count == 0:
+		return Vector3.ZERO
+	var mag: float = minf(sep.length(), 1.35)
+	return sep.normalized() * (mag * swarm_separation_strength)
+
+
+func _count_closer_melee_peers(target: Node3D, my_net_dist: float) -> int:
+	if target == null or not is_instance_valid(target):
+		return 0
+	var close_cap: float = data.attack_range + 0.70
+	var count: int = 0
+	for node in get_tree().get_nodes_in_group("enemy_units"):
+		if node == self or not is_instance_valid(node) or not (node is AIUnit):
+			continue
+		var other: AIUnit = node as AIUnit
+		if other.is_dead or other.data == null or other.data.is_boss or other.data.is_ranged:
+			continue
+		if other.current_target != target:
+			continue
+		var other_dist: float = other._compute_net_distance(target)
+		if other_dist <= close_cap and (other_dist < my_net_dist - 0.05 or (absf(other_dist - my_net_dist) <= 0.05 and other.get_instance_id() < get_instance_id())):
+			count += 1
+	return count
+
+
 func _navigate_toward(dest: Vector3, speed_factor: float) -> void:
 	var spd: float = _get_effective_move_speed() * speed_factor
+	var sep_vec: Vector3 = _compute_swarm_separation_vector()
 	var desired_vel: Vector3 = Vector3.ZERO
 	if is_instance_valid(nav_agent):
 		nav_agent.max_speed = spd
@@ -1576,8 +1764,13 @@ func _navigate_toward(dest: Vector3, speed_factor: float) -> void:
 			to_next = Vector3(dest.x - global_position.x, 0.0, dest.z - global_position.z)
 		if to_next.length_squared() > 0.01:
 			desired_vel = to_next.normalized() * spd
-		nav_agent.set_velocity(desired_vel)
-		var move_v: Vector3 = _rvo_velocity if _has_rvo_velocity else desired_vel
+		var blended_desired: Vector3 = desired_vel + sep_vec
+		if blended_desired.length() > spd * 1.15:
+			blended_desired = blended_desired.normalized() * (spd * 1.15)
+		nav_agent.set_velocity(blended_desired)
+		var move_v: Vector3 = (_rvo_velocity + sep_vec * 0.55) if _has_rvo_velocity else blended_desired
+		if move_v.length() > spd * 1.15:
+			move_v = move_v.normalized() * (spd * 1.15)
 		if move_v.length_squared() > 0.04:
 			_facing_dir = Vector3(move_v.x, 0.0, move_v.z).normalized()
 		_move_with_velocity(move_v + _compute_knockback_velocity())
@@ -1586,7 +1779,10 @@ func _navigate_toward(dest: Vector3, speed_factor: float) -> void:
 		if to_d.length_squared() > 0.01:
 			desired_vel = to_d.normalized() * spd
 			_facing_dir = to_d.normalized()
-		_move_with_velocity(desired_vel + _compute_knockback_velocity())
+		var move_v: Vector3 = desired_vel + sep_vec
+		if move_v.length() > spd * 1.15:
+			move_v = move_v.normalized() * (spd * 1.15)
+		_move_with_velocity(move_v + _compute_knockback_velocity())
 
 
 func _on_rvo_velocity_computed(safe_velocity: Vector3) -> void:
@@ -1607,7 +1803,7 @@ func _move_with_velocity(vel: Vector3, is_charging: bool = false) -> Dictionary:
 func _compute_knockback_velocity() -> Vector3:
 	if _knockback_timer <= 0.0:
 		return Vector3.ZERO
-	var ratio: float = clampf(_knockback_timer / KNOCKBACK_DURATION, 0.0, 1.0)
+	var ratio: float = clampf(_knockback_timer / maxf(0.05, _knockback_duration), 0.0, 1.0)
 	return _knockback_dir * (_knockback_speed * ratio)
 
 
@@ -1641,6 +1837,8 @@ func _get_effective_move_speed() -> float:
 		mult *= 1.40
 	if _shield_guard_timer > 0.0:
 		mult *= 0.65
+	if data != null and data.faction == "enemy" and not data.is_boss:
+		mult *= mob_chase_speed_mult
 	return data.move_speed * mult
 
 
@@ -1657,7 +1855,9 @@ func _build_visual_representation() -> void:
 		_anim_sprite.pixel_size = 0.0115
 		_anim_sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		_anim_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
-		_anim_sprite.position = Vector3(0.0, 0.90, 0.0)
+		# 依 192×192 精靈圖實際腳底像素高度貼齊 y=0，確保地面指示器圓心正對角色雙腳
+		var foot_y: float = 0.74 if data.visual_mode == "blue_lancer" else 0.50
+		_anim_sprite.position = Vector3(0.0, foot_y, 0.0)
 		_anim_sprite.play(&"idle")
 		visual_root.add_child(_anim_sprite)
 		return
@@ -1903,6 +2103,12 @@ func _update_visuals() -> void:
 			var c: Color = _placeholder_base_colors[i] * tint
 			c.a = alpha
 			_placeholder_mats[i].albedo_color = c
+
+	if is_instance_valid(ground_facing_indicator):
+		ground_facing_indicator.visible = not is_dead
+		if not is_dead:
+			ground_facing_indicator.set_facing_dir(_facing_dir)
+			ground_facing_indicator.set_opacity_multiplier(0.35 if _is_stealth_standby else 1.0)
 
 	# 更新頭頂迷你 HP / 暈眩條
 	if is_instance_valid(_hp_bar_fill):

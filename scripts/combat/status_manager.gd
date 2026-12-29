@@ -18,17 +18,20 @@ const DEFAULT_ALCHEMY_REACTION_COOLDOWN: float = 3.0
 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
-	"burn", "poison", "poison_weaken", "ember", "alchemy_vulnerable", "chill", "freeze", "stun"
+	"burn", "poison", "poison_weaken", "ember", "alchemy_vulnerable", "brittle", "black_powder", "chill", "slow_40", "freeze", "stun"
 ]
 
 ## 核心狀態基準預設值（對齊企劃書 5.4 / 7.2 節）
 const DEFAULT_SPECS: Dictionary = {
-	"burn":               {"duration": 5.0, "tick_damage": 3.0,   "tick_heal": 0.0,   "is_negative": true},
-	"poison":             {"duration": 6.0, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
-	"poison_weaken":      {"duration": 6.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
-	"ember":              {"duration": 2.5, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
-	"alchemy_vulnerable": {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
-	"chill":              {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"burn":               {"duration": 12.0, "tick_damage": 3.0,   "tick_heal": 0.0,   "is_negative": true},
+	"poison":             {"duration": 12.0, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
+	"poison_weaken":      {"duration": 12.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"ember":              {"duration": 2.5,  "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
+	"alchemy_vulnerable": {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"brittle":            {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"black_powder":       {"duration": 6.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"chill":              {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"slow_40":            {"duration": 2.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"stun":               {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"potion_hot":         {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 11.25, "is_negative": false},
@@ -219,12 +222,15 @@ func is_hard_cc_locked() -> bool:
 	return active_statuses.has("stun") or active_statuses.has("freeze")
 
 
-## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、加速 +25%
+## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、物理緩速 slow_40 -40%、加速 +25%
 func get_move_speed_multiplier() -> float:
 	var mult: float = 1.0
 	if active_statuses.has("chill"):
 		var chill_scale: float = float(active_statuses["chill"]["intensity"])
 		mult *= (1.0 - 0.35 * chill_scale)
+	if active_statuses.has("slow_40"):
+		var slow_scale: float = clampf(float(active_statuses["slow_40"]["intensity"]), 0.1, 1.5)
+		mult *= maxf(0.2, 1.0 - 0.40 * slow_scale)
 	if active_statuses.has("haste"):
 		mult *= 1.25
 	return maxf(0.2, mult)
@@ -251,26 +257,40 @@ func get_damage_dealt_multiplier() -> float:
 	return mult
 
 
-## 承受傷害倍率：燃燒易傷 +15%、毒弱化降防 +15%、鍊金脆弱 +20%、冰霜護甲 30%、教士減傷罩 30%、聖域減傷 25%（孤軍 37.5%）
-## ignore_reduction = true（真實衝擊傷，如煉獄崩解 3.2x）時忽略減傷，保留易傷增幅
-func get_damage_taken_multiplier(ignore_reduction: bool = false) -> float:
+## 承受傷害易傷倍率：燃燒易傷 +15%、毒弱化降防 +15%、脆化 +15%、鍊金脆弱 +20%
+func get_vulnerability_multiplier() -> float:
 	var mult: float = 1.0
 	if active_statuses.has("burn"):
 		mult *= 1.15
 	if active_statuses.has("poison_weaken"):
 		mult *= 1.15
+	if active_statuses.has("brittle"):
+		mult *= 1.15
 	if active_statuses.has("alchemy_vulnerable"):
 		mult *= 1.20
-	if not ignore_reduction:
-		if active_statuses.has("frost_armor"):
-			mult *= 0.70
-		if active_statuses.has("cleric_shield"):
-			var c_int: float = clampf(float(active_statuses["cleric_shield"]["intensity"]), 0.1, 2.0)
-			mult *= maxf(0.2, 1.0 - 0.30 * c_int)
-		if active_statuses.has("sanctuary_guard"):
-			var s_int: float = clampf(float(active_statuses["sanctuary_guard"]["intensity"]), 0.1, 2.0)
-			mult *= maxf(0.2, 1.0 - 0.25 * s_int)
 	return mult
+
+
+## 承受傷害減傷倍率：冰霜護甲 30%、教士減傷罩 30%、聖域減傷 25%（孤軍 37.5%）
+func get_reduction_multiplier() -> float:
+	var mult: float = 1.0
+	if active_statuses.has("frost_armor"):
+		mult *= 0.70
+	if active_statuses.has("cleric_shield"):
+		var c_int: float = clampf(float(active_statuses["cleric_shield"]["intensity"]), 0.1, 2.0)
+		mult *= maxf(0.2, 1.0 - 0.30 * c_int)
+	if active_statuses.has("sanctuary_guard"):
+		var s_int: float = clampf(float(active_statuses["sanctuary_guard"]["intensity"]), 0.1, 2.0)
+		mult *= maxf(0.2, 1.0 - 0.25 * s_int)
+	return mult
+
+
+## 承受傷害總倍率：ignore_reduction = true（真實衝擊傷，如煉獄崩解 3.2x）時忽略減傷，保留易傷增幅
+func get_damage_taken_multiplier(ignore_reduction: bool = false) -> float:
+	var vuln: float = get_vulnerability_multiplier()
+	if ignore_reduction:
+		return vuln
+	return vuln * get_reduction_multiplier()
 
 
 func has_anti_light_knockback() -> bool:
@@ -304,10 +324,16 @@ func get_temporary_modulate_tint() -> Color:
 		return Color(1.28, 0.72, 0.55, 1.0)
 	if active_statuses.has("alchemy_vulnerable"):
 		return Color(1.26, 0.62, 0.92, 1.0)
+	if active_statuses.has("brittle"):
+		return Color(1.18, 0.70, 1.18, 1.0)
 	if active_statuses.has("poison") or active_statuses.has("poison_weaken"):
 		return Color(0.88, 0.65, 1.20, 1.0)
 	if active_statuses.has("chill"):
 		return Color(0.72, 0.90, 1.22, 1.0)
+	if active_statuses.has("slow_40"):
+		return Color(0.78, 0.86, 1.12, 1.0)
+	if active_statuses.has("black_powder"):
+		return Color(0.68, 0.62, 0.56, 1.0)
 	if active_statuses.has("frost_armor"):
 		return Color(0.82, 1.06, 1.25, 1.0)
 	if active_statuses.has("cleric_shield") or active_statuses.has("sanctuary_guard"):

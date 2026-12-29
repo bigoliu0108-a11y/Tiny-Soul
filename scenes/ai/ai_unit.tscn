@@ -1,8 +1,9 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/ai/ai_unit.gd" id="1_ai_unit"]
 [ext_resource type="Script" path="res://scripts/combat/status_manager.gd" id="2_status_mgr"]
 [ext_resource type="Script" path="res://scripts/combat/stun_component.gd" id="3_stun_comp"]
+[ext_resource type="Script" path="res://scripts/combat/ground_facing_indicator.gd" id="4_facing_ind"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.35
@@ -42,6 +43,10 @@ script = ExtResource("2_status_mgr")
 script = ExtResource("3_stun_comp")
 
 [node name="VisualRoot" type="Node3D" parent="."]
+
+[node name="GroundFacingIndicator" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.032, 0)
+script = ExtResource("4_facing_ind")
 
 [node name="OverheadUI" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.85, 0)

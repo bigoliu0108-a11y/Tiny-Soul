@@ -31,6 +31,7 @@ const HURT_STUN_DURATION: float = 0.20
 const KNOCKBACK_DURATION: float = 0.20
 const PLAYER_STUN_DURATION: float = 2.0
 const WHEEL_HOLD_THRESHOLD: float = 0.18        # F 短按切上一把／長按展開 5 格武器輪盤門檻
+const MAX_DAMAGE_REDUCTION_CAP: float = 0.85    # 非精準格擋之總減傷上限（85%）
 
 ## Phase 2 RTS 定案常數（M5 拍板：15.0m 半徑、8.0s 絕對命令、0.1x 子彈時間）
 const RTS_TIME_SCALE: float = 0.1
@@ -54,6 +55,8 @@ var collision_tier: int = ArenaManager.COLLISION_TIER_PLAYER
 @export var max_potions: int = 3                # 最多持有 3 瓶
 @export var max_resonance: float = 100.0        # 共鳴上限 100.0
 @export var resonance_regen_rate: float = 1.5   # 每秒自動回復 +1.5
+@export var hitstun_icd_duration: float = 0.80  # 受擊硬直免疫冷卻（防群怪錯開攻速無限僵直，乘算 time_scale）
+@export var hitstun_roll_cancel_delay: float = 0.0 # 受擊硬直中允許按 Space 翻滾脫離的最小延遲（0.0 = 立即取消）
 @export var show_aim_debug_indicator: bool = true
 
 ## 英雄獨立傷害倍率（供 13 單位調整閥單次乘算，防雙重縮放）
@@ -73,6 +76,8 @@ var aim_world_point: Vector3 = Vector3.RIGHT
 
 ## 核心生存數值
 var current_hp: float = 900.0
+var absorb_shield: float = 0.0                  # 吸收護盾（例如聖光化身 30% Max HP 護盾）
+var max_absorb_shield: float = 0.0
 var current_stamina: float = 100.0
 var current_potions: int = 3
 var current_resonance: float = 0.0
@@ -100,6 +105,7 @@ var dodge_dir: Vector3 = Vector3.RIGHT
 var potion_stiff_timer: float = 0.0
 var hurt_timer: float = 0.0
 var hurt_flash_timer: float = 0.0
+var hitstun_icd_timer: float = 0.0              # 受擊硬直免疫冷卻（隨 Engine.time_scale 倒數）
 var invincible_timer: float = 0.0               # 閃避無敵（隨 time_scale）
 var realtime_invincible_timer: float = 0.0      # 看破／精準格擋 1.0s 真實時間無敵霸體
 var rts_cmd_anim_timer: float = 0.0             # RTS 指令短播動畫計時（真實時間）
@@ -114,6 +120,7 @@ var knockback_dir: Vector3 = Vector3.ZERO
 @onready var stun_component: StunComponent = $StunComponent
 @onready var aim_reticle: MeshInstance3D = $AimReticle
 @onready var aim_arrow: MeshInstance3D = $AimArrow
+@onready var ground_facing_indicator: GroundFacingIndicator = $GroundFacingIndicator
 
 
 func _ready() -> void:
@@ -136,7 +143,9 @@ func _ready() -> void:
 		aim_reticle.visible = show_aim_debug_indicator
 		aim_reticle.top_level = true
 	if is_instance_valid(aim_arrow):
-		aim_arrow.visible = show_aim_debug_indicator
+		aim_arrow.visible = false
+	if is_instance_valid(ground_facing_indicator):
+		ground_facing_indicator.configure(GroundFacingIndicator.FactionStyle.PLAYER, collision_radius, aim_dir)
 
 	_build_rts_command_ring()
 	_setup_combat_components()
@@ -180,10 +189,15 @@ func _build_rts_command_ring() -> void:
 
 ## 即時隨玩家血量倍率更新 Max HP / 當前 HP 比例 / 20% 暈眩門檻（由不可變基準值單次乘算）
 func apply_hp_multiplier(mult: float) -> void:
-	var ratio: float = clampf(current_hp / maxf(1.0, max_hp), 0.0, 1.0)
+	var old_max_hp: float = maxf(1.0, max_hp)
+	var ratio: float = clampf(current_hp / old_max_hp, 0.0, 1.0)
 	max_hp = maxf(1.0, base_max_hp * mult)
 	if current_state != HeroState.DEAD:
 		current_hp = clampf(max_hp * ratio, 1.0 if current_hp > 0.0 else 0.0, max_hp)
+		if max_absorb_shield > 0.0 and absorb_shield > 0.0:
+			var scale_factor: float = max_hp / old_max_hp
+			max_absorb_shield *= scale_factor
+			absorb_shield = minf(max_absorb_shield, absorb_shield * scale_factor)
 	if is_instance_valid(stun_component):
 		stun_component.update_max_hp(max_hp)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
@@ -304,6 +318,8 @@ func _update_scaled_timers(delta: float) -> void:
 		invincible_timer = maxf(0.0, invincible_timer - delta)
 	if hurt_flash_timer > 0.0:
 		hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
+	if hitstun_icd_timer > 0.0:
+		hitstun_icd_timer = maxf(0.0, hitstun_icd_timer - delta)
 	if knockback_timer > 0.0:
 		knockback_timer = maxf(0.0, knockback_timer - delta)
 
@@ -533,8 +549,14 @@ func _handle_arpg_survival_and_weapon_inputs(delta: float) -> void:
 			active_weapon.on_dodge_frame(DODGE_DURATION - dodge_timer)
 		return
 
-	# 硬控場／受擊／喝藥僵直中不接受其他動作指令
-	if current_state in [HeroState.STUNNED, HeroState.FROZEN, HeroState.HURT, HeroState.POTION]:
+	# 硬控場／喝藥僵直中不接受其他動作指令
+	if current_state in [HeroState.STUNNED, HeroState.FROZEN, HeroState.POTION]:
+		return
+
+	# 受擊硬直期間：允許直接按 Space 翻滾強制取消脫離（防多隻小怪圍毆按不出翻滾）
+	if current_state == HeroState.HURT:
+		if can_roll_cancel_hitstun() and Input.is_action_just_pressed("dodge"):
+			try_dodge()
 		return
 
 	# C 鍵恢復藥劑：允許於待機／移動（或取消左鍵普攻後搖）且不受耐力歸零影響
@@ -719,14 +741,68 @@ func grant_realtime_invincibility(duration: float) -> void:
 	realtime_invincible_timer = maxf(realtime_invincible_timer, duration)
 
 
+func grant_absorb_shield(amount: float) -> void:
+	if amount <= 0.0 or current_state == HeroState.DEAD:
+		return
+	max_absorb_shield = maxf(max_absorb_shield, amount)
+	absorb_shield = maxf(absorb_shield, amount)
+	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
+
+
+func clear_absorb_shield() -> void:
+	if absorb_shield <= 0.0 and max_absorb_shield <= 0.0:
+		return
+	absorb_shield = 0.0
+	max_absorb_shield = 0.0
+	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
+
+
+func _consume_absorb_shield(incoming_damage: float) -> float:
+	if incoming_damage <= 0.0 or absorb_shield <= 0.0:
+		return incoming_damage
+	var absorbed: float = minf(absorb_shield, incoming_damage)
+	absorb_shield = maxf(0.0, absorb_shield - absorbed)
+	if absorbed > 0.01:
+		GameEvents.damage_number_requested.emit(absorbed, global_position + Vector3(0.0, 2.0, 0.0), "shield")
+	return maxf(0.0, incoming_damage - absorbed)
+
+
+func is_weapon_stun_immune() -> bool:
+	return active_weapon != null and active_weapon.is_stun_immune_active()
+
+
 func play_weapon_animation(anim_name: StringName) -> void:
 	if is_instance_valid(visual_sprite) and visual_sprite.sprite_frames != null:
 		if visual_sprite.sprite_frames.has_animation(anim_name):
 			visual_sprite.play(anim_name)
 
 
+func can_roll_cancel_hitstun() -> bool:
+	if current_state != HeroState.HURT:
+		return false
+	var hurt_elapsed: float = maxf(0.0, HURT_STUN_DURATION - hurt_timer)
+	return hurt_elapsed >= maxf(0.0, hitstun_roll_cancel_delay)
+
+
+func _is_heavy_interrupt_packet(packet: DamagePacket) -> bool:
+	if packet == null:
+		return false
+	# 首領任何直擊重攻或首領紅圈皆具強制打斷權
+	if packet.is_boss_aoe or packet.attacker_tier >= ArenaManager.COLLISION_TIER_BOSS:
+		return true
+	# 菁英／特種兵（Tier 2）重擊（強擊退 / 高削韌 / 地面重擊紅圈）可強制打斷；一般小怪輕擊不覆蓋 ICD 與硬直計時
+	if packet.attacker_tier >= ArenaManager.COLLISION_TIER_SPECIAL:
+		return (
+			packet.knockback_dist >= 1.5
+			or packet.stun_multiplier >= 1.2
+			or packet.attack_type == DamagePacket.AttackType.GROUND_AOE
+		)
+	return false
+
+
 func try_dodge() -> bool:
-	if current_state not in [HeroState.IDLE, HeroState.MOVE]:
+	var from_hurt_cancel: bool = can_roll_cancel_hitstun()
+	if current_state not in [HeroState.IDLE, HeroState.MOVE] and not from_hurt_cancel:
 		return false
 	if not spend_stamina(DODGE_STAMINA_COST):
 		return false
@@ -739,6 +815,10 @@ func try_dodge() -> bool:
 
 	if active_weapon != null:
 		active_weapon.on_dodge_started()
+
+	if from_hurt_cancel:
+		hurt_timer = 0.0
+		knockback_timer = 0.0
 
 	dodge_timer = DODGE_DURATION
 	invincible_timer = maxf(invincible_timer, DODGE_IFRAME_DURATION)
@@ -807,14 +887,26 @@ func receive_damage(packet: DamagePacket) -> float:
 		return 0.0
 
 	if is_invincible():
+		# 允許在非閃避狀態之真實時間無敵期間（例如權杖精準格擋 1.0s 無敵）接續主動連彈反制
+		if (
+			current_state != HeroState.DODGE
+			and active_weapon != null
+			and active_weapon.can_chain_counter_while_invincible()
+		):
+			active_weapon.try_intercept_incoming_attack(packet)
 		return 0.0
 
-	# 先交由當前武器判定看破／精準格擋／常規格擋／主動招架與常駐霸體（聖光化身）
+	# 先交由當前武器判定看破／精準格擋／常規格擋／主動招架、常駐霸體與免疫暈眩（聖光化身）
 	var guard_dmg_mult: float = 1.0
 	var suppress_hitstun: bool = false
+	var weapon_stun_immune: bool = false
+	var weapon_passive_dr: float = 0.0
 	if active_weapon != null:
-		if active_weapon.has_method("has_super_armor") and bool(active_weapon.call("has_super_armor")):
+		if active_weapon.has_super_armor():
 			suppress_hitstun = true
+		if active_weapon.is_stun_immune_active():
+			weapon_stun_immune = true
+		weapon_passive_dr = clampf(active_weapon.get_passive_damage_reduction(), 0.0, 0.90)
 		var intercept: Dictionary = active_weapon.try_intercept_incoming_attack(packet)
 		if bool(intercept.get("handled", false)):
 			guard_dmg_mult = float(intercept.get("damage_multiplier", 0.0))
@@ -822,18 +914,29 @@ func receive_damage(packet: DamagePacket) -> float:
 			if guard_dmg_mult <= 0.0:
 				return 0.0
 
-	var dmg_mult: float = status_manager.get_damage_taken_multiplier(packet.ignore_damage_reduction) if is_instance_valid(status_manager) else 1.0
-	var final_guard_mult: float = 1.0 if packet.ignore_damage_reduction else guard_dmg_mult
-	var actual_damage: float = maxf(0.0, packet.base_damage * dmg_mult * final_guard_mult)
+	var vuln_mult: float = status_manager.get_vulnerability_multiplier() if is_instance_valid(status_manager) else 1.0
+	var red_mult: float = 1.0
+	if not packet.ignore_damage_reduction:
+		if is_instance_valid(status_manager):
+			red_mult *= status_manager.get_reduction_multiplier()
+		red_mult *= guard_dmg_mult
+		red_mult *= (1.0 - weapon_passive_dr)
+		red_mult = maxf(1.0 - MAX_DAMAGE_REDUCTION_CAP, red_mult)
+	var actual_damage: float = maxf(0.0, packet.base_damage * vuln_mult * red_mult)
 
-	current_hp = maxf(0.0, current_hp - actual_damage)
+	# 吸收護盾優先承傷（如聖光化身 30% Max HP 護盾）
+	var hp_damage: float = _consume_absorb_shield(actual_damage)
+	current_hp = maxf(0.0, current_hp - hp_damage)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
-	if actual_damage > 0.0:
-		GameEvents.damage_number_requested.emit(actual_damage, global_position + Vector3(0.0, 1.8, 0.0), packet.hit_style)
+	if hp_damage > 0.0:
+		hurt_flash_timer = maxf(hurt_flash_timer, 0.14)
+		GameEvents.damage_number_requested.emit(hp_damage, global_position + Vector3(0.0, 1.8, 0.0), packet.hit_style)
 
 	if is_instance_valid(status_manager):
 		for st in packet.statuses_to_apply:
 			var sid: String = str(st.get("id", ""))
+			if sid == "stun" and weapon_stun_immune:
+				continue
 			if not sid.is_empty():
 				status_manager.apply_status(
 					sid,
@@ -844,7 +947,8 @@ func receive_damage(packet: DamagePacket) -> float:
 				)
 
 	var anti_light_kb: bool = is_instance_valid(status_manager) and status_manager.has_anti_light_knockback() and packet.knockback_dist <= 1.6
-	if packet.knockback_dist > 0.0 and not suppress_hitstun and not anti_light_kb:
+	var weapon_kb_immune: bool = active_weapon != null and active_weapon.is_knockback_immune_active()
+	if packet.knockback_dist > 0.0 and not suppress_hitstun and not anti_light_kb and not weapon_kb_immune:
 		var dir: Vector3 = packet.compute_knockback_dir(global_position)
 		if dir.length_squared() > 0.0001:
 			knockback_dir = dir
@@ -856,27 +960,33 @@ func receive_damage(packet: DamagePacket) -> float:
 		return actual_damage
 
 	var triggered_stun: bool = false
-	if is_instance_valid(stun_component):
+	if is_instance_valid(stun_component) and not weapon_stun_immune and hp_damage > 0.0:
 		triggered_stun = stun_component.add_stun_from_damage(
-			actual_damage,
+			hp_damage,
 			packet.get_effective_stun_multiplier(),
 			packet.is_direct_hit,
 			false,
 			packet.allow_stun_accumulation
 		)
 
-	if not triggered_stun and not suppress_hitstun and packet.is_direct_hit and packet.causes_hitstun:
+	if not triggered_stun and not suppress_hitstun and hp_damage > 0.0 and packet.is_direct_hit and packet.causes_hitstun:
 		if current_state not in [HeroState.STUNNED, HeroState.FROZEN]:
-			if active_weapon != null and active_weapon.is_busy:
-				active_weapon.on_interrupted()
-			collision_mask = NORMAL_COLLISION_MASK
-			potion_stiff_timer = 0.0
-			dodge_timer = 0.0
-			hurt_timer = HURT_STUN_DURATION
-			hurt_flash_timer = 0.14
-			current_state = HeroState.HURT
-			if is_instance_valid(visual_sprite):
-				visual_sprite.play(&"hurt")
+			var heavy_interrupt: bool = _is_heavy_interrupt_packet(packet)
+			# 一般小怪輕擊：硬直中不重置 hurt_timer，且 0.8s 硬直免疫期內不再次觸發硬直／打斷動作（照常扣血與閃紅）
+			# 菁英／首領重擊：可突破硬直免疫冷卻強制打斷
+			var can_trigger_hitstun: bool = heavy_interrupt or (hitstun_icd_timer <= 0.0 and current_state != HeroState.HURT)
+			if can_trigger_hitstun:
+				if active_weapon != null and active_weapon.is_busy:
+					active_weapon.on_interrupted()
+				collision_mask = NORMAL_COLLISION_MASK
+				potion_stiff_timer = 0.0
+				dodge_timer = 0.0
+				hurt_timer = HURT_STUN_DURATION
+				hurt_flash_timer = maxf(hurt_flash_timer, 0.14)
+				hitstun_icd_timer = maxf(0.0, hitstun_icd_duration)
+				current_state = HeroState.HURT
+				if is_instance_valid(visual_sprite):
+					visual_sprite.play(&"hurt")
 
 	return actual_damage
 
@@ -887,6 +997,7 @@ func _die() -> void:
 	if active_weapon != null:
 		active_weapon.on_interrupted()
 	_close_all_wheels()
+	clear_absorb_shield()
 	current_state = HeroState.DEAD
 	dodge_timer = 0.0
 	potion_stiff_timer = 0.0
@@ -910,6 +1021,8 @@ func reset_for_battle() -> void:
 	_close_all_wheels()
 	max_hp = maxf(1.0, base_max_hp * ArenaManager.player_hp_mult)
 	current_hp = max_hp
+	absorb_shield = 0.0
+	max_absorb_shield = 0.0
 	current_stamina = max_stamina
 	current_potions = max_potions
 	current_resonance = 0.0
@@ -919,6 +1032,7 @@ func reset_for_battle() -> void:
 	potion_stiff_timer = 0.0
 	hurt_timer = 0.0
 	hurt_flash_timer = 0.0
+	hitstun_icd_timer = 0.0
 	invincible_timer = 0.0
 	realtime_invincible_timer = 0.0
 	rts_cmd_anim_timer = 0.0
@@ -1000,9 +1114,12 @@ func _update_visuals() -> void:
 				else:
 					mat.albedo_color = Color(1.0, 0.85, 0.25, 0.85)
 		if is_instance_valid(aim_arrow):
-			var arrow_offset: Vector3 = aim_dir * 0.95
-			aim_arrow.position = Vector3(arrow_offset.x, 0.08, arrow_offset.z)
-			aim_arrow.rotation = Vector3(PI * 0.5, atan2(aim_dir.x, aim_dir.z), 0.0)
+			aim_arrow.visible = false
+
+	if is_instance_valid(ground_facing_indicator):
+		ground_facing_indicator.visible = (current_state != HeroState.DEAD)
+		if current_state != HeroState.DEAD:
+			ground_facing_indicator.set_facing_dir(aim_dir)
 
 
 func _get_desired_animation() -> StringName:
@@ -1040,9 +1157,10 @@ func _get_status_modulate() -> Color:
 		else Color.WHITE
 	)
 	if active_weapon != null and active_weapon.has_method("is_holy_avatar_active") and bool(active_weapon.call("is_holy_avatar_active")):
-		base_tint = base_tint.lerp(Color(1.36, 1.24, 0.72, 1.0), 0.72)
+		var pulse: float = 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.012)
+		base_tint = base_tint.lerp(Color(1.48, 1.36, 0.78, 1.0), 0.72 + 0.16 * pulse)
 	if is_invincible():
-		base_tint.a = 0.62
+		base_tint.a = 0.68
 	return base_tint
 
 
@@ -1094,7 +1212,9 @@ func _on_stun_changed(curr: float, max_val: float) -> void:
 
 
 func _on_stun_triggered(duration: float) -> void:
-	if current_state == HeroState.DEAD:
+	if current_state == HeroState.DEAD or is_weapon_stun_immune():
+		if is_instance_valid(stun_component):
+			stun_component.set_stun_active(false)
 		return
 	if is_instance_valid(status_manager):
 		status_manager.apply_status("stun", duration)
@@ -1102,6 +1222,10 @@ func _on_stun_triggered(duration: float) -> void:
 
 func _on_status_applied(status_id: String, _duration: float) -> void:
 	if current_state == HeroState.DEAD:
+		return
+	if status_id == "stun" and is_weapon_stun_immune():
+		if is_instance_valid(status_manager):
+			status_manager.remove_status("stun")
 		return
 	if status_id == "freeze":
 		if active_weapon != null:
@@ -1132,9 +1256,11 @@ func _on_status_removed(status_id: String) -> void:
 func _on_dot_tick(_status_id: String, amount: float) -> void:
 	if current_state == HeroState.DEAD or amount <= 0.0:
 		return
-	current_hp = maxf(0.0, current_hp - amount)
+	var hp_damage: float = _consume_absorb_shield(amount)
+	if hp_damage > 0.0:
+		current_hp = maxf(0.0, current_hp - hp_damage)
+		GameEvents.damage_number_requested.emit(hp_damage, global_position + Vector3(0.0, 1.85, 0.0), "dot")
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
-	GameEvents.damage_number_requested.emit(amount, global_position + Vector3(0.0, 1.85, 0.0), "dot")
 	if current_hp <= 0.0:
 		_die()
 

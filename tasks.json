@@ -1,6 +1,6 @@
 {
   "project": "Tiny Soul - Phase 1+2 Arena Integration (v4 Baseline)",
-  "phase": "Phase 1+2 Integration - Step 4 Scepter+Shield Complete (Next: Step 5 Spear Rework)",
+  "phase": "Phase 1+2 Integration - Step 7 P12-07 Rapier+Buckler Rework Complete (Next: Step 8 P12-08 RTS Command)",
   "tasks": [
     {
       "id": "P1-S1-01",
@@ -135,7 +135,7 @@
     {
       "id": "P1-S5-06",
       "description": "修正槍兵與盾兵 3D 精靈圖配置：將劍盾兵（blue_warrior 十字面罩）改配給 ally_shield；ally_spearman 改配 blue_lancer（長矛兵圓頭盔長矛）並支援素材到位即自動載入，未匯入橫條圖前自動降級為圓頭盔長矛 3D Placeholder",
-      "passes": false
+      "passes": true
     },
     {
       "id": "P1-S5-07",
@@ -215,17 +215,17 @@
     {
       "id": "P12-05",
       "description": "長矛（#2）重構：5 拍隨機華爾滋舞拍（40/30/15/10/5%，切離保留拍序）、雙層醒目 UI（腳邊 1.0m 3D 節拍弧＋底部 5 格節拍譜）、三段淨距（外 1.5x/中 1.0x/內 0.55x）、強拍免耐且無視 stamina<=0、左鍵強拍命中回 25 耐、右鍵柄擊微撤補刺、Q 疾風三連突＋裂空矛氣、E 遊龍多段突進（僅首段推 1 拍）、R 旋風大風車可移動彈推＋強拍補刺",
-      "passes": false
+      "passes": true
     },
     {
       "id": "P12-06",
       "description": "十字弓（#3）FPS 雙彈種重構：Q 貫穿彈（5 發）/ E 霰彈（2 發）共用 1.0s 切彈 CD、R 零硬直切藥瓶、左鍵 0.5s 射擊與翻滾 0.25s~0.50s 戰術補滿、2.0s 手動換彈（50% 移速可中斷）與 5.0s 背景自動補彈（切走歸零防白嫖）、右鍵 2.5s 瞬發拋瓶無地板池（同時結算敵 Debuff 與友 Buff）、貫穿彈 7 種鍊金反應（3.0s 防連鎖）與友軍刷新、霰彈 ±48° 淨距衰減擊退＋白名單 Debuff 擴散",
-      "passes": false
+      "passes": true
     },
     {
       "id": "P12-07",
       "description": "細劍+盾槍（#4）重構：位移（WASD）與攻擊射擊（滑鼠）嚴格分離、左鍵強化滑步三連刺（1.85m）、右鍵 1.2m 無無敵側滑＋0.75s 招架（前 0.50s 精準招架裝高壓特彈＋+5 共鳴＋自動反刺 1.2x；走完保底普通黑火藥）、Q 進退交錯步（首段命中才開 1.5s 二段窗）、E 火藥灑落先傷後掛 6.0s 粉塵防同幀自爆＋火花爆破（獨立於 3.0s 鍊金冷卻）、R 全彈齊發（2.4x/2.7x/3.2x＋強擊退 4.0m＋無敵滑退 3.5m 受空氣牆阻擋）",
-      "passes": false
+      "passes": true
     },
     {
       "id": "P12-08",

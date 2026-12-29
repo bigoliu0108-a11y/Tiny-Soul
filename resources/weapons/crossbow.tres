@@ -14,10 +14,10 @@ skill_names = {
 "rmb": "瞬發藥瓶",
 "q": "貫穿彈(5)",
 "e": "霰彈(2)",
-"r": "切藥瓶"
+"r": "火↔毒/長按冰"
 }
 skill_cooldowns = {
-"rmb": 2.5,
+"rmb": 4.0,
 "q": 1.0,
 "e": 1.0,
 "r": 0.0
@@ -31,12 +31,15 @@ skill_stamina_costs = {
 }
 attack_durations = {
 "fire_interval": 0.50,
+"pierce_shot": 0.26,
+"shotgun_blast": 0.30,
 "throw_potion": 0.36,
 "manual_reload": 2.00
 }
 move_multipliers = {
 "throw_potion": 0.1,
 "pierce_shot": 1.4,
+"detonator_shot": 1.4,
 "shotgun_close": 1.8,
 "shotgun_mid": 0.7,
 "shotgun_far": 0.25,
@@ -62,26 +65,36 @@ resonance_gains = {
 }
 extra_params = {
 "bolt_speed": 28.0,
+"detonator_bolt_speed": 34.0,
 "bolt_range": 12.0,
 "pierce_mag_max": 5.0,
 "shotgun_mag_max": 2.0,
+"roll_reload_pierce_add": 2.0,
+"roll_reload_shotgun_add": 1.0,
 "shotgun_range": 4.5,
 "shotgun_cone_deg": 48.0,
-"shotgun_close_kb": 3.5,
-"shotgun_mid_kb": 1.5,
+"shotgun_close_max": 1.8,
+"shotgun_mid_max": 3.3,
+"shotgun_push_range": 3.5,
+"shotgun_close_kb": 2.0,
+"shotgun_mid_kb": 1.6,
+"shotgun_push_stagger": 0.20,
 "fire_interval": 0.50,
+"aim_hold_threshold": 0.25,
+"aim_move_speed_mult": 0.65,
+"aim_converge_time": 0.45,
 "manual_reload_time": 2.0,
 "reload_move_speed_mult": 0.5,
-"bg_reload_time": 5.0,
 "ammo_switch_cd": 1.0,
+"r_hold_ice_threshold": 0.20,
 "throw_max_dist": 8.0,
 "throw_flight_time": 0.45,
+"vial_cooldown": 4.0,
 "vial_blast_radius": 2.4,
-"pool_radius": 2.2,
-"pool_duration": 4.0,
-"pool_intensity": 0.65,
-"tap_threshold": 0.18,
-"reload_duration": 0.55,
+"vial_fire_duration": 12.0,
+"vial_poison_duration": 12.0,
+"vial_ice_duration": 4.0,
+"poison_brittle_duration": 4.0,
 "roll_reload_min": 0.25,
 "roll_reload_max": 0.50,
 "spread_radius": 3.0,
