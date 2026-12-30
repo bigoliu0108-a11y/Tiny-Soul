@@ -9,6 +9,7 @@ extends Node
 signal stun_changed(current_stun: float, max_stun: float)
 signal stun_triggered(duration: float)
 
+@export var enabled: bool = true
 @export var max_hp_ref: float = 900.0
 @export var threshold_ratio: float = 0.20
 @export var decay_delay: float = 0.0
@@ -56,6 +57,8 @@ func get_decay_countdown() -> float:
 
 
 func _process(delta: float) -> void:
+	if not enabled:
+		return
 	if stun_immunity_timer > 0.0:
 		stun_immunity_timer = maxf(0.0, stun_immunity_timer - delta)
 		if current_stun > 0.0:
@@ -81,6 +84,8 @@ func add_stun_from_damage(
 	target_invincible: bool = false,
 	force_allow: bool = false
 ) -> bool:
+	if not enabled:
+		return false
 	if (not is_direct_hit and not force_allow) or target_invincible or is_currently_stunned or stun_immunity_timer > 0.0:
 		return false
 	if actual_damage <= 0.0 or stun_multiplier <= 0.0:
@@ -101,6 +106,10 @@ func add_stun_from_damage(
 
 
 func set_stun_active(active: bool) -> void:
+	if not enabled:
+		is_currently_stunned = false
+		current_stun = 0.0
+		return
 	if active:
 		is_currently_stunned = true
 		current_stun = 0.0

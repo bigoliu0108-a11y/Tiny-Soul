@@ -6,8 +6,8 @@
 script = ExtResource("1_wd")
 weapon_id = 2
 weapon_name = "長矛"
-light_stamina_cost = 7.5
-heavy_stamina_cost = 10.0
+light_stamina_cost = 4.5
+heavy_stamina_cost = 9.0
 primary_range = 4.5
 secondary_range = 1.575
 skill_names = {
@@ -23,11 +23,11 @@ skill_cooldowns = {
 "r": 10.0
 }
 skill_stamina_costs = {
-"light": 7.5,
-"rmb": 10.0,
-"q": 15.0,
-"e": 15.0,
-"r": 15.0
+"light": 4.5,
+"rmb": 9.0,
+"q": 9.0,
+"e": 9.0,
+"r": 9.0
 }
 attack_durations = {
 "light_1": 0.36,
@@ -46,10 +46,10 @@ move_multipliers = {
 "butt_sweep": 0.8,
 "butt_bowling_collision": 0.3,
 "butt_strong_thrust": 1.0,
-"q_flurry_hit": 0.65,
+"q_flurry_hit": 0.80,
 "q_wind_wave": 0.9,
-"e_dragon_dash": 0.9,
-"r_whirlwind_tick": 0.30,
+"e_dragon_dash": 1.10,
+"r_whirlwind_tick": 0.55,
 "r_strong_thrust": 1.0,
 "counter_lunge": 1.2,
 "waltz_retreat": 1.1,
@@ -83,6 +83,7 @@ extra_params = {
 "beat3_perfect_window": 0.90,
 "beat3_hitstop_duration": 0.055,
 "strong_light_stamina_restore": 25.0,
+"strong_beat_stamina_restore": 20.0,
 "rmb_knockback_dist": 3.6,
 "rmb_retreat_dist": 1.0,
 "rmb_bowling_duration": 0.5,

@@ -14,6 +14,8 @@ var stun_multiplier: float = 1.0
 var causes_hitstun: bool = true
 var allow_stun_accumulation: bool = true
 var statuses_to_apply: Array[Dictionary] = []
+## 命中爆開持續傷害地面池設定（供腐化術士投射物爆破使用）
+var impact_pool_spec: Dictionary = {}
 
 var _traveled: float = 0.0
 var _hit_targets: Array[Node] = []
@@ -66,6 +68,34 @@ static func spawn_magic_orb(
 	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
 	proj.add_to_group("arena_transient_fx")
 	proj._build_orb_visual(color)
+	return proj
+
+
+## 腐化術士投射物技能：命中目標後爆開生成持續傷害腐化池（破坦百分比 DoT + 2.0s 殘留）
+static func spawn_corrupt_pool_orb(
+	parent: Node,
+	start_pos: Vector3,
+	dir: Vector3,
+	p_attacker: Variant,
+	p_faction: String,
+	p_direct_damage: float,
+	p_pool_spec: Dictionary,
+	p_speed: float = 17.5,
+	p_max_range: float = 12.0
+) -> AiProjectile:
+	var proj := AiProjectile.new()
+	proj.attacker = p_attacker
+	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
+	proj.source_faction = p_faction
+	proj.direction = Vector3(dir.x, 0.0, dir.z).normalized()
+	proj.speed = p_speed
+	proj.max_range = p_max_range
+	proj.damage = p_direct_damage
+	proj.impact_pool_spec = p_pool_spec.duplicate(true)
+	parent.add_child(proj)
+	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
+	proj.add_to_group("arena_transient_fx")
+	proj._build_orb_visual(Color(0.88, 0.22, 1.0, 1.0))
 	return proj
 
 
@@ -133,12 +163,35 @@ func _physics_process(delta: float) -> void:
 			pkt.statuses_to_apply = statuses_to_apply.duplicate(true)
 			if t3.has_method("receive_damage"):
 				t3.call("receive_damage", pkt)
+			if not impact_pool_spec.is_empty():
+				_spawn_impact_pool(t3.global_position)
 			queue_free()
 			return
 
 	var out_of_arena: bool = absf(new_pos.x) >= ArenaManager.ARENA_HALF_EXTENT or absf(new_pos.z) >= ArenaManager.ARENA_HALF_EXTENT
 	if _traveled >= max_range or out_of_arena:
 		queue_free()
+
+
+func _spawn_impact_pool(hit_pos: Vector3) -> void:
+	if get_parent() == null:
+		return
+	GroundAoeWarning.spawn_instant_dot_pool(
+		get_parent(),
+		hit_pos,
+		attacker if is_instance_valid(attacker) else null,
+		source_faction,
+		float(impact_pool_spec.get("radius", 2.4)),
+		str(impact_pool_spec.get("theme", "corrupt")),
+		str(impact_pool_spec.get("status_id", "corrupt_lingering")),
+		float(impact_pool_spec.get("base_tick", 10.0)),
+		float(impact_pool_spec.get("max_hp_pct", 0.06)),
+		float(impact_pool_spec.get("max_tick_damage", 55.0)),
+		float(impact_pool_spec.get("linger_duration", 2.0)),
+		float(impact_pool_spec.get("zone_duration", 4.0)),
+		str(impact_pool_spec.get("extra_status_id", "")),
+		float(impact_pool_spec.get("extra_status_duration", 0.0))
+	)
 
 
 func _point_segment_dist_xz(pt: Vector3, a: Vector3, b: Vector3) -> float:

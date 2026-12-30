@@ -1084,9 +1084,9 @@ func _refresh_hero_vitals() -> void:
 	_hp_bar.max_value = maxf(1.0, _max_hp)
 	_hp_bar.value = _hp
 	if shield_hp > 0.5:
-		_hp_text.text = "HP  %.0f / %.0f  (+%.0f 護盾)" % [_hp, _max_hp, shield_hp]
+		_hp_text.text = "主角 HP  %.0f / %.0f  (+%.0f 護盾)" % [_hp, _max_hp, shield_hp]
 	else:
-		_hp_text.text = "HP  %.0f / %.0f" % [_hp, _max_hp]
+		_hp_text.text = "主角 HP  %.0f / %.0f" % [_hp, _max_hp]
 
 	_stamina_bar.max_value = maxf(1.0, _max_stamina)
 	_stamina_bar.value = _stamina

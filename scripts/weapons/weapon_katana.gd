@@ -958,6 +958,9 @@ func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
 	_foresight_consumed = true
 	_foresight_window_timer = 0.0
 	hero.call("add_resonance", data.get_resonance_gain("foresight", 9.0))
+	var stam_refund: float = data.get_param("foresight_stamina_refund", 25.0)
+	if stam_refund > 0.0 and hero.has_method("restore_stamina"):
+		hero.call("restore_stamina", stam_refund)
 	interrupt_attacker(packet.attacker, "FORESIGHT")
 	spawn_temp_vfx_disc(hero.global_position, 2.3, Color(1.0, 0.88, 0.22, 0.78), 0.26)
 

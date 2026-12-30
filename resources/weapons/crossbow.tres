@@ -30,7 +30,7 @@ skill_stamina_costs = {
 "r": 0.0
 }
 attack_durations = {
-"fire_interval": 0.50,
+"fire_interval": 0.68,
 "pierce_shot": 0.26,
 "shotgun_blast": 0.30,
 "throw_potion": 0.36,
@@ -38,15 +38,15 @@ attack_durations = {
 }
 move_multipliers = {
 "throw_potion": 0.1,
-"pierce_shot": 1.4,
-"detonator_shot": 1.4,
+"pierce_shot": 1.10,
+"detonator_shot": 1.10,
 "shotgun_close": 1.8,
 "shotgun_mid": 0.7,
 "shotgun_far": 0.25,
-"fire_blast": 1.8,
-"miasma_blast": 1.8,
-"thermal_shatter": 2.2,
-"chaos_collapse": 3.2
+"fire_blast": 1.45,
+"miasma_blast": 1.45,
+"thermal_shatter": 1.80,
+"chaos_collapse": 2.40
 }
 stun_multipliers = {
 "throw_potion": 0.0,
@@ -79,7 +79,7 @@ extra_params = {
 "shotgun_close_kb": 2.0,
 "shotgun_mid_kb": 1.6,
 "shotgun_push_stagger": 0.20,
-"fire_interval": 0.50,
+"fire_interval": 0.68,
 "aim_hold_threshold": 0.25,
 "aim_move_speed_mult": 0.65,
 "aim_converge_time": 0.45,
@@ -101,5 +101,5 @@ extra_params = {
 "blast_radius": 2.8,
 "chaos_radius": 3.5,
 "ember_duration": 2.5,
-"reaction_cooldown": 3.0
+"reaction_cooldown": 3.8
 }

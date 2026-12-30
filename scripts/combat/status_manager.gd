@@ -53,6 +53,8 @@ const DEFAULT_SPECS: Dictionary = {
 @export var is_ally_or_player: bool = true
 ## 是否啟用 8.0s 冰緩／冰凍遞減（僅玩家與首領「腐化守將」設為 true）
 @export var has_ice_cc_dr: bool = false
+## 是否完全免疫暈眩狀態（基礎小兵設為 true，徹底關閉暈眩與頭頂暈眩狀態）
+@export var immune_to_stun: bool = false
 ## 增幅攻擊加成（友軍 +20%，敵方腐化 +25%）
 @export var empower_bonus: float = 0.20
 
@@ -120,6 +122,10 @@ func apply_status(
 
 	# invincible_timer > 0 免疫所有新增負面狀態（企劃書 7.2 節）
 	if target_invincible and is_neg:
+		return false
+
+	# 基礎小兵徹底免疫暈眩狀態
+	if immune_to_stun and status_id == "stun":
 		return false
 
 	var base_dur: float = duration_override if duration_override > 0.0 else float(spec["duration"])

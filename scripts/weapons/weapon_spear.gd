@@ -169,6 +169,9 @@ func _consume_waltz_beat() -> Dictionary:
 
 func _try_pay_stamina_for_beat(slot: String, default_cost: float, is_strong: bool) -> bool:
 	if is_strong:
+		var bonus_stam: float = data.get_param("strong_beat_stamina_restore", 20.0)
+		if bonus_stam > 0.0 and is_instance_valid(hero) and hero.has_method("restore_stamina"):
+			hero.call("restore_stamina", bonus_stam)
 		return true
 	var cost: float = data.get_skill_stamina(slot, default_cost)
 	return bool(hero.call("spend_stamina", cost))

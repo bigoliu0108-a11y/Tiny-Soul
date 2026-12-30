@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://scripts/arena/arena_controller.gd" id="1_arena_script"]
 [ext_resource type="Script" path="res://scripts/arena/arena_camera.gd" id="2_camera_script"]
 [ext_resource type="PackedScene" path="res://scenes/player/hero.tscn" id="3_hero_scene"]
-[ext_resource type="Texture2D" uid="uid://c3sx1604ltrd6" path="res://assets/terrain/grass_tile.png" id="4_grass_tex"]
+[ext_resource type="Texture2D" uid="uid://m18sqrkoh25h" path="res://assets/terrain/grass_tile.png" id="4_grass_tex"]
 [ext_resource type="PackedScene" path="res://ui/battle_ui.tscn" id="5_battle_ui"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]

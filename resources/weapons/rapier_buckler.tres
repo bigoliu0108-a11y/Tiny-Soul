@@ -19,7 +19,7 @@ skill_names = {
 skill_cooldowns = {
 "rmb": 1.5,
 "q": 7.0,
-"e": 5.0,
+"e": 6.0,
 "r": 12.0
 }
 skill_stamina_costs = {
@@ -43,15 +43,15 @@ attack_durations = {
 "r_waltz_trail_lifetime": 0.40
 }
 move_multipliers = {
-"light_tap": 1.0,
-"light_pierce": 1.0,
+"light_tap": 0.85,
+"light_pierce": 0.85,
 "r_waltz_backstab": 0.85,
-"snap_1": 0.85,
-"snap_2": 1.65,
-"snap_3": 2.40,
-"snap_4": 3.10,
-"snap_5": 3.80,
-"snap_6": 4.50
+"snap_1": 0.60,
+"snap_2": 1.15,
+"snap_3": 1.65,
+"snap_4": 2.15,
+"snap_5": 2.65,
+"snap_6": 3.10
 }
 stun_multipliers = {
 "melee": 1.0,
@@ -80,7 +80,7 @@ extra_params = {
 "parry_total_duration": 0.72,
 "parry_success_cd": 0.30,
 "parry_invincible_dur": 0.38,
-"parry_stamina_restore": 20.0,
+"parry_stamina_restore": 12.0,
 "parry_behind_clearance": 1.75,
 "parry_mini_smoke_dur": 2.0,
 "parry_mini_smoke_radius": 2.4,
@@ -92,7 +92,7 @@ extra_params = {
 "e_snap_radius": 9.0,
 "e_aoe_radius": 2.2,
 "e_chain_delay": 0.08,
-"e_focused_single_bonus": 0.50,
+"e_focused_single_bonus": 0.30,
 "e_detonate_stamina_restore": 5.0,
 "r_waltz_radius": 8.5
 }
