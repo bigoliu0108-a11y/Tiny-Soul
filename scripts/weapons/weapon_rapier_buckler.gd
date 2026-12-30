@@ -1011,7 +1011,7 @@ func _spawn_waltz_afterimage(world_pos: Vector3, lifetime: float) -> void:
 		return
 	var anim: StringName = vs.animation
 	if not vs.sprite_frames.has_animation(anim):
-		anim = &"rapier_feint_step"
+		anim = &"rapier_attack" if vs.sprite_frames.has_animation(&"rapier_attack") else &"rapier_feint_step"
 	if not vs.sprite_frames.has_animation(anim):
 		return
 	var frame_idx: int = clampi(vs.frame, 0, maxi(0, vs.sprite_frames.get_frame_count(anim) - 1))
@@ -1022,6 +1022,7 @@ func _spawn_waltz_afterimage(world_pos: Vector3, lifetime: float) -> void:
 	var ghost := Sprite3D.new()
 	ghost.texture = tex
 	ghost.pixel_size = vs.pixel_size
+	ghost.offset = vs.offset
 	ghost.flip_h = vs.flip_h
 	ghost.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	ghost.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR

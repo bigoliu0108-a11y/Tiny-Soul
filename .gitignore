@@ -16,3 +16,16 @@ desktop.ini
 *.bak
 *~
 *.swp
+
+# Raw art drop zones, archives, previews & Python cache (processed assets live in assets/)
+*.zip
+*_preview*.jpg
+*_preview*.png
+__pycache__/
+_incoming_art/
+tiny_Soul_units_extend/
+tiny_soul_ally_units/
+tiny_soul_corrupted_units/
+ui/batch1_wheel/
+ui/batch2_hud/
+ui/batch3_skills/

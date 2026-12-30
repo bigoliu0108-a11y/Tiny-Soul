@@ -71,6 +71,7 @@ extra_params = {
 "shotgun_mag_max": 2.0,
 "roll_reload_pierce_add": 2.0,
 "roll_reload_shotgun_add": 1.0,
+"roll_reload_next_pierce_bonus": 0.20,
 "shotgun_range": 4.5,
 "shotgun_cone_deg": 48.0,
 "shotgun_close_max": 1.8,

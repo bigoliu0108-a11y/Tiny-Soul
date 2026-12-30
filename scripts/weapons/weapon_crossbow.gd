@@ -56,6 +56,7 @@ var is_manual_reloading: bool = false
 var manual_reload_elapsed: float = 0.0
 var _auto_reload_pending: bool = false
 var _roll_reload_used_this_dodge: bool = false
+var _roll_reload_pierce_empowered: bool = false  # 翻滾裝填後第一發貫穿彈 +20% 傷害
 
 ## 左鍵點按快射 vs 長按瞄準引爆（> 0.25s 進瞄準）
 var _lmb_holding: bool = false
@@ -134,7 +135,7 @@ func get_vial_cd_max() -> float:
 
 
 func get_vial_cd_remaining(vial_type: AlchemyType) -> float:
-	if is_instance_valid(hero) and bool(hero.get("debug_no_cooldown")):
+	if is_instance_valid(hero) and hero.get("debug_no_cooldown") == true:
 		return 0.0
 	return float(vial_cooldowns.get(vial_type, 0.0))
 
@@ -153,7 +154,7 @@ func _sync_rmb_slot_cooldown() -> void:
 
 
 func _tick_vial_cooldowns(delta: float) -> void:
-	var no_cd: bool = is_instance_valid(hero) and bool(hero.get("debug_no_cooldown"))
+	var no_cd: bool = is_instance_valid(hero) and hero.get("debug_no_cooldown") == true
 	for k in [AlchemyType.FLAME, AlchemyType.POISON, AlchemyType.FROST]:
 		var rem: float = float(vial_cooldowns.get(k, 0.0))
 		if no_cd:
@@ -176,6 +177,7 @@ func reset_all_cooldowns() -> void:
 	vial_cooldowns[AlchemyType.FLAME] = 0.0
 	vial_cooldowns[AlchemyType.POISON] = 0.0
 	vial_cooldowns[AlchemyType.FROST] = 0.0
+	_roll_reload_pierce_empowered = false
 	_sync_rmb_slot_cooldown()
 	_cancel_aiming_detonator()
 	_cancel_manual_reload()
@@ -197,6 +199,7 @@ func _reset_transient_state() -> void:
 	is_manual_reloading = false
 	manual_reload_elapsed = 0.0
 	_auto_reload_pending = false
+	_roll_reload_pierce_empowered = false
 	_lmb_holding = false
 	_lmb_hold_time = 0.0
 	is_aiming_detonator = false
@@ -235,11 +238,12 @@ func _trigger_roll_reload() -> void:
 	_set_current_ammo(before + add_amt)
 	var added_real: int = get_current_ammo() - before
 	fire_interval_timer = 0.0
+	_roll_reload_pierce_empowered = true
 	hero.call("add_resonance", data.get_resonance_gain("roll_reload", 5.0))
 	if is_instance_valid(hero) and hero.has_method("play_weapon_animation"):
 		hero.call("play_weapon_animation", &"xbow_roll_reload")
 	GameEvents.counter_triggered.emit(
-		"翻滾補彈 +%d (%d/%d)" % [added_real, get_current_ammo(), get_current_ammo_max()],
+		"翻滾補彈 +%d (%d/%d) [下發貫穿+20%%]" % [added_real, get_current_ammo(), get_current_ammo_max()],
 		hero.global_position + Vector3(0.0, 2.2, 0.0)
 	)
 	emit_hud_telemetry()
@@ -401,7 +405,7 @@ func _start_throw_potion() -> void:
 		cancel_current_action_for_override()
 
 	var thrown_type: AlchemyType = current_alchemy
-	var no_cd: bool = is_instance_valid(hero) and bool(hero.get("debug_no_cooldown"))
+	var no_cd: bool = is_instance_valid(hero) and hero.get("debug_no_cooldown") == true
 	vial_cooldowns[thrown_type] = 0.0 if no_cd else get_vial_cd_max()
 
 	start_action("throw_potion", &"xbow_throw_potion", data.get_duration("throw_potion", 0.36), false, false)
@@ -489,9 +493,11 @@ func _release_detonator_shot() -> void:
 	if current_move_id == "aim_detonator":
 		cancel_current_action_for_override()
 
+	var used_pierce: bool = false
 	if pierce_ammo > 0:
 		current_ammo_type = AmmoType.PIERCE
 		pierce_ammo = clampi(pierce_ammo - 1, 0, get_pierce_mag_max())
+		used_pierce = true
 	elif shotgun_ammo > 0:
 		current_ammo_type = AmmoType.SHOTGUN
 		shotgun_ammo = clampi(shotgun_ammo - 1, 0, get_shotgun_mag_max())
@@ -503,7 +509,7 @@ func _release_detonator_shot() -> void:
 	_auto_reload_pending = (pierce_ammo <= 0 and shotgun_ammo <= 0)
 
 	start_action("detonator_shot", &"xbow_pierce_shot", data.get_duration("pierce_shot", 0.26), false, true)
-	_spawn_piercing_bolt(true) # 引爆彈：觸發鍊金反應！
+	_spawn_piercing_bolt(true, used_pierce) # 引爆彈：觸發鍊金反應！（消耗貫穿彈時可吃翻滾裝填 +20% 增傷）
 	emit_hud_telemetry()
 
 
@@ -856,17 +862,29 @@ func _fire_shotgun_hitscan() -> void:
 
 
 ## === 直線貫穿彈（is_detonator = false 快射不引爆 / is_detonator = true 長按瞄準引爆彈）===
-func _spawn_piercing_bolt(is_detonator: bool) -> void:
+func _spawn_piercing_bolt(is_detonator: bool, allow_roll_empower: bool = true) -> void:
 	var dir: Vector3 = get_hero_aim_dir()
-	var start_pos: Vector3 = hero.global_position + Vector3(0.0, 0.9, 0.0) + dir * 0.6
+	# 對齊新版 512×320 寬幅十字弓槍口火光像素位置（距 Pivot x=160 約 1.35m、高 0.98m）
+	var start_pos: Vector3 = hero.global_position + Vector3(0.0, 0.98, 0.0) + dir * 1.35
+	spawn_temp_vfx_disc(hero.global_position + dir * 1.45, 0.36, Color(1.0, 0.92, 0.48, 0.85) if is_detonator else Color(0.85, 0.96, 1.0, 0.72), 0.09)
+
+	var is_empowered: bool = false
+	var dmg_mult: float = 1.0
+	if allow_roll_empower and _roll_reload_pierce_empowered:
+		_roll_reload_pierce_empowered = false
+		is_empowered = true
+		dmg_mult = 1.0 + data.get_param("roll_reload_next_pierce_bonus", 0.20)
 
 	var bolt_mesh := MeshInstance3D.new()
 	bolt_mesh.add_to_group("arena_transient_fx")
 	var box := BoxMesh.new()
-	box.size = Vector3(0.22, 0.22, 1.25) if is_detonator else Vector3(0.14, 0.14, 0.95)
+	box.size = Vector3(0.24, 0.24, 1.32) if (is_detonator or is_empowered) else Vector3(0.14, 0.14, 0.95)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(1.0, 0.94, 0.35, 1.0) if is_detonator else Color(0.95, 0.97, 1.0, 1.0)
+	if is_detonator:
+		mat.albedo_color = Color(1.0, 0.98, 0.55, 1.0) if is_empowered else Color(1.0, 0.94, 0.35, 1.0)
+	else:
+		mat.albedo_color = Color(0.55, 1.0, 0.95, 1.0) if is_empowered else Color(0.95, 0.97, 1.0, 1.0)
 	box.material = mat
 	bolt_mesh.mesh = box
 	bolt_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -887,6 +905,8 @@ func _spawn_piercing_bolt(is_detonator: bool) -> void:
 		"max_dist": data.get_param("bolt_range", 12.0),
 		"speed": spd,
 		"is_detonator": is_detonator,
+		"is_empowered": is_empowered,
+		"damage_mult": dmg_mult,
 		"hit_set": [],
 		"res_awarded": false,
 	})
@@ -917,8 +937,10 @@ func _tick_bolts(delta: float) -> void:
 func _check_bolt_hits(b: Dictionary, p0: Vector3, p1: Vector3) -> void:
 	var hit_set: Array = b["hit_set"]
 	var is_detonator: bool = bool(b["is_detonator"])
+	var is_empowered: bool = bool(b.get("is_empowered", false))
+	var bolt_dmg_mult: float = float(b.get("damage_mult", 1.0))
 	var mult_key: String = "detonator_shot" if is_detonator else "pierce_shot"
-	var phys_dmg: float = get_hero_base_attack() * data.get_move_mult(mult_key, 1.4)
+	var phys_dmg: float = get_hero_base_attack() * data.get_move_mult(mult_key, 1.4) * bolt_dmg_mult
 
 	# 1. 對敵軍穿透：快射只吃純物理貫穿傷（不引爆）；長按瞄準「引爆彈」額外觸發鍊金引爆
 	for e in get_enemy_targets():
@@ -928,7 +950,7 @@ func _check_bolt_hits(b: Dictionary, p0: Vector3, p1: Vector3) -> void:
 			hit_set.append(e)
 			var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.PROJECTILE, phys_dmg, data.get_stun_mult("pierce_shot", 1.0), true, 0.0)
 			pkt.set_source_position(p0)
-			pkt.hit_style = "crit" if is_detonator else "normal"
+			pkt.hit_style = "crit" if (is_detonator or is_empowered) else "normal"
 			if e.has_method("receive_damage"):
 				e.call("receive_damage", pkt)
 			if not bool(b["res_awarded"]):
@@ -1268,4 +1290,5 @@ func get_weapon_status_text() -> String:
 		"%.1fs" % po_cd if po_cd > 0.05 else "OK",
 		"%.1fs" % i_cd if i_cd > 0.05 else "OK",
 	]
-	return "十字弓 | %s / %s | [%s]%s (%s)%s" % [p_txt, s_txt, ALCHEMY_NAMES[int(current_alchemy)], vial_cd, cd_brief, state_txt]
+	var empower_txt: String = " ★貫穿+20%%" if _roll_reload_pierce_empowered else ""
+	return "十字弓 | %s%s / %s | [%s]%s (%s)%s" % [p_txt, empower_txt, s_txt, ALCHEMY_NAMES[int(current_alchemy)], vial_cd, cd_brief, state_txt]

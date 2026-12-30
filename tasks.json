@@ -241,6 +241,11 @@
       "id": "P12-10",
       "description": "Phase 1+2 整合總驗收：通過企劃書 8.3 節全 4 大項實機驗收檢查表、靜態專案完整性檢查與文件／STATUS.md 同步",
       "passes": false
+    },
+    {
+      "id": "P12-11",
+      "description": "新首領《雙階段石怪／黏液巨人》(boss_stone_slime) 實裝＋DESIGN.md (Phase 3~5)＋tools/import_unit_sheets.py 基建：StatusManager 獨立計時 5 層陣列（stone_break_hot +2%/s、stone_explode_dot -1%/s，2.0s 獨立倒數、0.5s 週期乘算 time_scale、滿 5 層覆蓋最短時間層）、DestructibleStone 3 態與雙向結算、SlimePool 緩速禁閃避、P1 1~4 招→HP<=50% 切 P2 解鎖白絲黏液牽引與可打斷黏液吞噬連線",
+      "passes": true
     }
   ],
   "deferred_vfx_backlog": {

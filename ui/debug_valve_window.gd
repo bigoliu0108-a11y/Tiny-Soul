@@ -20,7 +20,8 @@ const TUNABLE_UNIT_ROWS: Array[Dictionary] = [
 	{"id": "enemy_lancer",   "label": "敵方 腐化刺兵", "color": Color(1.0, 0.66, 0.66, 1.0)},
 	{"id": "enemy_mage",     "label": "敵方 腐化術士", "color": Color(1.0, 0.66, 0.66, 1.0)},
 	{"id": "enemy_wolf",     "label": "敵方 腐化狼",   "color": Color(1.0, 0.66, 0.66, 1.0)},
-	{"id": "boss_warden",    "label": "首領 腐化守將", "color": Color(0.92, 0.62, 1.0, 1.0)},
+	{"id": "boss_warden",      "label": "首領 腐化守將", "color": Color(0.92, 0.62, 1.0, 1.0)},
+	{"id": "boss_stone_slime", "label": "首領 石怪巨人", "color": Color(0.88, 0.94, 1.0, 1.0)},
 ]
 
 const WINDOW_WIDTH: float = 670.0
@@ -193,7 +194,7 @@ func _build_contents() -> void:
 	root.add_child(tab_row)
 
 	_tab_btn_valves = Button.new()
-	_tab_btn_valves.text = "14 單位獨立數值閥 (HP / ATK / SPD)"
+	_tab_btn_valves.text = "15 單位獨立數值閥 (HP / ATK / SPD)"
 	_tab_btn_valves.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tab_btn_valves.focus_mode = Control.FOCUS_NONE
 	_tab_btn_valves.add_theme_font_size_override("font_size", 11)
@@ -292,7 +293,7 @@ func _build_valves_tab() -> Control:
 	vbox.add_child(hdr)
 
 	var h_name := Label.new()
-	h_name.text = "單位 (14)"
+	h_name.text = "單位 (15)"
 	h_name.custom_minimum_size = Vector2(92.0, 0.0)
 	h_name.add_theme_font_size_override("font_size", 10)
 	h_name.modulate = Color(0.78, 0.82, 0.90, 0.9)
@@ -495,6 +496,7 @@ func _build_drops_tab() -> Control:
 	_add_drop_button(enemy_grid, "腐化重斧兵（菁英／測招架）  [高傷重擊・ATK×1.45]", "drop_enemy_heavy_axe", Color(1.0, 0.62, 0.58, 1.0))
 	_add_drop_button(enemy_grid, "腐化投手（遠程）  [遠程投擲・ATK×1.25]", "drop_enemy_thrower", Color(0.95, 0.65, 1.0, 1.0))
 	_add_drop_button(enemy_grid, "腐化巨獸／首領（Boss／測單體補償與無視黑煙）", "drop_enemy_boss", Color(0.92, 0.50, 1.0, 1.0))
+	_add_drop_button(enemy_grid, "雙階段石怪／黏液巨人（Boss／可破壞石頭＆白絲）", "drop_enemy_stone_slime", Color(0.86, 0.94, 1.0, 1.0))
 
 	vbox.add_child(HSeparator.new())
 

@@ -27,7 +27,8 @@ const ALL_UNIT_DEFS: Array[Dictionary] = [
 	{"id": "enemy_lancer",   "label": "敵方 腐化刺兵", "short": "腐化刺兵", "faction": "enemy", "default": 0},
 	{"id": "enemy_mage",     "label": "敵方 腐化術士", "short": "腐化術士", "faction": "enemy", "default": 1},
 	{"id": "enemy_wolf",     "label": "敵方 腐化狼",   "short": "腐化狼",   "faction": "enemy", "default": 0},
-	{"id": "boss_warden",    "label": "首領 腐化守將", "short": "腐化守將", "faction": "boss",  "default": 1},
+	{"id": "boss_warden",      "label": "首領 腐化守將", "short": "腐化守將", "faction": "boss",  "default": 1},
+	{"id": "boss_stone_slime", "label": "首領 石怪巨人", "short": "石怪巨人", "faction": "boss",  "default": 0},
 ]
 
 var _hp: float = 900.0
@@ -53,11 +54,40 @@ var _stamina_text: Label
 var _stun_bar: ProgressBar
 var _stun_text: Label
 var _potion_label: Label
+var _potion_icon: TextureRect
 var _potion_stiff_bar: ProgressBar
 var _mode_badge_panel: PanelContainer
+var _mode_badge_icon: TextureRect
 var _mode_badge_label: Label
 var _skill_slot_panels: Array[PanelContainer] = []
+var _skill_slot_icons: Array[TextureRect] = []
 var _skill_slot_labels: Array[Label] = []
+var _waltz_cell_icons: Array[TextureRect] = []
+var _waltz_beat3_perfect_ring: TextureRect = null
+var _vial_cell_icons: Array[TextureRect] = []
+var _vial_cell_select_frames: Array[TextureRect] = []
+var _xbow_ammo_pips: Array[TextureRect] = []
+var _xbow_roll_empower_icon: TextureRect = null
+var _xbow_ammo_label: Label = null
+# 武士刀專屬 HUD
+var _katana_hud_panel: PanelContainer = null
+var _katana_qi_icons: Array[TextureRect] = []
+var _katana_charge_icons: Array[TextureRect] = []
+var _katana_hud_label: Label = null
+# 權杖+盾專屬 HUD
+var _scepter_hud_panel: PanelContainer = null
+var _scepter_holy_bar: TextureProgressBar = null
+var _scepter_avatar_frame: TextureRect = null
+var _scepter_guardian_icon: TextureRect = null
+var _scepter_cleric_icon: TextureRect = null
+var _scepter_hud_label: Label = null
+# 細劍+盾槍專屬 HUD
+var _rapier_hud_panel: PanelContainer = null
+var _rapier_smoke_icons: Array[TextureRect] = []
+var _rapier_stealth_eye: TextureRect = null
+var _rapier_pierce_icon: TextureRect = null
+var _rapier_hud_label: Label = null
+var _ui_tex_cache: Dictionary = {}
 var _hero_status_label: Label
 
 var _weapon_status_label: Label
@@ -280,9 +310,18 @@ func _build_bottom_left_vitals() -> void:
 	_hp_text = hp_pack[2] as Label
 
 	_mode_badge_panel = PanelContainer.new()
-	_mode_badge_panel.custom_minimum_size = Vector2(106.0, 20.0)
+	_mode_badge_panel.custom_minimum_size = Vector2(124.0, 22.0)
 	_mode_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar_row.add_child(_mode_badge_panel)
+
+	var mode_hbox := HBoxContainer.new()
+	mode_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	mode_hbox.add_theme_constant_override("separation", 4)
+	mode_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mode_badge_panel.add_child(mode_hbox)
+
+	_mode_badge_icon = _make_icon_rect("res://assets/ui/skills/icon_mode_arpg.png", Vector2(16.0, 16.0))
+	mode_hbox.add_child(_mode_badge_icon)
 
 	_mode_badge_label = Label.new()
 	_mode_badge_label.text = "[Shift] ARPG 1.0x"
@@ -290,7 +329,7 @@ func _build_bottom_left_vitals() -> void:
 	_mode_badge_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_mode_badge_label.add_theme_font_size_override("font_size", 10)
 	_mode_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_mode_badge_panel.add_child(_mode_badge_label)
+	mode_hbox.add_child(_mode_badge_label)
 	_update_mode_badge()
 
 	var st_pack: Array = _make_bar(Color(0.20, 0.76, 0.36, 1.0), Color(0.08, 0.16, 0.10, 0.9), 16.0)
@@ -320,12 +359,21 @@ func _build_bottom_left_vitals() -> void:
 	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c_box.add_child(cv)
 
+	var c_row := HBoxContainer.new()
+	c_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	c_row.add_theme_constant_override("separation", 3)
+	c_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cv.add_child(c_row)
+
+	_potion_icon = _make_icon_rect("res://assets/ui/skills/icon_potion_heal.png", Vector2(20.0, 20.0))
+	c_row.add_child(_potion_icon)
+
 	_potion_label = Label.new()
 	_potion_label.text = "[C] 藥劑 3/3"
 	_potion_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_potion_label.add_theme_font_size_override("font_size", 11)
+	_potion_label.add_theme_font_size_override("font_size", 10)
 	_potion_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cv.add_child(_potion_label)
+	c_row.add_child(_potion_label)
 
 	_potion_stiff_bar = ProgressBar.new()
 	_potion_stiff_bar.custom_minimum_size = Vector2(0.0, 6.0)
@@ -336,14 +384,24 @@ func _build_bottom_left_vitals() -> void:
 	cv.add_child(_potion_stiff_bar)
 
 	_skill_slot_panels.clear()
+	_skill_slot_icons.clear()
 	_skill_slot_labels.clear()
 	var keys: Array[String] = ["Q", "E", "R"]
 	for i in range(3):
 		var s_box := PanelContainer.new()
-		s_box.custom_minimum_size = Vector2(78.0, 48.0)
+		s_box.custom_minimum_size = Vector2(88.0, 48.0)
 		s_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		s_box.add_theme_stylebox_override("panel", _make_panel_style(Color(0.12, 0.14, 0.19, 0.88), Color(0.55, 0.62, 0.72, 0.55), 4))
 		slot_row.add_child(s_box)
+
+		var sh := HBoxContainer.new()
+		sh.alignment = BoxContainer.ALIGNMENT_CENTER
+		sh.add_theme_constant_override("separation", 3)
+		sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		s_box.add_child(sh)
+
+		var s_ico := _make_icon_rect("", Vector2(24.0, 24.0))
+		sh.add_child(s_ico)
 
 		var sl := Label.new()
 		sl.text = "[%s]\n就緒" % keys[i]
@@ -351,8 +409,9 @@ func _build_bottom_left_vitals() -> void:
 		sl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		sl.add_theme_font_size_override("font_size", 10)
 		sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		s_box.add_child(sl)
+		sh.add_child(sl)
 		_skill_slot_panels.append(s_box)
+		_skill_slot_icons.append(s_ico)
 		_skill_slot_labels.append(sl)
 
 	_hero_status_label = Label.new()
@@ -393,18 +452,32 @@ func _build_bottom_center_weapons() -> void:
 	vbox.add_child(row)
 
 	_weapon_slot_panels.clear()
+	var weapon_icon_paths: Array[String] = [
+		"res://assets/ui/wheel/icon_weapon_0_katana.png",
+		"res://assets/ui/wheel/icon_weapon_1_scepter_shield.png",
+		"res://assets/ui/wheel/icon_weapon_2_spear.png",
+		"res://assets/ui/wheel/icon_weapon_3_crossbow.png",
+		"res://assets/ui/wheel/icon_weapon_4_rapier_buckler.png",
+	]
 	for i in range(WEAPON_SLOTS.size()):
 		var chip := PanelContainer.new()
-		chip.custom_minimum_size = Vector2(98.0, 26.0)
+		chip.custom_minimum_size = Vector2(106.0, 28.0)
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(chip)
+		var ch := HBoxContainer.new()
+		ch.alignment = BoxContainer.ALIGNMENT_CENTER
+		ch.add_theme_constant_override("separation", 4)
+		ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(ch)
+		if i < weapon_icon_paths.size():
+			ch.add_child(_make_icon_rect(weapon_icon_paths[i], Vector2(20.0, 20.0)))
 		var lbl := Label.new()
 		lbl.text = WEAPON_SLOTS[i]
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.add_theme_font_size_override("font_size", 11)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		chip.add_child(lbl)
+		ch.add_child(lbl)
 		_weapon_slot_panels.append(chip)
 
 	# 長矛專屬：底部中央放大 3 拍華爾滋節拍譜（僅裝備 #2 長矛時顯示）
@@ -426,45 +499,101 @@ func _build_bottom_center_weapons() -> void:
 	_waltz_bar_panel.add_child(wrow)
 
 	_waltz_cell_panels.clear()
+	_waltz_cell_icons.clear()
 	_waltz_cell_labels.clear()
-	for _i in range(3):
+	for wi in range(3):
 		var cell := PanelContainer.new()
-		cell.custom_minimum_size = Vector2(132.0, 32.0)
+		cell.custom_minimum_size = Vector2(138.0, 32.0)
 		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		wrow.add_child(cell)
+		var wh := HBoxContainer.new()
+		wh.alignment = BoxContainer.ALIGNMENT_CENTER
+		wh.add_theme_constant_override("separation", 4)
+		wh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cell.add_child(wh)
+		var wico := _make_icon_rect("", Vector2(24.0, 24.0))
+		wico.texture = _slice_ui_atlas("res://assets/ui/hud/hud_spear_waltz_beats.png", wi, 3)
+		wico.visible = wico.texture != null
+		if wi == 2:
+			var wico_wrap := Control.new()
+			wico_wrap.custom_minimum_size = Vector2(26.0, 26.0)
+			wico_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			wico.set_anchors_preset(Control.PRESET_FULL_RECT)
+			wico_wrap.add_child(wico)
+			_waltz_beat3_perfect_ring = _make_icon_rect("res://assets/ui/hud/hud_spear_beat3_perfect.png", Vector2(26.0, 26.0))
+			_waltz_beat3_perfect_ring.set_anchors_preset(Control.PRESET_FULL_RECT)
+			_waltz_beat3_perfect_ring.visible = false
+			wico_wrap.add_child(_waltz_beat3_perfect_ring)
+			wh.add_child(wico_wrap)
+		else:
+			wh.add_child(wico)
 		var clbl := Label.new()
 		clbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		clbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		clbl.add_theme_font_size_override("font_size", 12)
 		clbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		cell.add_child(clbl)
+		wh.add_child(clbl)
 		_waltz_cell_panels.append(cell)
+		_waltz_cell_icons.append(wico)
 		_waltz_cell_labels.append(clbl)
 
-	# 十字弓專屬：底部中央三藥瓶（火 / 毒 / 冰）獨立 4.0s CD 槽位與遮罩（僅裝備 #3 十字弓時顯示）
+	# 十字弓專屬：底部中央三藥瓶（火 / 毒 / 冰）＋選中紫金外框＋彈藥豆＋翻滾強化（僅裝備 #3 十字弓時顯示）
 	_vial_bar_panel = PanelContainer.new()
 	_vial_bar_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_vial_bar_panel.offset_left = -225.0
-	_vial_bar_panel.offset_top = -134.0
-	_vial_bar_panel.offset_right = 225.0
+	_vial_bar_panel.offset_left = -265.0
+	_vial_bar_panel.offset_top = -158.0
+	_vial_bar_panel.offset_right = 265.0
 	_vial_bar_panel.offset_bottom = -90.0
 	_vial_bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_vial_bar_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.12, 0.88), Color(0.55, 0.72, 0.90, 0.65), 6))
 	_vial_bar_panel.visible = false
 	add_child(_vial_bar_panel)
 
+	var xbow_vbox := VBoxContainer.new()
+	xbow_vbox.add_theme_constant_override("separation", 4)
+	xbow_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vial_bar_panel.add_child(xbow_vbox)
+
+	# 上排：彈藥豆（1×4）＋翻滾強化藍光（1×1）
+	var ammo_row := HBoxContainer.new()
+	ammo_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ammo_row.add_theme_constant_override("separation", 5)
+	ammo_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	xbow_vbox.add_child(ammo_row)
+
+	_xbow_ammo_pips.clear()
+	for _ai in range(5):
+		var pip := _make_icon_rect("", Vector2(20.0, 20.0))
+		ammo_row.add_child(pip)
+		_xbow_ammo_pips.append(pip)
+
+	_xbow_ammo_label = Label.new()
+	_xbow_ammo_label.text = "貫穿 5/5"
+	_xbow_ammo_label.add_theme_font_size_override("font_size", 11)
+	_xbow_ammo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ammo_row.add_child(_xbow_ammo_label)
+
+	_xbow_roll_empower_icon = _make_icon_rect("res://assets/ui/hud/hud_xbow_roll_empower.png", Vector2(22.0, 22.0))
+	_xbow_roll_empower_icon.visible = false
+	ammo_row.add_child(_xbow_roll_empower_icon)
+
+	# 下排：三藥瓶（火/毒/冰）＋選中紫金外框疊加
 	var vrow := HBoxContainer.new()
 	vrow.alignment = BoxContainer.ALIGNMENT_CENTER
 	vrow.add_theme_constant_override("separation", 10)
 	vrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_vial_bar_panel.add_child(vrow)
+	xbow_vbox.add_child(vrow)
 
 	_vial_cell_panels.clear()
 	_vial_cell_masks.clear()
+	_vial_cell_icons.clear()
+	_vial_cell_select_frames.clear()
 	_vial_cell_labels.clear()
-	for _j in range(3):
+	# hud_xbow_vials.png 排列順序：0=毒、1=冰、2=火；UI 槽位順序：0=火、1=毒、2=冰
+	var vial_atlas_map: Array[int] = [2, 0, 1]
+	for j in range(3):
 		var vcell := PanelContainer.new()
-		vcell.custom_minimum_size = Vector2(132.0, 32.0)
+		vcell.custom_minimum_size = Vector2(152.0, 32.0)
 		vcell.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		vrow.add_child(vcell)
 
@@ -480,17 +609,41 @@ func _build_bottom_center_weapons() -> void:
 		cd_mask.anchor_right = 0.0
 		holder.add_child(cd_mask)
 
+		var vh := HBoxContainer.new()
+		vh.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vh.alignment = BoxContainer.ALIGNMENT_CENTER
+		vh.add_theme_constant_override("separation", 4)
+		vh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(vh)
+
+		var vico_wrap := Control.new()
+		vico_wrap.custom_minimum_size = Vector2(26.0, 26.0)
+		vico_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var vico := _make_icon_rect("", Vector2(24.0, 24.0))
+		vico.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vico.texture = _slice_ui_atlas("res://assets/ui/hud/hud_xbow_vials.png", vial_atlas_map[j], 3)
+		vico.visible = vico.texture != null
+		vico_wrap.add_child(vico)
+		var sel_frame := _make_icon_rect("res://assets/ui/hud/hud_xbow_vial_selected.png", Vector2(26.0, 26.0))
+		sel_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+		sel_frame.visible = false
+		vico_wrap.add_child(sel_frame)
+		vh.add_child(vico_wrap)
+
 		var vlbl := Label.new()
-		vlbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 		vlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vlbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		vlbl.add_theme_font_size_override("font_size", 12)
 		vlbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		holder.add_child(vlbl)
+		vh.add_child(vlbl)
 
 		_vial_cell_panels.append(vcell)
 		_vial_cell_masks.append(cd_mask)
+		_vial_cell_icons.append(vico)
+		_vial_cell_select_frames.append(sel_frame)
 		_vial_cell_labels.append(vlbl)
+
+	_build_extra_weapon_huds()
 
 
 ## 3. 右上：Resonance / 100 測試條與戰場兵力
@@ -1118,6 +1271,8 @@ func _update_mode_badge() -> void:
 	if _mode_badge_panel == null or _mode_badge_label == null:
 		return
 	if _is_rts_mode:
+		if _mode_badge_icon != null:
+			_mode_badge_icon.texture = _load_ui_tex("res://assets/ui/skills/icon_mode_rts.png")
 		_mode_badge_label.text = "[Shift] RTS 0.1x"
 		_mode_badge_label.modulate = Color(0.55, 0.96, 1.0, 1.0)
 		var sb := _make_panel_style(Color(0.08, 0.22, 0.28, 0.95), Color(0.35, 0.90, 1.0, 0.95), 4)
@@ -1127,6 +1282,8 @@ func _update_mode_badge() -> void:
 		sb.content_margin_right = 6
 		_mode_badge_panel.add_theme_stylebox_override("panel", sb)
 	else:
+		if _mode_badge_icon != null:
+			_mode_badge_icon.texture = _load_ui_tex("res://assets/ui/skills/icon_mode_arpg.png")
 		var arpg_pct: int = int(round(ArenaManager.debug_time_scale * 20.0)) * 5
 		_mode_badge_label.text = "[Shift] ARPG %.2fx" % (float(arpg_pct) / 100.0)
 		_mode_badge_label.modulate = Color(1.0, 0.90, 0.55, 1.0)
@@ -1138,20 +1295,228 @@ func _update_mode_badge() -> void:
 		_mode_badge_panel.add_theme_stylebox_override("panel", sb)
 
 
+func _load_ui_tex(path: String) -> Texture2D:
+	if path.is_empty():
+		return null
+	if _ui_tex_cache.has(path):
+		return _ui_tex_cache[path] as Texture2D
+	var tex: Texture2D = load(path) as Texture2D if ResourceLoader.exists(path) else null
+	_ui_tex_cache[path] = tex
+	return tex
+
+
+func _slice_ui_atlas(path: String, index: int, count: int) -> AtlasTexture:
+	var key: String = "%s#%d/%d" % [path, index, count]
+	if _ui_tex_cache.has(key):
+		return _ui_tex_cache[key] as AtlasTexture
+	var tex: Texture2D = _load_ui_tex(path)
+	if tex == null or count <= 0:
+		return null
+	var fw: float = float(tex.get_width()) / float(count)
+	var fh: float = float(tex.get_height())
+	var at := AtlasTexture.new()
+	at.atlas = tex
+	at.region = Rect2(fw * float(index), 0.0, fw, fh)
+	_ui_tex_cache[key] = at
+	return at
+
+
+func _slice_ui_atlas_v(path: String, row: int, rows: int) -> AtlasTexture:
+	var key: String = "%s#v%d/%d" % [path, row, rows]
+	if _ui_tex_cache.has(key):
+		return _ui_tex_cache[key] as AtlasTexture
+	var tex: Texture2D = _load_ui_tex(path)
+	if tex == null or rows <= 0:
+		return null
+	var fw: float = float(tex.get_width())
+	var fh: float = float(tex.get_height()) / float(rows)
+	var at := AtlasTexture.new()
+	at.atlas = tex
+	at.region = Rect2(0.0, fh * float(row), fw, fh)
+	_ui_tex_cache[key] = at
+	return at
+
+
+func _build_extra_weapon_huds() -> void:
+	# 1. 武士刀專屬 HUD（#0：3 格氣刃槽 1×3 ＋ 3 顆劍切充能豆 1×2）
+	_katana_hud_panel = PanelContainer.new()
+	_katana_hud_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_katana_hud_panel.offset_left = -225.0
+	_katana_hud_panel.offset_top = -134.0
+	_katana_hud_panel.offset_right = 225.0
+	_katana_hud_panel.offset_bottom = -90.0
+	_katana_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_katana_hud_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.06, 0.08, 0.88), Color(0.95, 0.42, 0.28, 0.72), 6))
+	_katana_hud_panel.visible = false
+	add_child(_katana_hud_panel)
+
+	var kh := HBoxContainer.new()
+	kh.alignment = BoxContainer.ALIGNMENT_CENTER
+	kh.add_theme_constant_override("separation", 8)
+	kh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_katana_hud_panel.add_child(kh)
+
+	_katana_qi_icons.clear()
+	for _i in range(3):
+		var qico := _make_icon_rect("", Vector2(28.0, 28.0))
+		kh.add_child(qico)
+		_katana_qi_icons.append(qico)
+
+	var ksep := VSeparator.new()
+	ksep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kh.add_child(ksep)
+
+	_katana_charge_icons.clear()
+	for _j in range(3):
+		var cico := _make_icon_rect("", Vector2(24.0, 24.0))
+		kh.add_child(cico)
+		_katana_charge_icons.append(cico)
+
+	_katana_hud_label = Label.new()
+	_katana_hud_label.text = "氣刃 0/3 | 劍切 3/3"
+	_katana_hud_label.add_theme_font_size_override("font_size", 11)
+	_katana_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kh.add_child(_katana_hud_label)
+
+	# 2. 權杖+盾專屬 HUD（#1：聖能條 1×2 上下雙條 ＋ 化身翼框 1×1 ＋ 雙隨從圖示 1×2）
+	_scepter_hud_panel = PanelContainer.new()
+	_scepter_hud_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_scepter_hud_panel.offset_left = -245.0
+	_scepter_hud_panel.offset_top = -140.0
+	_scepter_hud_panel.offset_right = 245.0
+	_scepter_hud_panel.offset_bottom = -90.0
+	_scepter_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scepter_hud_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.09, 0.12, 0.88), Color(1.0, 0.86, 0.34, 0.72), 6))
+	_scepter_hud_panel.visible = false
+	add_child(_scepter_hud_panel)
+
+	var sh := HBoxContainer.new()
+	sh.alignment = BoxContainer.ALIGNMENT_CENTER
+	sh.add_theme_constant_override("separation", 8)
+	sh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scepter_hud_panel.add_child(sh)
+
+	_scepter_guardian_icon = _make_icon_rect("", Vector2(28.0, 28.0))
+	_scepter_guardian_icon.texture = _slice_ui_atlas("res://assets/ui/hud/hud_scepter_minions.png", 0, 2)
+	_scepter_guardian_icon.visible = _scepter_guardian_icon.texture != null
+	sh.add_child(_scepter_guardian_icon)
+
+	var bar_wrap := Control.new()
+	bar_wrap.custom_minimum_size = Vector2(210.0, 38.0)
+	bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sh.add_child(bar_wrap)
+
+	_scepter_holy_bar = TextureProgressBar.new()
+	_scepter_holy_bar.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_scepter_holy_bar.nine_patch_stretch = true
+	_scepter_holy_bar.min_value = 0.0
+	_scepter_holy_bar.max_value = 100.0
+	_scepter_holy_bar.value = 0.0
+	_scepter_holy_bar.texture_under = _slice_ui_atlas_v("res://assets/ui/hud/hud_scepter_holy_bar.png", 0, 2)
+	_scepter_holy_bar.texture_progress = _slice_ui_atlas_v("res://assets/ui/hud/hud_scepter_holy_bar.png", 1, 2)
+	_scepter_holy_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar_wrap.add_child(_scepter_holy_bar)
+
+	_scepter_avatar_frame = _make_icon_rect("res://assets/ui/hud/hud_scepter_avatar_frame.png", Vector2(210.0, 38.0))
+	_scepter_avatar_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_scepter_avatar_frame.visible = false
+	bar_wrap.add_child(_scepter_avatar_frame)
+
+	_scepter_cleric_icon = _make_icon_rect("", Vector2(28.0, 28.0))
+	_scepter_cleric_icon.texture = _slice_ui_atlas("res://assets/ui/hud/hud_scepter_minions.png", 1, 2)
+	_scepter_cleric_icon.visible = _scepter_cleric_icon.texture != null
+	sh.add_child(_scepter_cleric_icon)
+
+	_scepter_hud_label = Label.new()
+	_scepter_hud_label.text = "聖能 0/100"
+	_scepter_hud_label.add_theme_font_size_override("font_size", 11)
+	_scepter_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sh.add_child(_scepter_hud_label)
+
+	# 3. 細劍+盾槍專屬 HUD（#4：煙霧彈充能 1×2 ＋ 潛行紫眼 1×1 ＋ 貫穿標記 1×3）
+	_rapier_hud_panel = PanelContainer.new()
+	_rapier_hud_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_rapier_hud_panel.offset_left = -225.0
+	_rapier_hud_panel.offset_top = -134.0
+	_rapier_hud_panel.offset_right = 225.0
+	_rapier_hud_panel.offset_bottom = -90.0
+	_rapier_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rapier_hud_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.06, 0.12, 0.88), Color(0.76, 0.45, 1.0, 0.72), 6))
+	_rapier_hud_panel.visible = false
+	add_child(_rapier_hud_panel)
+
+	var rh := HBoxContainer.new()
+	rh.alignment = BoxContainer.ALIGNMENT_CENTER
+	rh.add_theme_constant_override("separation", 8)
+	rh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rapier_hud_panel.add_child(rh)
+
+	_rapier_smoke_icons.clear()
+	for _k in range(2):
+		var sico := _make_icon_rect("", Vector2(26.0, 26.0))
+		rh.add_child(sico)
+		_rapier_smoke_icons.append(sico)
+
+	_rapier_stealth_eye = _make_icon_rect("res://assets/ui/hud/hud_rapier_stealth_eye.png", Vector2(28.0, 28.0))
+	rh.add_child(_rapier_stealth_eye)
+
+	_rapier_pierce_icon = _make_icon_rect("", Vector2(28.0, 28.0))
+	rh.add_child(_rapier_pierce_icon)
+
+	_rapier_hud_label = Label.new()
+	_rapier_hud_label.text = "煙霧 2/2 | 可爆 0 隻"
+	_rapier_hud_label.add_theme_font_size_override("font_size", 11)
+	_rapier_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rh.add_child(_rapier_hud_label)
+
+
+func _make_icon_rect(path: String, sz: Vector2) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.custom_minimum_size = sz
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not path.is_empty():
+		tr.texture = _load_ui_tex(path)
+		tr.visible = tr.texture != null
+	else:
+		tr.visible = false
+	return tr
+
+
+func _get_skill_strip_path(wid: int) -> String:
+	match wid:
+		0: return "res://assets/ui/skills/icons_skills_katana.png"
+		1: return "res://assets/ui/skills/icons_skills_scepter.png"
+		2: return "res://assets/ui/skills/icons_skills_spear.png"
+		3: return "res://assets/ui/skills/icons_skills_crossbow.png"
+		4: return "res://assets/ui/skills/icons_skills_rapier.png"
+		_: return ""
+
+
 func _refresh_skill_slots(hero: Node) -> void:
 	var keys: Array[String] = ["Q", "E", "R"]
+	if _potion_icon != null:
+		_potion_icon.visible = (not _is_rts_mode) and (_potion_icon.texture != null)
 	if _is_rts_mode:
 		for i in range(mini(3, _skill_slot_panels.size())):
+			if i < _skill_slot_icons.size():
+				_skill_slot_icons[i].visible = false
 			_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.15, 0.18, 0.72), Color(0.45, 0.48, 0.52, 0.45), 4))
 			_skill_slot_labels[i].text = "[%s] 魔法%d\n預留 --s" % [keys[i], i + 1]
 			_skill_slot_labels[i].modulate = Color(0.62, 0.65, 0.70, 0.85)
 		return
 
+	var strip_path: String = _get_skill_strip_path(_current_weapon_id)
 	var slots: Array = []
 	if is_instance_valid(hero) and hero.has_method("get_active_weapon_skill_slots"):
 		slots = hero.call("get_active_weapon_skill_slots") as Array
 
 	for i in range(mini(3, _skill_slot_panels.size())):
+		if i < _skill_slot_icons.size():
+			var ico_tex: AtlasTexture = _slice_ui_atlas(strip_path, i, 3) if not strip_path.is_empty() else null
+			_skill_slot_icons[i].texture = ico_tex
+			_skill_slot_icons[i].visible = ico_tex != null
 		if i < slots.size():
 			var info: Dictionary = slots[i] as Dictionary
 			var k: String = str(info.get("key", keys[i]))
@@ -1162,6 +1527,8 @@ func _refresh_skill_slots(hero: Node) -> void:
 			var is_ready: bool = bool(info.get("ready", rem <= 0.05))
 			var status_line: String = chg if ((hi or is_ready) and not chg.is_empty()) else ("%.1fs" % rem if rem > 0.05 else (chg if not chg.is_empty() else "就緒"))
 			_skill_slot_labels[i].text = "[%s] %s\n%s" % [k, sname, status_line]
+			if i < _skill_slot_icons.size():
+				_skill_slot_icons[i].modulate = Color(0.45, 0.45, 0.50, 0.75) if (rem > 0.05 and not hi) else Color.WHITE
 			if hi:
 				_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.32, 0.24, 0.08, 0.95), Color(1.0, 0.88, 0.30, 1.0), 4))
 				_skill_slot_labels[i].modulate = Color(1.0, 0.96, 0.70, 1.0)
@@ -1197,13 +1564,142 @@ func _refresh_weapon_panel() -> void:
 					_weapon_status_label.modulate = Color(1.0, 0.72, 0.45, 1.0)
 			else:
 				_weapon_status_label.modulate = Color.WHITE
+			_refresh_katana_hud(aw)
+			_refresh_scepter_hud(aw)
 			_refresh_spear_waltz_bar(aw)
 			_refresh_crossbow_vial_bar(aw)
+			_refresh_rapier_hud(aw)
 		else:
+			if _katana_hud_panel != null:
+				_katana_hud_panel.visible = false
+			if _scepter_hud_panel != null:
+				_scepter_hud_panel.visible = false
 			if _waltz_bar_panel != null:
 				_waltz_bar_panel.visible = false
 			if _vial_bar_panel != null:
 				_vial_bar_panel.visible = false
+			if _rapier_hud_panel != null:
+				_rapier_hud_panel.visible = false
+
+
+func _refresh_katana_hud(active_weapon: Variant) -> void:
+	if _katana_hud_panel == null:
+		return
+	if active_weapon == null or not is_instance_valid(active_weapon) or not active_weapon.has_method("get_weapon_resource_state"):
+		_katana_hud_panel.visible = false
+		return
+	var res: Dictionary = active_weapon.call("get_weapon_resource_state") as Dictionary
+	if str(res.get("resource_id", "")) != "qi_blade":
+		_katana_hud_panel.visible = false
+		return
+	_katana_hud_panel.visible = true
+	var qi: int = int(res.get("current", 0.0))
+	var extra: Dictionary = res.get("extra", {}) as Dictionary
+	var qi_timer: float = float(extra.get("timer", 0.0))
+	var charges: int = int(extra.get("rmb_charges", 0))
+	var max_chg: int = int(extra.get("rmb_max_charges", 3))
+	var rechg: float = float(extra.get("rmb_recharge_timer", 0.0))
+
+	for i in range(_katana_qi_icons.size()):
+		var frame_idx: int = 2 if qi >= 3 else (1 if i < qi else 0)
+		_katana_qi_icons[i].texture = _slice_ui_atlas("res://assets/ui/hud/hud_katana_qi_slot.png", frame_idx, 3)
+		_katana_qi_icons[i].visible = _katana_qi_icons[i].texture != null
+
+	for j in range(_katana_charge_icons.size()):
+		var pip_idx: int = 1 if j < charges else 0
+		_katana_charge_icons[j].texture = _slice_ui_atlas("res://assets/ui/hud/hud_katana_charge_pip.png", pip_idx, 2)
+		_katana_charge_icons[j].visible = _katana_charge_icons[j].texture != null
+
+	var qi_s: String = "氣刃 %d/3 (%.1fs)" % [qi, qi_timer] if qi > 0 else "氣刃 0/3"
+	var ch_s: String = "劍切 %d/%d" % [charges, max_chg] if charges >= max_chg else "劍切 %d/%d (%.1fs)" % [charges, max_chg, rechg]
+	_katana_hud_label.text = "%s | %s" % [qi_s, ch_s]
+	_katana_hud_label.modulate = Color(1.0, 0.78, 0.35, 1.0) if qi >= 3 else Color(0.95, 0.90, 0.88, 0.95)
+
+
+func _refresh_scepter_hud(active_weapon: Variant) -> void:
+	if _scepter_hud_panel == null:
+		return
+	if active_weapon == null or not is_instance_valid(active_weapon) or not active_weapon.has_method("get_weapon_resource_state"):
+		_scepter_hud_panel.visible = false
+		return
+	var res: Dictionary = active_weapon.call("get_weapon_resource_state") as Dictionary
+	if str(res.get("resource_id", "")) != "holy_energy":
+		_scepter_hud_panel.visible = false
+		return
+	_scepter_hud_panel.visible = true
+	var energy: float = float(res.get("current", 0.0))
+	var max_e: float = maxf(1.0, float(res.get("max", 100.0)))
+	var extra: Dictionary = res.get("extra", {}) as Dictionary
+	var av_timer: float = float(extra.get("avatar_timer", 0.0))
+	var av_ready: bool = extra.get("avatar_ready") == true
+	var sanc_timer: float = float(extra.get("sanctuary_timer", 0.0))
+
+	if _scepter_holy_bar != null:
+		_scepter_holy_bar.max_value = max_e
+		_scepter_holy_bar.value = max_e if av_timer > 0.0 else energy
+	if _scepter_avatar_frame != null:
+		_scepter_avatar_frame.visible = av_ready or av_timer > 0.0
+		_scepter_avatar_frame.modulate = Color(1.18, 1.08, 0.65, 1.0) if av_timer > 0.0 else Color(1.0, 0.95, 0.75, 0.78)
+	var minion_tint: Color = Color(1.18, 1.12, 0.72, 1.0) if (av_timer > 0.0 or sanc_timer > 0.0) else Color.WHITE
+	if _scepter_guardian_icon != null:
+		_scepter_guardian_icon.modulate = minion_tint
+	if _scepter_cleric_icon != null:
+		_scepter_cleric_icon.modulate = minion_tint
+
+	if av_timer > 0.0:
+		_scepter_hud_label.text = "★ 聖光化身 %.1fs" % av_timer
+		_scepter_hud_label.modulate = Color(1.0, 0.94, 0.42, 1.0)
+	elif av_ready:
+		_scepter_hud_label.text = "聖能 100/100 【就緒】"
+		_scepter_hud_label.modulate = Color(1.0, 0.88, 0.48, 1.0)
+	else:
+		_scepter_hud_label.text = "聖能 %.0f/%.0f" % [energy, max_e]
+		_scepter_hud_label.modulate = Color(0.95, 0.95, 0.98, 0.95)
+
+
+func _refresh_rapier_hud(active_weapon: Variant) -> void:
+	if _rapier_hud_panel == null:
+		return
+	if active_weapon == null or not is_instance_valid(active_weapon) or not active_weapon.has_method("get_weapon_resource_state"):
+		_rapier_hud_panel.visible = false
+		return
+	var res: Dictionary = active_weapon.call("get_weapon_resource_state") as Dictionary
+	if str(res.get("resource_id", "")) != "rapier_smoke_pierce":
+		_rapier_hud_panel.visible = false
+		return
+	_rapier_hud_panel.visible = true
+	var extra: Dictionary = res.get("extra", {}) as Dictionary
+	var q_chg: int = int(extra.get("q_charges", 0))
+	var q_max: int = int(extra.get("q_max_charges", 2))
+	var q_rech: float = float(extra.get("q_recharge", 0.0))
+	var in_smoke: bool = extra.get("in_smoke") == true
+	var hidden: bool = extra.get("smoke_hidden") == true
+	var marked: int = int(extra.get("marked_in_range", 0))
+
+	for i in range(_rapier_smoke_icons.size()):
+		var f_idx: int = 1 if i < q_chg else 0
+		_rapier_smoke_icons[i].texture = _slice_ui_atlas("res://assets/ui/hud/hud_rapier_smoke_charge.png", f_idx, 2)
+		_rapier_smoke_icons[i].visible = _rapier_smoke_icons[i].texture != null
+
+	if _rapier_stealth_eye != null:
+		_rapier_stealth_eye.visible = _rapier_stealth_eye.texture != null
+		if hidden:
+			_rapier_stealth_eye.modulate = Color(1.15, 0.85, 1.30, 1.0)
+		elif in_smoke:
+			_rapier_stealth_eye.modulate = Color(0.95, 0.72, 1.0, 0.65)
+		else:
+			_rapier_stealth_eye.modulate = Color(0.45, 0.45, 0.52, 0.45)
+
+	if _rapier_pierce_icon != null:
+		var p_idx: int = 2 if marked >= 3 else (1 if marked >= 1 else 0)
+		_rapier_pierce_icon.texture = _slice_ui_atlas("res://assets/ui/hud/hud_rapier_pierce_mark.png", p_idx, 3)
+		_rapier_pierce_icon.visible = _rapier_pierce_icon.texture != null
+		_rapier_pierce_icon.modulate = Color.WHITE if marked > 0 else Color(0.55, 0.55, 0.62, 0.65)
+
+	var smk_s: String = "煙霧 %d/%d" % [q_chg, q_max] if q_chg >= q_max else "煙霧 %d/%d (%.1fs)" % [q_chg, q_max, q_rech]
+	var st_s: String = " | 隱匿" if hidden else (" | 現形" if in_smoke else "")
+	_rapier_hud_label.text = "%s%s | 可爆 %d 隻" % [smk_s, st_s, marked]
+	_rapier_hud_label.modulate = Color(0.92, 0.76, 1.0, 1.0) if (hidden or marked > 0) else Color(0.86, 0.88, 0.94, 0.92)
 
 
 func _refresh_spear_waltz_bar(active_weapon: Variant) -> void:
@@ -1221,11 +1717,17 @@ func _refresh_spear_waltz_bar(active_weapon: Variant) -> void:
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	var cur_idx: int = int(extra.get("index", 0))
 	var beat3_perfect: bool = bool(extra.get("beat3_perfect", false))
+	if _waltz_beat3_perfect_ring != null:
+		_waltz_beat3_perfect_ring.visible = beat3_perfect and (_waltz_beat3_perfect_ring.texture != null)
 	var beat_names: Array[String] = ["1 快刺", "2 180°橫掃", "3 ★終結長突"]
 	for i in range(mini(3, _waltz_cell_panels.size())):
 		var is_climax: bool = (i == 2)
 		var is_curr: bool = (i == cur_idx)
 		var is_past: bool = (i < cur_idx)
+		if i < _waltz_cell_icons.size():
+			var b_idx: int = 2 if (is_climax and (is_curr or beat3_perfect)) else (1 if is_curr else 0)
+			_waltz_cell_icons[i].texture = _slice_ui_atlas("res://assets/ui/hud/hud_spear_waltz_beats.png", b_idx, 3)
+			_waltz_cell_icons[i].visible = _waltz_cell_icons[i].texture != null
 		var cell: PanelContainer = _waltz_cell_panels[i]
 		var lbl: Label = _waltz_cell_labels[i]
 		if is_curr:
@@ -1267,6 +1769,28 @@ func _refresh_crossbow_vial_bar(active_weapon: Variant) -> void:
 	_vial_bar_panel.visible = true
 	var extra: Dictionary = res.get("extra", {}) as Dictionary
 	var cur_alch: int = int(extra.get("alchemy", 2))
+	var ammo_type: int = int(extra.get("ammo_type", 0))
+	var is_aiming: bool = extra.get("is_aiming") == true
+	var p_ammo: int = int(extra.get("pierce_ammo", 0))
+	var p_max: int = int(extra.get("pierce_max", 5))
+	var s_ammo: int = int(extra.get("shotgun_ammo", 0))
+	var s_max: int = int(extra.get("shotgun_max", 2))
+	var cur_ammo: int = p_ammo if ammo_type == 0 else s_ammo
+	var cur_max: int = p_max if ammo_type == 0 else s_max
+	for ai in range(_xbow_ammo_pips.size()):
+		if ai < cur_max:
+			var filled: bool = ai < cur_ammo
+			var pip_f: int = 0 if not filled else (3 if is_aiming else (1 if ammo_type == 0 else 2))
+			_xbow_ammo_pips[ai].texture = _slice_ui_atlas("res://assets/ui/hud/hud_xbow_ammo_pips.png", pip_f, 4)
+			_xbow_ammo_pips[ai].visible = _xbow_ammo_pips[ai].texture != null
+		else:
+			_xbow_ammo_pips[ai].visible = false
+	if _xbow_ammo_label != null:
+		_xbow_ammo_label.text = ("貫穿 %d/%d" % [p_ammo, p_max]) if ammo_type == 0 else ("霰彈 %d/%d" % [s_ammo, s_max])
+	if _xbow_roll_empower_icon != null:
+		var roll_emp: bool = active_weapon.get("_roll_reload_pierce_empowered") == true
+		_xbow_roll_empower_icon.visible = roll_emp and (_xbow_roll_empower_icon.texture != null)
+
 	var cd_max: float = maxf(0.1, float(extra.get("vial_cd_max", 4.0)))
 	var cds: Dictionary = extra.get("vial_cds", {}) as Dictionary
 	# 順序：火(2) / 毒(0) / 冰(1)
@@ -1279,6 +1803,8 @@ func _refresh_crossbow_vial_bar(active_weapon: Variant) -> void:
 		var d: Dictionary = defs[i]
 		var rem: float = float(cds.get(str(d["key"]), 0.0))
 		var is_sel: bool = (cur_alch == int(d["alch"]))
+		if i < _vial_cell_select_frames.size():
+			_vial_cell_select_frames[i].visible = is_sel and (_vial_cell_select_frames[i].texture != null)
 		var cell: PanelContainer = _vial_cell_panels[i]
 		var mask: ColorRect = _vial_cell_masks[i]
 		var lbl: Label = _vial_cell_labels[i]
@@ -1318,8 +1844,11 @@ func _refresh_top_right_and_boss() -> void:
 		_boss_panel.visible = true
 		var bhp: float = float(boss.get("current_hp"))
 		var bmax: float = float(boss.get("effective_max_hp"))
-		var enrage: String = "  【狂暴 CD×0.65】" if bhp <= bmax * 0.5 else ""
-		_boss_title_label.text = "戰場首領：腐化守將%s" % enrage
+		if boss.has_method("get_boss_hud_title"):
+			_boss_title_label.text = str(boss.call("get_boss_hud_title"))
+		else:
+			var enrage: String = "  【狂暴 CD×0.65】" if bhp <= bmax * 0.5 else ""
+			_boss_title_label.text = "戰場首領：腐化守將%s" % enrage
 		_boss_hp_bar.max_value = maxf(1.0, bmax)
 		_boss_hp_bar.value = bhp
 		(_boss_hp_bar.get_meta("lbl") as Label).text = "%.0f / %.0f" % [bhp, bmax]

@@ -5,7 +5,7 @@ extends WeaponBase
 ## - 右鍵：劍切（CD 4.0s / 耐力 15.0，3.0m 突進看破 → 1.0s 真實時間無敵霸體、自動三段斬、+9 共鳴、+1 氣刃）
 ## - Q：飛燕斬（CD 4.0s / 耐力 15.0，2.5m 內有敵才後跳，每層氣刃 +1 道獨立 hit_targets 飛行斬擊）
 ## - E：飛梭斬（CD 8.0s / 耐力 15.0，0～2.0s 蓄力；3 層氣刃 0s 滿蓄瞬發；hit_counts 單目標上限 3 刀、第 2/3 刀 0.5x）
-## - R：居合單體斬（CD 10.0s / 耐力 20.0，5.0m×1.8m 窄線最近單體；0.30s 看破返還 +1 氣刃並免費追加 1.4x 歸鞘斬）
+## - R：居合單體斬（CD 10.0s / 耐力 20.0，5.0m×1.8m 窄線最近單體；0.35s 看破返還 +1 氣刃並免費追加 1.4x 歸鞘斬）
 ## - 氣刃（上限 3 層 / 15.0s / 切離清空）：Q/E/R 消耗全部氣刃，無視且不重設原 CD、固定 0 耐力且無視 stamina<=0。
 
 ## 氣刃系統（乘算 Engine.time_scale；切離武士刀強制清空）
@@ -84,7 +84,7 @@ func tick_background(delta: float) -> void:
 
 
 func _tick_rmb_charges(delta: float) -> void:
-	if is_instance_valid(hero) and bool(hero.get("debug_no_cooldown")):
+	if is_instance_valid(hero) and hero.get("debug_no_cooldown") == true:
 		rmb_charges = rmb_max_charges
 		rmb_recharge_timer = 0.0
 		return
@@ -244,7 +244,7 @@ func _try_start_light_attack() -> void:
 
 ## 右鍵：劍切（3 次充能制，單次充能 4.0s / 耐力 15.0 / 3.0m 突進全程看破）
 func _try_start_foresight_cut() -> void:
-	var no_cd: bool = is_instance_valid(hero) and bool(hero.get("debug_no_cooldown"))
+	var no_cd: bool = is_instance_valid(hero) and hero.get("debug_no_cooldown") == true
 	if not no_cd and rmb_charges <= 0:
 		return
 	var cost: float = data.get_skill_stamina("rmb", 15.0)
@@ -261,7 +261,8 @@ func _try_start_foresight_cut() -> void:
 	_move_dir_locked = get_hero_aim_dir()
 	_move_hit_fired = false
 	var dur: float = data.get_duration("rmb_dash", 0.42)
-	_foresight_window_timer = dur
+	var min_win: float = data.get_param("iai_foresight_window", 0.35)
+	_foresight_window_timer = maxf(dur, min_win)
 	_foresight_consumed = false
 	_foresight_source_move = "foresight_cut"
 	start_action("foresight_cut", &"katana_foresight_cut", dur, true, false)
@@ -381,7 +382,7 @@ func _launch_shuttle_dash() -> void:
 	is_invincible_action = true
 
 
-## R：居合單體斬（CD 10.0s / 耐力 20.0；5.0m×寬 1.8m 最近單體；0.30s 看破返還 +1 氣刃＋免費歸鞘斬 1.4x）
+## R：居合單體斬（CD 10.0s / 耐力 20.0；5.0m×寬 1.8m 最近單體；0.35s 看破返還 +1 氣刃＋免費歸鞘斬 1.4x）
 func _try_start_iai_single_slash() -> void:
 	var use_qi: bool = qi_blade_stacks >= 1
 	if not use_qi:
@@ -418,8 +419,8 @@ func _try_start_iai_single_slash() -> void:
 	_iai_pending_return = false
 	_iai_return_target = _iai_locked_target
 
-	# 拔刀起始 0.30s（真實時間）具看破窗
-	_foresight_window_timer = data.get_param("iai_foresight_window", 0.30)
+	# 拔刀起始 0.35s（真實時間）具看破窗
+	_foresight_window_timer = data.get_param("iai_foresight_window", 0.35)
 	_foresight_consumed = false
 	_foresight_source_move = "iai_slash"
 

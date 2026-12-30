@@ -67,6 +67,8 @@ func setup(p_role: String, p_weapon: WeaponScepterShield, p_hero: CharacterBody3
 	role = p_role
 	owner_weapon = p_weapon
 	hero = p_hero
+	# 依體型階級表同步腳底光圈半徑（聖盾近衛 1.8x -> 0.58m / 祈光教士 1.25x -> 0.42m）
+	collision_radius = 0.58 if role == "guardian" else 0.42
 	name = "ScepterGuardian" if role == "guardian" else "ScepterCleric"
 	add_to_group("weapon_minions")
 	_build_visuals()
@@ -556,9 +558,14 @@ func _build_ground_facing_indicator() -> void:
 
 func _play_anim(anim_name: StringName) -> void:
 	if is_instance_valid(_sprite_3d) and _sprite_3d.sprite_frames != null:
-		if _sprite_3d.sprite_frames.has_animation(anim_name):
-			if _sprite_3d.animation != anim_name:
-				_sprite_3d.play(anim_name)
+		var target_anim: StringName = anim_name
+		if not _sprite_3d.sprite_frames.has_animation(target_anim):
+			if _sprite_3d.sprite_frames.has_animation(&"attack"):
+				target_anim = &"attack"
+			else:
+				return
+		if _sprite_3d.animation != target_anim or not _sprite_3d.is_playing():
+			_sprite_3d.play(target_anim)
 
 
 func _build_visuals() -> void:
@@ -566,22 +573,34 @@ func _build_visuals() -> void:
 	_visual_root.name = "VisualRoot"
 	add_child(_visual_root)
 
-	# 優先偵測正式精靈圖目錄 res://assets/minions/<id>/，若尚未放入則自動使用金白 3D Placeholder
-	var folder: String = "res://assets/minions/scepter_guardian" if role == "guardian" else "res://assets/minions/scepter_cleric"
-	var frames_path: String = "%s/%s_frames.tres" % [folder, "scepter_guardian" if role == "guardian" else "scepter_cleric"]
-	if ResourceLoader.exists(frames_path):
-		var sf: SpriteFrames = load(frames_path) as SpriteFrames
-		if sf != null:
-			_sprite_3d = AnimatedSprite3D.new()
-			_sprite_3d.sprite_frames = sf
+	# 優先載入新版像素動作集橫條圖（res://assets/minions/<id>/{Idle,Run,Attack,Die}.png，自動套用體型比例表 1.8x / 1.25x），
+	# 僅於橫條圖缺檔時才退回舊版 *_frames.tres 或金白 3D Placeholder
+	var minion_id: String = "scepter_guardian" if role == "guardian" else "scepter_cleric"
+	var folder: String = "res://assets/minions/%s" % minion_id
+	var frames_path: String = "%s/%s_frames.tres" % [folder, minion_id]
+	var sf: SpriteFrames = null
+	var use_strip_alignment: bool = false
+	if TinySwordsSpriteFactory.has_minion_sprite_frames(minion_id):
+		sf = TinySwordsSpriteFactory.get_minion_sprite_frames(minion_id)
+		use_strip_alignment = true
+	elif ResourceLoader.exists(frames_path):
+		sf = load(frames_path) as SpriteFrames
+	if sf != null:
+		_sprite_3d = AnimatedSprite3D.new()
+		_sprite_3d.sprite_frames = sf
+		if use_strip_alignment:
+			var metrics: Dictionary = TinySwordsSpriteFactory.get_unit_sprite_metrics(minion_id, minion_id)
+			_sprite_3d.pixel_size = float(metrics.get("pixel_size", 0.0115))
+			_sprite_3d.position = Vector3(0.0, float(metrics.get("foot_y", 0.50)), 0.0)
+		else:
 			_sprite_3d.pixel_size = 0.0065
 			_sprite_3d.position = Vector3(0.0, 0.92, 0.0)
-			_sprite_3d.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-			_sprite_3d.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
-			_visual_root.add_child(_sprite_3d)
-			_play_anim(&"idle")
-			_add_name_label()
-			return
+		_sprite_3d.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		_sprite_3d.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		_visual_root.add_child(_sprite_3d)
+		_play_anim(&"idle")
+		_add_name_label()
+		return
 
 	# 金白聖光 3D Placeholder（清晰區分近衛塔盾與教士光輪）
 	_placeholder_root = Node3D.new()

@@ -15,11 +15,16 @@ signal statuses_changed()
 const TICK_INTERVAL: float = 0.5
 const ICE_DR_WINDOW: float = 8.0
 const DEFAULT_ALCHEMY_REACTION_COOLDOWN: float = 3.0
+const INDEPENDENT_STACK_MAX: int = 5
+const INDEPENDENT_STACK_DURATION: float = 2.0
+const STONE_BREAK_HOT_PCT_PER_TICK: float = 0.01     # 每層 +2% Max HP / s => 每 0.5s 跳 +1.0% Max HP
+const STONE_EXPLODE_DOT_PCT_PER_TICK: float = 0.005  # 每層 -1% Max HP / s => 每 0.5s 跳 -0.5% Max HP
 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
 	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "armor_break",
-	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_40", "freeze", "stun"
+	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_40", "slime_snare",
+	"stone_explode_dot", "freeze", "stun"
 ]
 
 ## 核心狀態基準預設值（對齊企劃書 5.4 / 5.5 / 7.2 節與破坦法師 DoT 規範）
@@ -36,7 +41,8 @@ const DEFAULT_SPECS: Dictionary = {
 	"black_powder":       {"duration": 6.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"pierce_mark":        {"duration": 8.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"chill":              {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
-	"slow_40":            {"duration": 2.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"slow_40":            {"duration": 2.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"slime_snare":        {"duration": 1.2,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"stun":               {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"potion_hot":         {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 11.25, "is_negative": false},
@@ -61,6 +67,12 @@ const DEFAULT_SPECS: Dictionary = {
 ## 進行中狀態：status_id -> Dictionary{remaining, duration, tick_damage, tick_heal, intensity, is_negative}
 var active_statuses: Dictionary = {}
 
+## 獨立計時疊層狀態（石怪／黏液巨人專屬）：status_id -> Array[float]（各層剩餘秒數獨立倒數，上限 5 層，滿層覆蓋最短剩餘時間層）
+var independent_stacks: Dictionary = {
+	"stone_break_hot": [],
+	"stone_explode_dot": [],
+}
+
 ## 冰控 8.0s 遞減追蹤
 var ice_dr_count: int = 0
 var ice_dr_timer: float = 0.0
@@ -69,6 +81,7 @@ var ice_dr_timer: float = 0.0
 var alchemy_reaction_cooldown: float = 0.0
 
 var _tick_accumulator: float = 0.0
+var _indep_tick_accumulator: float = 0.0
 
 
 func _process(delta: float) -> void:
@@ -81,6 +94,9 @@ func _process(delta: float) -> void:
 
 	if alchemy_reaction_cooldown > 0.0:
 		alchemy_reaction_cooldown = maxf(0.0, alchemy_reaction_cooldown - delta)
+
+	# 獨立計時 5 層狀態（破石 HoT / 爆石 DoT）即使 active_statuses 為空亦須正常倒數與 0.5s 結算
+	_tick_independent_stacks(delta)
 
 	if active_statuses.is_empty():
 		_tick_accumulator = 0.0
@@ -193,13 +209,113 @@ func remove_status(status_id: String) -> void:
 func clear_all() -> void:
 	var ids: Array = active_statuses.keys()
 	active_statuses.clear()
+	for k in independent_stacks.keys():
+		(independent_stacks[k] as Array).clear()
 	ice_dr_count = 0
 	ice_dr_timer = 0.0
 	alchemy_reaction_cooldown = 0.0
 	_tick_accumulator = 0.0
+	_indep_tick_accumulator = 0.0
 	for id in ids:
 		status_removed.emit(id as String)
 	statuses_changed.emit()
+
+
+## 新增一層獨立計時狀態（stone_break_hot / stone_explode_dot）：
+## - 嚴禁重置既有任何一層之剩餘時間。
+## - 達 max_stacks (5) 上限時，統一覆蓋剩餘時間最短的那一層。
+func add_independent_stack(
+	status_id: String,
+	duration: float = INDEPENDENT_STACK_DURATION,
+	max_stacks: int = INDEPENDENT_STACK_MAX,
+	target_invincible: bool = false
+) -> int:
+	var is_neg: bool = status_id in NEGATIVE_STATUSES
+	if target_invincible and is_neg:
+		return get_independent_stack_count(status_id)
+	if not independent_stacks.has(status_id):
+		independent_stacks[status_id] = []
+	var arr: Array = independent_stacks[status_id] as Array
+	var dur: float = maxf(0.1, duration)
+	if arr.size() < max_stacks:
+		arr.append(dur)
+	else:
+		var min_idx: int = 0
+		var min_rem: float = float(arr[0])
+		for i in range(1, arr.size()):
+			var rem_i: float = float(arr[i])
+			if rem_i < min_rem:
+				min_rem = rem_i
+				min_idx = i
+		arr[min_idx] = dur
+	status_applied.emit(status_id, dur)
+	statuses_changed.emit()
+	return arr.size()
+
+
+func get_independent_stack_count(status_id: String) -> int:
+	if not independent_stacks.has(status_id):
+		return 0
+	return (independent_stacks[status_id] as Array).size()
+
+
+func get_independent_stack_timers(status_id: String) -> Array[float]:
+	var res: Array[float] = []
+	if independent_stacks.has(status_id):
+		for v in (independent_stacks[status_id] as Array):
+			res.append(float(v))
+	return res
+
+
+func _tick_independent_stacks(delta: float) -> void:
+	var hot_arr: Array = independent_stacks.get("stone_break_hot", []) as Array
+	var dot_arr: Array = independent_stacks.get("stone_explode_dot", []) as Array
+	if hot_arr.is_empty() and dot_arr.is_empty():
+		_indep_tick_accumulator = 0.0
+		return
+
+	# 1. 對齊 0.5s 週期結算（乘算 Engine.time_scale，RTS 0.1x 同步）
+	_indep_tick_accumulator += delta
+	while _indep_tick_accumulator >= TICK_INTERVAL:
+		_indep_tick_accumulator -= TICK_INTERVAL
+		var owner_max_hp: float = _resolve_owner_max_hp()
+		if not hot_arr.is_empty():
+			var heal_amt: float = owner_max_hp * STONE_BREAK_HOT_PCT_PER_TICK * float(hot_arr.size())
+			if heal_amt > 0.0:
+				hot_tick.emit("stone_break_hot", heal_amt)
+		if not dot_arr.is_empty():
+			var dmg_amt: float = owner_max_hp * STONE_EXPLODE_DOT_PCT_PER_TICK * float(dot_arr.size())
+			if dmg_amt > 0.0:
+				dot_tick.emit("stone_explode_dot", dmg_amt)
+
+	# 2. 各層獨立倒數並移除過期層
+	var changed: bool = false
+	for sid in ["stone_break_hot", "stone_explode_dot"]:
+		var arr: Array = independent_stacks.get(sid, []) as Array
+		for i in range(arr.size() - 1, -1, -1):
+			var next_rem: float = float(arr[i]) - delta
+			if next_rem <= 0.0:
+				arr.remove_at(i)
+				changed = true
+				if arr.is_empty():
+					status_removed.emit(sid)
+			else:
+				arr[i] = next_rem
+	if changed:
+		statuses_changed.emit()
+
+
+func _resolve_owner_max_hp() -> float:
+	var p: Node = get_parent()
+	if p == null or not is_instance_valid(p):
+		return 100.0
+	var eff: Variant = p.get("effective_max_hp")
+	if eff != null and float(eff) > 0.0:
+		return float(eff)
+	var mhp: Variant = p.get("max_hp")
+	if mhp != null and float(mhp) > 0.0:
+		return float(mhp)
+	return 100.0
 
 
 func can_trigger_alchemy_reaction() -> bool:
@@ -272,7 +388,7 @@ func is_hard_cc_locked() -> bool:
 	return active_statuses.has("stun") or active_statuses.has("freeze")
 
 
-## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、物理緩速 slow_40 -40%、加速 +25%
+## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、物理緩速 slow_40 -40%、黏液池 slime_snare -55%、加速 +25%
 func get_move_speed_multiplier() -> float:
 	var mult: float = 1.0
 	if active_statuses.has("chill"):
@@ -281,9 +397,16 @@ func get_move_speed_multiplier() -> float:
 	if active_statuses.has("slow_40"):
 		var slow_scale: float = clampf(float(active_statuses["slow_40"]["intensity"]), 0.1, 1.5)
 		mult *= maxf(0.2, 1.0 - 0.40 * slow_scale)
+	if active_statuses.has("slime_snare"):
+		mult *= 0.45
 	if active_statuses.has("haste"):
 		mult *= 1.25
 	return maxf(0.2, mult)
+
+
+## 白絲黏液池壓制閃避（供 HeroController.try_dodge 查詢）
+func is_dodge_suppressed() -> bool:
+	return active_statuses.has("slime_snare")
 
 
 ## 攻速倍率：冰緩 -25%（遞減半效時 -12.5%）、加速 +25%
@@ -359,6 +482,14 @@ func get_active_status_summary() -> String:
 			parts.append("%s×%d(%.1fs)" % [status_id, st_cnt, rem])
 		else:
 			parts.append("%s(%.1fs)" % [status_id, rem])
+	for sid in ["stone_break_hot", "stone_explode_dot"]:
+		var arr: Array = independent_stacks.get(sid, []) as Array
+		if not arr.is_empty():
+			var max_rem: float = 0.0
+			for v in arr:
+				max_rem = maxf(max_rem, float(v))
+			var label: String = "破石HoT" if sid == "stone_break_hot" else "爆石DoT"
+			parts.append("%s×%d(%.1fs)" % [label, arr.size(), max_rem])
 	if alchemy_reaction_cooldown > 0.0:
 		parts.append("鍊金CD(%.1fs)" % alchemy_reaction_cooldown)
 	return "None" if parts.is_empty() else ", ".join(parts)
@@ -367,7 +498,9 @@ func get_active_status_summary() -> String:
 ## 臨時狀態疊色提示（供主角與所有 AI 單位共用，不覆寫原始立繪材質；待 docs/vfx_todo.md 補齊正式特效後可替換）
 ## 無任何狀態時回傳 Color.WHITE 自動還原。
 func get_temporary_modulate_tint() -> Color:
-	if active_statuses.is_empty():
+	var has_indep_hot: bool = get_independent_stack_count("stone_break_hot") > 0
+	var has_indep_dot: bool = get_independent_stack_count("stone_explode_dot") > 0
+	if active_statuses.is_empty() and not has_indep_hot and not has_indep_dot:
 		return Color.WHITE
 	# 優先權：硬控場（冰凍／暈眩） > 持續負面（燃燒／中毒／冰緩） > 增益（冰霜護甲／恢復／加速／增幅）
 	if active_statuses.has("freeze"):
@@ -406,6 +539,12 @@ func get_temporary_modulate_tint() -> Color:
 		return Color(0.82, 1.18, 0.85, 1.0)
 	if active_statuses.has("haste"):
 		return Color(1.18, 1.15, 0.82, 1.0)
+	if active_statuses.has("slime_snare"):
+		return Color(0.92, 0.96, 1.05, 1.0)
+	if has_indep_dot:
+		return Color(1.26, 0.62, 0.62, 1.0)
+	if has_indep_hot:
+		return Color(0.78, 1.24, 0.88, 1.0)
 	if active_statuses.has("empower"):
 		return Color(1.22, 0.88, 0.75, 1.0)
 	return Color.WHITE

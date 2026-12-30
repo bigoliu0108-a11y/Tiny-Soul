@@ -106,6 +106,9 @@ var dodge_dir: Vector3 = Vector3.RIGHT
 var potion_stiff_timer: float = 0.0
 var hurt_timer: float = 0.0
 var hurt_flash_timer: float = 0.0
+var _using_hero_wide_sheet: bool = false
+var _hero_wide_offset_x: float = 96.0
+var _hero_wide_offset_y: float = 131.0
 var hitstun_icd_timer: float = 0.0              # 受擊硬直免疫冷卻（隨 Engine.time_scale 倒數）
 var invincible_timer: float = 0.0               # 閃避無敵（隨 time_scale）
 var realtime_invincible_timer: float = 0.0      # 看破／精準格擋 1.0s 真實時間無敵霸體
@@ -135,7 +138,16 @@ func _ready() -> void:
 		hurtbox.collision_mask = 0
 
 	if is_instance_valid(visual_sprite):
-		visual_sprite.pixel_size = 0.007
+		if TinySwordsSpriteFactory.has_hero_wide_sprite_frames():
+			visual_sprite.sprite_frames = TinySwordsSpriteFactory.get_hero_wide_sprite_frames()
+			_using_hero_wide_sheet = true
+		var hero_metrics: Dictionary = TinySwordsSpriteFactory.get_hero_sprite_metrics()
+		visual_sprite.pixel_size = float(hero_metrics.get("pixel_size", 0.00785))
+		visual_sprite.position.y = float(hero_metrics.get("foot_y", 0.0))
+		if _using_hero_wide_sheet:
+			_hero_wide_offset_x = float(hero_metrics.get("offset_x", 96.0))
+			_hero_wide_offset_y = float(hero_metrics.get("offset_y", 131.0))
+			visual_sprite.offset = Vector2(_hero_wide_offset_x, _hero_wide_offset_y)
 		visual_sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		visual_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		visual_sprite.play(&"idle")
@@ -778,10 +790,31 @@ func is_weapon_stun_immune() -> bool:
 	return active_weapon != null and active_weapon.is_stun_immune_active()
 
 
+func _resolve_hero_anim_name(anim_name: StringName) -> StringName:
+	if not is_instance_valid(visual_sprite) or visual_sprite.sprite_frames == null:
+		return anim_name
+	if visual_sprite.sprite_frames.has_animation(anim_name):
+		return anim_name
+	var s: String = String(anim_name)
+	if s.begins_with("katana_"):
+		return &"katana_attack"
+	if s.begins_with("scepter_"):
+		return &"scepter_attack"
+	if s.begins_with("spear_"):
+		return &"spear_attack"
+	if s.begins_with("xbow_") or s.begins_with("crossbow_"):
+		return &"crossbow_attack"
+	if s.begins_with("rapier_"):
+		return &"rapier_attack"
+	return &"idle"
+
+
 func play_weapon_animation(anim_name: StringName) -> void:
 	if is_instance_valid(visual_sprite) and visual_sprite.sprite_frames != null:
-		if visual_sprite.sprite_frames.has_animation(anim_name):
-			visual_sprite.play(anim_name)
+		var resolved: StringName = _resolve_hero_anim_name(anim_name)
+		if visual_sprite.sprite_frames.has_animation(resolved):
+			visual_sprite.stop()
+			visual_sprite.play(resolved)
 
 
 func can_roll_cancel_hitstun() -> bool:
@@ -810,6 +843,9 @@ func _is_heavy_interrupt_packet(packet: DamagePacket) -> bool:
 func try_dodge() -> bool:
 	var from_hurt_cancel: bool = can_roll_cancel_hitstun()
 	if current_state not in [HeroState.IDLE, HeroState.MOVE] and not from_hurt_cancel:
+		return false
+	if is_instance_valid(status_manager) and status_manager.is_dodge_suppressed():
+		GameEvents.counter_triggered.emit("黏液壓制!", global_position + Vector3(0.0, 2.0, 0.0))
 		return false
 	if not spend_stamina(DODGE_STAMINA_COST):
 		return false
@@ -1100,7 +1136,11 @@ func _update_visuals() -> void:
 			elif aim_dir.x > 0.01:
 				visual_sprite.flip_h = false
 
-		var target_anim: StringName = _get_desired_animation()
+		# 寬幅 512×320 偏左 Pivot (x=160) 動態鏡像補償：確保左右翻轉時角色腳底站立點完全不瞬移
+		if _using_hero_wide_sheet:
+			visual_sprite.offset = Vector2(-_hero_wide_offset_x if visual_sprite.flip_h else _hero_wide_offset_x, _hero_wide_offset_y)
+
+		var target_anim: StringName = _resolve_hero_anim_name(_get_desired_animation())
 		if visual_sprite.animation != target_anim or (not visual_sprite.is_playing() and target_anim in [&"idle", &"run", &"stunned"]):
 			visual_sprite.play(target_anim)
 

@@ -30,6 +30,9 @@ const ASSASSIN_AMBUSH_ABORT_CD: float = 2.0
 @export var swarm_standoff_buffer: float = 1.15       # 外圈待機額外緩衝距離（公尺）
 ## 破坦法師（腐化術士／聖焰法師）百分比 DoT 單跳傷害上限（預設 30.0，每 0.5s 結算 = 首領上限 60 DPS）
 @export var max_dot_tick_damage: float = 30.0
+## 盾兵／腐化盾兵「反圍毆被動」：每有 1 名敵方近戰貼身，受到基礎小兵傷害額外減免 10%（上限 40%，DoT 不適用）
+@export var shield_anti_swarm_dr_per_melee: float = 0.10
+@export var shield_anti_swarm_dr_cap: float = 0.40
 
 var collision_radius: float = 0.35
 var collision_tier: int = 1
@@ -153,6 +156,7 @@ var _hp_bar_fill: MeshInstance3D = null
 var _stun_bar_fill: MeshInstance3D = null
 var _rvo_velocity: Vector3 = Vector3.ZERO
 var _has_rvo_velocity: bool = false
+var _stone_slime_behavior: StoneSlimeBossBehavior = null
 
 @onready var body_col: CollisionShape3D = $CollisionShape3D
 @onready var hurtbox: Area3D = $Hurtbox
@@ -256,6 +260,10 @@ func _ready() -> void:
 		_is_stealth_standby = true
 		_isolated_stealth_timer = 0.0
 		_ambush_flank_sign = 1.0 if (get_instance_id() % 2 == 0) else -1.0
+	if data.unit_id == "boss_stone_slime":
+		_stone_slime_behavior = StoneSlimeBossBehavior.new()
+		add_child(_stone_slime_behavior)
+		_stone_slime_behavior.setup(self)
 
 	GameEvents.ground_aoe_spawned.connect(_on_ground_aoe_spawned)
 	if data.is_boss:
@@ -415,9 +423,18 @@ func _physics_process(delta: float) -> void:
 	if hard_cc:
 		current_state = AIState.DISABLED
 		_cancel_current_action()
+		if _stone_slime_behavior != null:
+			_stone_slime_behavior.on_interrupted()
 		_move_with_velocity(_compute_knockback_velocity())
 		_update_visuals()
 		return
+
+	# 雙階段石怪／黏液巨人專屬技能狀態驅動（保留技能 1～4 並於 HP <= 50% 解鎖 5、6）
+	if _stone_slime_behavior != null:
+		_stone_slime_behavior.tick(delta)
+		if _stone_slime_behavior.is_busy:
+			_update_visuals()
+			return
 
 	# 執行進行中的攻擊／技能動作（前搖／衝刺／多段刺擊）
 	if not _active_action_name.is_empty():
@@ -847,6 +864,9 @@ func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
 				_start_dash_attack("shield_charge", target, 0.72, 10.5, data.get_skill_float("shield_charge", "mult", 1.5), 1.5, 3.0)
 				_set_skill_cd("shield_charge")
 				return true
+		"boss_stone_slime":
+			if _stone_slime_behavior != null and _stone_slime_behavior.try_cast_skill(target, net_dist):
+				return true
 	return false
 
 
@@ -968,6 +988,10 @@ func _try_attack_or_skill(target: Node3D) -> void:
 				_set_skill_cd("heavy_cleave")
 				return
 
+		"boss_stone_slime":
+			if _stone_slime_behavior != null and _stone_slime_behavior.try_cast_skill(target, _compute_net_distance(target)):
+				return
+
 	# 2. 基礎普通攻擊（一般 1.0x；腐化狼 2.0x 攻速 / 0.6x 基礎傷害倍率；非首領敵軍附加錯峰）
 	if _basic_cd_timer <= 0.0:
 		var atk_speed: float = status_manager.get_attack_speed_multiplier() if is_instance_valid(status_manager) else 1.0
@@ -989,7 +1013,10 @@ func _skill_ready(skill_name: String) -> bool:
 
 func _set_skill_cd(skill_name: String) -> void:
 	var base_cd: float = data.get_skill_float(skill_name, "cd", 4.0)
-	# 首領「腐化守將」HP <= 50% effective_max_hp 時全技能冷卻 ×0.65（隨血量倍率同步縮放）
+	# 雙階段石怪／黏液巨人：統一套用集中常數 BOSS_CD_MULTIPLIER（預設 2.0x）
+	if data.unit_id == "boss_stone_slime":
+		base_cd *= StoneSlimeBossBehavior.BOSS_CD_MULTIPLIER
+	# 首領 HP <= 50% effective_max_hp 時全技能冷卻 ×0.65（隨血量倍率同步縮放）
 	if data.is_boss and current_hp <= effective_max_hp * 0.5:
 		base_cd *= 0.65
 	_skill_cooldowns[skill_name] = base_cd
@@ -1792,15 +1819,19 @@ func _deliver_melee_strike(mult: float, stun_m: float, kb: float, reach: float, 
 			t3.call("receive_damage", pkt)
 
 
-## 腐化刺兵專屬「近距離貫穿尖刺（隔山打牛）」：
-## 主目標 1.2x 傷；主目標身後直線／窄扇形範圍內最多 4 名敵人受到 1.4x 貫穿傷害，附清楚尖刺貫穿線條特效
+## 腐化刺兵專屬「隔山打牛・背後扇形散射 4 發骨刺投射物」：
+## - 命中前排主目標（特別是我方盾兵）造成 primary_mult (預設 1.2x) 近戰傷害。
+## - 從主目標「背後（攻擊延伸側）」生成 4 發獨立飛行骨刺／毒綠投射物，朝攻擊延伸方向呈 54° 扇形散射
+##   （優先鎖定後方扇形內最多 4 名遠程／後排目標，不足則補齊均分扇形角度）。
+## - 單發投射物傷害倍率 pierce_mult (預設 1.4x) 與冷卻 cd (預設 1.8s) 均可於 resources/units/enemy_lancer.tres 微調。
 func _deliver_pierce_spike() -> void:
 	var target_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
 	var primary_mult: float = data.get_skill_float("pierce_spike", "primary_mult", 1.2)
 	var pierce_mult: float = data.get_skill_float("pierce_spike", "pierce_mult", 1.4)
-	var max_pierce: int = int(data.get_skill_float("pierce_spike", "max_pierce_targets", 4.0))
-	var pierce_len: float = data.get_skill_float("pierce_spike", "pierce_length", 6.5)
-	var pierce_hw: float = data.get_skill_float("pierce_spike", "pierce_half_width", 1.2)
+	var proj_count: int = maxi(1, int(data.get_skill_float("pierce_spike", "projectile_count", 4.0)))
+	var fan_angle_deg: float = data.get_skill_float("pierce_spike", "fan_angle_deg", 54.0)
+	var proj_speed: float = data.get_skill_float("pierce_spike", "proj_speed", 16.5)
+	var proj_range: float = data.get_skill_float("pierce_spike", "proj_range", 9.5)
 	var stun_m: float = data.get_skill_float("pierce_spike", "stun_mult", 1.0)
 	var melee_reach: float = data.attack_range + 0.75
 
@@ -1816,7 +1847,7 @@ func _deliver_pierce_spike() -> void:
 		if not candidates.has(ft):
 			candidates.append(ft)
 
-	# 1. 鎖定主目標（優先 current_target 若在射程內，否則取前方最近敵人）
+	# 1. 鎖定前排主目標（優先 current_target 若在射程內，否則取前方最近敵人）
 	var primary: Node3D = null
 	if current_target != null and is_instance_valid(current_target) and current_target is Node3D:
 		var ct: Node3D = current_target as Node3D
@@ -1836,138 +1867,129 @@ func _deliver_pierce_spike() -> void:
 				best_d = nd
 				primary = c
 
+	if primary == null:
+		return
+
 	var spike_dir: Vector3 = _action_dir.normalized() if _action_dir.length_squared() > 0.001 else Vector3.LEFT
-	var origin_pt: Vector3 = global_position + spike_dir * 0.6
-	var pierced_positions: Array[Vector3] = []
+	var to_p := Vector3(primary.global_position.x - global_position.x, 0.0, primary.global_position.z - global_position.z)
+	if to_p.length_squared() > 0.01:
+		spike_dir = to_p.normalized()
 
-	if primary != null:
-		var to_p := Vector3(primary.global_position.x - global_position.x, 0.0, primary.global_position.z - global_position.z)
-		if to_p.length_squared() > 0.01:
-			spike_dir = to_p.normalized()
-		origin_pt = primary.global_position
+	# 主目標（如我方盾兵）承受主攻擊傷害
+	var p_pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, _get_effective_damage() * primary_mult, stun_m, true, 0.0)
+	p_pkt.set_source_position(global_position)
+	if primary.has_method("receive_damage"):
+		primary.call("receive_damage", p_pkt)
 
-		var p_pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, _get_effective_damage() * primary_mult, stun_m, true, 0.0)
-		p_pkt.set_source_position(global_position)
-		if primary.has_method("receive_damage"):
-			primary.call("receive_damage", p_pkt)
+	# 2. 計算主目標「背後（攻擊延伸側）」的投射物生成起點
+	var p_rad_v: Variant = primary.get("collision_radius")
+	var p_rad: float = float(p_rad_v) if p_rad_v != null else 0.45
+	var exit_origin: Vector3 = primary.global_position + spike_dir * (p_rad + 0.30)
 
-		# 2. 掃描主目標身後直線／窄扇形範圍（最多 4 名敵人，受 1.4x 貫穿傷害）
-		var rear_hits: Array[Dictionary] = []
-		for c in candidates:
-			if c == primary:
-				continue
-			var rel := Vector3(c.global_position.x - origin_pt.x, 0.0, c.global_position.z - origin_pt.z)
-			var along: float = rel.dot(spike_dir)
-			if along < -0.15 or along > pierce_len:
-				continue
-			var perp_vec: Vector3 = rel - spike_dir * along
-			var perp_dist: float = Vector2(perp_vec.x, perp_vec.z).length()
-			var tr_v: Variant = c.get("collision_radius")
-			var tr: float = float(tr_v) if tr_v != null else 0.45
-			var allowed_hw: float = pierce_hw + maxf(0.0, along) * 0.08 + tr
-			if perp_dist <= allowed_hw:
-				rear_hits.append({"node": c, "along": along})
+	# 3. 掃描主目標背後扇形區域內的後排單位（優先弓兵／遠程單位），最多鎖定 4 發方向
+	var rear_candidates: Array[Dictionary] = []
+	var detect_cos: float = cos(deg_to_rad(maxf(35.0, fan_angle_deg * 0.72)))
+	for c in candidates:
+		if c == primary:
+			continue
+		var rel := Vector3(c.global_position.x - exit_origin.x, 0.0, c.global_position.z - exit_origin.z)
+		var dist: float = rel.length()
+		if dist < 0.25 or dist > proj_range:
+			continue
+		var rdir: Vector3 = rel / dist
+		if spike_dir.dot(rdir) < detect_cos:
+			continue
+		var is_ranged_tgt: bool = false
+		var c_data: Variant = c.get("data")
+		if c_data != null:
+			var uid: String = str(c_data.get("unit_id"))
+			is_ranged_tgt = (c_data.get("is_ranged") == true) or uid == "ally_archer" or uid == "ally_holy_mage"
+		rear_candidates.append({
+			"dir": rdir,
+			"ranged_priority": 0 if is_ranged_tgt else 1,
+			"dist": dist,
+		})
 
-		rear_hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["along"]) < float(b["along"]))
-		var count: int = mini(max_pierce, rear_hits.size())
-		for i in range(count):
-			var tgt: Node3D = rear_hits[i]["node"] as Node3D
-			var r_pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, _get_effective_damage() * pierce_mult, stun_m, true, 0.0)
-			r_pkt.set_source_position(origin_pt)
-			r_pkt.hit_style = "crit"
-			if tgt.has_method("receive_damage"):
-				tgt.call("receive_damage", r_pkt)
-			pierced_positions.append(tgt.global_position)
+	rear_candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["ranged_priority"]) != int(b["ranged_priority"]):
+			return int(a["ranged_priority"]) < int(b["ranged_priority"])
+		return float(a["dist"]) < float(b["dist"])
+	)
 
-	_spawn_pierce_spike_vfx(global_position, origin_pt, spike_dir, pierce_len, pierced_positions)
+	var launch_dirs: Array[Vector3] = []
+	for rc in rear_candidates:
+		if launch_dirs.size() >= proj_count:
+			break
+		launch_dirs.append(rc["dir"] as Vector3)
+
+	# 若後方目標不足 4 名，剩餘發數依固定扇形角度均分補齊
+	var half_fan: float = fan_angle_deg * 0.5
+	var default_slots: Array[Vector3] = []
+	for i in range(proj_count):
+		var frac: float = 0.0 if proj_count <= 1 else (float(i) / float(proj_count - 1)) * 2.0 - 1.0
+		default_slots.append(spike_dir.rotated(Vector3.UP, deg_to_rad(frac * half_fan)).normalized())
+
+	for d_dir in default_slots:
+		if launch_dirs.size() >= proj_count:
+			break
+		var too_close: bool = false
+		for existing in launch_dirs:
+			if existing.dot(d_dir) > 0.992:
+				too_close = true
+				break
+		if not too_close:
+			launch_dirs.append(d_dir)
+	while launch_dirs.size() < proj_count:
+		launch_dirs.append(default_slots[launch_dirs.size() % default_slots.size()])
+
+	# 4. 生成 4 發獨立飛行骨刺／毒綠投射物（排除主目標防止二次受擊）
+	var proj_dmg: float = _get_effective_damage() * pierce_mult
+	var parent_node: Node = get_parent()
+	if parent_node != null:
+		for ldir in launch_dirs:
+			AiProjectile.spawn_bone_spike(
+				parent_node,
+				exit_origin,
+				ldir,
+				self,
+				data.faction,
+				proj_dmg,
+				stun_m,
+				primary,
+				proj_speed,
+				proj_range
+			)
+
+	_spawn_pierce_exit_burst_vfx(exit_origin, spike_dir)
 
 
-## 腐化刺兵貫穿尖刺視覺特效（亮紅白地面穿透光線＋沿線破土尖刺＋後排命中閃環）
-func _spawn_pierce_spike_vfx(start_pos: Vector3, primary_pos: Vector3, dir: Vector3, length: float, hit_positions: Array[Vector3]) -> void:
+## 腐化刺兵貫穿背後噴發起點特效（移除舊版全場光條，僅在受擊目標背後留短促爆裂環與飛散閃光）
+func _spawn_pierce_exit_burst_vfx(exit_pos: Vector3, dir: Vector3) -> void:
 	if get_tree() == null or get_tree().current_scene == null:
 		return
 	var vfx_root := Node3D.new()
 	vfx_root.add_to_group("arena_transient_fx")
 	get_tree().current_scene.add_child(vfx_root)
+	vfx_root.global_position = Vector3(exit_pos.x, 0.85, exit_pos.z)
 
-	var end_pos: Vector3 = primary_pos + dir * length
-	var seg_vec := Vector3(end_pos.x - start_pos.x, 0.0, end_pos.z - start_pos.z)
-	var total_len: float = maxf(1.5, seg_vec.length())
-	var mid_pos: Vector3 = (start_pos + end_pos) * 0.5
-	var yaw: float = atan2(dir.x, dir.z)
-
-	# 地面雙層貫穿光帶（核心白紅＋外暈深紅）
-	var beam := MeshInstance3D.new()
-	var bmesh := BoxMesh.new()
-	bmesh.size = Vector3(0.32, 0.08, total_len)
-	var bmat := StandardMaterial3D.new()
-	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bmat.albedo_color = Color(1.0, 0.25, 0.32, 0.92)
-	bmesh.material = bmat
-	beam.mesh = bmesh
-	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	beam.position = Vector3(mid_pos.x, 0.16, mid_pos.z)
-	beam.rotation.y = yaw
-	vfx_root.add_child(beam)
-
-	var core := MeshInstance3D.new()
-	var cmesh := BoxMesh.new()
-	cmesh.size = Vector3(0.11, 0.12, total_len)
-	var cmat := StandardMaterial3D.new()
-	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	cmat.albedo_color = Color(1.0, 0.92, 0.92, 0.96)
-	cmesh.material = cmat
-	core.mesh = cmesh
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	core.position = Vector3(mid_pos.x, 0.22, mid_pos.z)
-	core.rotation.y = yaw
-	vfx_root.add_child(core)
-
-	# 沿主目標身後爆出 5 根猩紅尖刺椎體，清晰呈現「隔山打牛」穿透軌跡
-	var spike_mats: Array[StandardMaterial3D] = [bmat, cmat]
-	for idx in range(5):
-		var frac: float = float(idx + 1) / 5.0
-		var sp_pos: Vector3 = primary_pos + dir * (length * frac)
-		var spike := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.02
-		cone.bottom_radius = 0.22
-		cone.height = lerpf(1.15, 1.55, frac)
-		var smat := StandardMaterial3D.new()
-		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		smat.albedo_color = Color(1.0, 0.18, 0.28, 0.92)
-		cone.material = smat
-		spike.mesh = cone
-		spike.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		spike.position = Vector3(sp_pos.x, cone.height * 0.48, sp_pos.z)
-		spike.rotation = Vector3(0.28, yaw, 0.0)
-		vfx_root.add_child(spike)
-		spike_mats.append(smat)
-
-	# 後排貫穿命中目標腳底高亮閃環
-	for hp in hit_positions:
-		var ring := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.45
-		torus.outer_radius = 0.68
-		var rmat := StandardMaterial3D.new()
-		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		rmat.albedo_color = Color(1.0, 0.82, 0.30, 0.95)
-		torus.material = rmat
-		ring.mesh = torus
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.position = Vector3(hp.x, 0.18, hp.z)
-		vfx_root.add_child(ring)
-		spike_mats.append(rmat)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.24
+	torus.outer_radius = 0.42
+	var rmat := StandardMaterial3D.new()
+	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rmat.albedo_color = Color(0.45, 1.0, 0.52, 0.92)
+	torus.material = rmat
+	ring.mesh = torus
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.rotation = Vector3(PI * 0.5, atan2(dir.x, dir.z), 0.0)
+	vfx_root.add_child(ring)
 
 	var tw := vfx_root.create_tween()
 	tw.set_parallel(true)
-	for m in spike_mats:
-		tw.tween_property(m, "albedo_color:a", 0.0, 0.48)
+	tw.tween_property(ring, "scale", Vector3(2.1, 2.1, 2.1), 0.26)
+	tw.tween_property(rmat, "albedo_color:a", 0.0, 0.26)
 	tw.chain().tween_callback(vfx_root.queue_free)
 
 
@@ -2083,6 +2105,8 @@ func _finish_current_action(apply_recovery_pause: bool = true) -> void:
 
 func _cancel_current_action() -> void:
 	_finish_current_action(false)
+	if _stone_slime_behavior != null:
+		_stone_slime_behavior.on_interrupted()
 
 
 ## 英雄反制成功時強制中斷（含首領「腐化守將」）
@@ -2184,8 +2208,11 @@ func receive_damage(packet: DamagePacket) -> float:
 		if to_src.length_squared() < 0.01 or _facing_dir.dot(to_src) >= cos(deg_to_rad(75.0)):
 			guard_mult = 1.0 - _shield_dr
 
+	# 盾兵／腐化盾兵「反圍毆被動」：每有 1 名敵方近戰貼身，受到的基礎小兵傷害額外減免 10%（上限 40%，DoT 不適用）
+	var anti_swarm_mult: float = _compute_shield_anti_swarm_multiplier(packet)
+
 	var dmg_mult: float = status_manager.get_damage_taken_multiplier(packet.ignore_damage_reduction) if is_instance_valid(status_manager) else 1.0
-	var actual: float = maxf(0.0, packet.base_damage * dmg_mult * guard_mult)
+	var actual: float = maxf(0.0, packet.base_damage * dmg_mult * guard_mult * anti_swarm_mult)
 
 	current_hp = maxf(0.0, current_hp - actual)
 	_hurt_flash_timer = 0.12
@@ -2230,6 +2257,61 @@ func receive_damage(packet: DamagePacket) -> float:
 	return actual
 
 
+## 盾兵／腐化盾兵反圍毆被動計算：每有 1 名敵方近戰貼身，受到基礎小兵傷害額外減免 10%（上限 40%，DoT 不適用）
+func _compute_shield_anti_swarm_multiplier(packet: DamagePacket) -> float:
+	if data == null or (data.unit_id != "ally_shield" and data.unit_id != "enemy_shield"):
+		return 1.0
+	if packet == null or packet.ignore_damage_reduction or packet.hit_style == "dot":
+		return 1.0
+	if not _is_packet_from_basic_minion(packet):
+		return 1.0
+	var melee_count: int = _count_nearby_hostile_melee()
+	if melee_count <= 0:
+		return 1.0
+	var dr: float = minf(shield_anti_swarm_dr_cap, float(melee_count) * shield_anti_swarm_dr_per_melee)
+	return clampf(1.0 - dr, 0.0, 1.0)
+
+
+func _is_packet_from_basic_minion(packet: DamagePacket) -> bool:
+	if packet == null:
+		return false
+	if packet.attacker != null and is_instance_valid(packet.attacker):
+		if packet.attacker is AIUnit:
+			return (packet.attacker as AIUnit)._is_basic_minion()
+		return false
+	return packet.attacker_tier == ArenaManager.COLLISION_TIER_MINION
+
+
+func _count_nearby_hostile_melee() -> int:
+	if data == null or get_tree() == null:
+		return 0
+	var hostile_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
+	var count: int = 0
+	for node in get_tree().get_nodes_in_group(hostile_group):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		if node == ArenaManager.hero:
+			if int(node.get("current_state")) == 8:
+				continue
+			if node.has_method("is_smoke_hidden_from_mobs") and node.call("is_smoke_hidden_from_mobs") == true:
+				continue
+			if _compute_net_distance(node) <= 2.6:
+				count += 1
+			continue
+		if node is AIUnit:
+			var other: AIUnit = node as AIUnit
+			if other.is_dead or other.data == null or other.data.is_ranged:
+				continue
+			var close_range: float = maxf(2.4, other.data.attack_range + 0.55)
+			if _compute_net_distance(other) <= close_range:
+				count += 1
+	return count
+
+
 ## 死亡瞬間立即關閉 Hurtbox、Hitbox 與實體層碰撞，播 0.5s 表現後 queue_free()（企劃書 6.2 節）
 func _die() -> void:
 	if is_dead:
@@ -2255,9 +2337,16 @@ func _die() -> void:
 
 	ArenaManager.notify_unit_died(self, data.faction, data.unit_id)
 
-	var tw := create_tween()
-	tw.tween_property(visual_root, "scale", Vector3(1.15, 0.12, 1.15), DEATH_CLEANUP_DURATION)
-	tw.tween_callback(queue_free)
+	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null and _anim_sprite.sprite_frames.has_animation(&"die"):
+		_anim_sprite.play(&"die")
+		var tw_die := create_tween()
+		tw_die.tween_interval(0.45)
+		tw_die.tween_property(_anim_sprite, "modulate:a", 0.0, 0.25)
+		tw_die.tween_callback(queue_free)
+	else:
+		var tw := create_tween()
+		tw.tween_property(visual_root, "scale", Vector3(1.15, 0.12, 1.15), DEATH_CLEANUP_DURATION)
+		tw.tween_callback(queue_free)
 
 
 ## H1 嘲諷白名單接口（供權杖+盾 Q 聖盾近衛跳砸呼叫；對首領僅強制轉移目標不打斷首領紅圈）
@@ -2570,18 +2659,20 @@ func _get_effective_damage() -> float:
 	return data.base_damage * special_atk_scale * effective_atk_mult * mult
 
 
-## 建立視覺外觀（Tiny Swords 3D AnimatedSprite3D + 差異化 Placeholder 自動降級）
+## 建立視覺外觀（Tiny Swords / Grok 3D AnimatedSprite3D + 差異化 Placeholder 自動降級）
 func _build_visual_representation() -> void:
 	if TinySwordsSpriteFactory.has_sprite_frames(data.visual_mode):
 		_anim_sprite = AnimatedSprite3D.new()
 		_anim_sprite.sprite_frames = TinySwordsSpriteFactory.get_sprite_frames(data.visual_mode)
-		_anim_sprite.pixel_size = 0.0115
 		_anim_sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		_anim_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
-		# 依 192×192 精靈圖實際腳底像素高度貼齊 y=0，確保地面指示器圓心正對角色雙腳
-		var foot_y: float = 0.74 if data.visual_mode == "blue_lancer" else 0.50
-		_anim_sprite.position = Vector3(0.0, foot_y, 0.0)
-		_anim_sprite.play(&"idle")
+		var metrics: Dictionary = TinySwordsSpriteFactory.get_unit_sprite_metrics(data.unit_id, data.visual_mode)
+		_anim_sprite.pixel_size = float(metrics.get("pixel_size", 0.0115))
+		_anim_sprite.position = Vector3(0.0, float(metrics.get("foot_y", 0.50)), 0.0)
+		if data.visual_mode == "boss_stone_slime":
+			_anim_sprite.play(&"p1_idle")
+		else:
+			_anim_sprite.play(&"idle")
 		visual_root.add_child(_anim_sprite)
 		return
 
@@ -2644,11 +2735,66 @@ func _build_visual_representation() -> void:
 			_add_raw_mesh(bcap, Vector3(0.0, h * 0.5, 0.0), col)
 			_add_box_part(Vector3(1.15, 1.45, 0.28), Vector3(-0.65, h * 0.50, 0.72), Color(0.25, 0.08, 0.38, 1.0))
 			_add_box_part(Vector3(0.28, 1.75, 0.42), Vector3(0.85, h * 0.58, 0.45), Color(0.82, 0.25, 0.38, 1.0))
+		"boss_stone_slime":
+			# Phase 1：巨大灰石巨人＋岩縫微露發光白絲黏液
+			var torso := BoxMesh.new()
+			torso.size = Vector3(r * 1.9, h * 0.76, r * 1.6)
+			_add_raw_mesh(torso, Vector3(0.0, h * 0.50, 0.0), Color(0.48, 0.50, 0.55, 1.0))
+			_add_box_part(Vector3(0.75, 0.75, 0.75), Vector3(-r * 0.95, h * 0.74, 0.0), Color(0.42, 0.44, 0.49, 1.0))
+			_add_box_part(Vector3(0.75, 0.75, 0.75), Vector3(r * 0.95, h * 0.74, 0.0), Color(0.42, 0.44, 0.49, 1.0))
+			# 岩縫白絲微光條紋
+			_add_box_part(Vector3(r * 1.98, 0.14, r * 1.66), Vector3(0.0, h * 0.52, 0.0), Color(0.95, 0.98, 1.0, 1.0))
+			_add_box_part(Vector3(0.18, h * 0.62, r * 1.66), Vector3(0.0, h * 0.52, 0.0), Color(0.95, 0.98, 1.0, 1.0))
 		_:
 			var dcap := CapsuleMesh.new()
 			dcap.radius = r
 			dcap.height = h
 			_add_raw_mesh(dcap, Vector3(0.0, h * 0.5, 0.0), col)
+
+
+## 雙階段石怪／黏液巨人：HP <= 50% 外殼崩解切換至白絲黏液巨人外觀
+func switch_stone_slime_to_phase2_visual() -> void:
+	if not is_instance_valid(visual_root) or data == null:
+		return
+	special_display_name = "黏液巨人"
+	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null and _anim_sprite.sprite_frames.has_animation(&"phase2_shatter"):
+		_anim_sprite.play(&"phase2_shatter")
+		return
+	for ch in visual_root.get_children():
+		ch.queue_free()
+	_placeholder_mats.clear()
+	_placeholder_base_colors.clear()
+	var h: float = data.collision_height
+	var r: float = data.collision_radius
+
+	# Phase 2：發光乳白半透明黏液核心巨人＋纏繞白絲光環
+	var core := CapsuleMesh.new()
+	core.radius = r * 0.96
+	core.height = h * 1.05
+	_add_raw_mesh(core, Vector3(0.0, h * 0.52, 0.0), Color(0.92, 0.97, 1.0, 0.82))
+	var inner_orb := SphereMesh.new()
+	inner_orb.radius = r * 0.52
+	inner_orb.height = r * 1.04
+	_add_raw_mesh(inner_orb, Vector3(0.0, h * 0.56, 0.0), Color(1.0, 1.0, 1.0, 0.96))
+	var silk1 := TorusMesh.new()
+	silk1.inner_radius = r * 0.88
+	silk1.outer_radius = r * 1.08
+	var s1 := _add_raw_mesh(silk1, Vector3(0.0, h * 0.40, 0.0), Color(0.98, 1.0, 1.0, 0.90))
+	s1.rotation = Vector3(0.28, 0.0, 0.22)
+	var silk2 := TorusMesh.new()
+	silk2.inner_radius = r * 0.78
+	silk2.outer_radius = r * 0.96
+	var s2 := _add_raw_mesh(silk2, Vector3(0.0, h * 0.74, 0.0), Color(0.88, 0.96, 1.0, 0.88))
+	s2.rotation = Vector3(-0.32, 0.4, -0.20)
+	special_display_name = "黏液巨人"
+
+
+## 首領頂部血條動態標題（供 BattleUI 顯示目前首領名稱與階段／狂暴）
+func get_boss_hud_title() -> String:
+	if _stone_slime_behavior != null:
+		return "戰場首領：%s" % _stone_slime_behavior.get_phase_display_title()
+	var enrage: String = "  【狂暴 CD×0.65】" if current_hp <= effective_max_hp * 0.5 else ""
+	return "戰場首領：%s%s" % [_get_display_name(), enrage]
 
 
 func _add_part(mesh: CapsuleMesh, pos: Vector3, scale_v: Vector3, col: Color) -> void:
@@ -2810,8 +2956,9 @@ func _update_visuals() -> void:
 		tint = Color(1.75 + 0.35 * pulse, 0.72 + 0.25 * pulse, 0.22, 1.0)
 	var alpha: float = 0.42 if _is_stealth_standby else 1.0
 
-	# 蓄力微抬／膨脹提示，出手後復原（保留特種空投體型縮放）
-	visual_root.position.y = 0.12 if is_winding_up else 0.0
+	# 蓄力微抬／膨脹提示，出手後復原（保留特種空投體型縮放與石怪跳躍拋物線高度）
+	if _stone_slime_behavior == null or not _stone_slime_behavior.is_leaping():
+		visual_root.position.y = 0.12 if is_winding_up else 0.0
 	visual_root.scale = (_base_visual_scale * Vector3(1.07, 1.08, 1.07)) if is_winding_up else _base_visual_scale
 
 	var dname: String = _get_display_name()
@@ -2825,14 +2972,27 @@ func _update_visuals() -> void:
 
 	if is_instance_valid(_anim_sprite):
 		_anim_sprite.flip_h = _facing_dir.x < -0.01
-		var base_mod: Color = Color(0.88, 0.68, 0.72, 1.0) if data.unit_id == "enemy_villager" else Color.WHITE
+		var base_mod: Color = Color(0.88, 0.68, 0.72, 1.0) if (data.unit_id == "enemy_villager" and data.visual_mode == "red_warrior") else Color.WHITE
 		var final_mod: Color = base_mod * special_tint * tint
 		final_mod.a = alpha
 		_anim_sprite.modulate = final_mod
-		if _active_action_name.is_empty():
-			var anim: StringName = &"run" if velocity.length_squared() > 0.09 else &"idle"
-			if _anim_sprite.animation != anim or not _anim_sprite.is_playing():
-				_anim_sprite.play(anim)
+		if not is_dead and _active_action_name.is_empty():
+			if data.visual_mode == "boss_stone_slime":
+				var boss_busy: bool = (_stone_slime_behavior != null and _stone_slime_behavior.is_busy)
+				var playing_shatter: bool = (_anim_sprite.animation == &"phase2_shatter" and _anim_sprite.is_playing())
+				if not boss_busy and not playing_shatter:
+					var is_p2: bool = (_stone_slime_behavior != null and _stone_slime_behavior.phase >= 2)
+					var anim_b: StringName
+					if is_p2:
+						anim_b = &"p2_walk" if velocity.length_squared() > 0.09 else &"p2_idle"
+					else:
+						anim_b = &"p1_walk" if velocity.length_squared() > 0.09 else &"p1_idle"
+					if _anim_sprite.animation != anim_b or not _anim_sprite.is_playing():
+						_anim_sprite.play(anim_b)
+			else:
+				var anim: StringName = &"run" if velocity.length_squared() > 0.09 else &"idle"
+				if _anim_sprite.animation != anim or not _anim_sprite.is_playing():
+					_anim_sprite.play(anim)
 	else:
 		if _facing_dir.length_squared() > 0.01:
 			visual_root.rotation.y = atan2(_facing_dir.x, _facing_dir.z)

@@ -13,6 +13,8 @@ var damage: float = 20.0
 var stun_multiplier: float = 1.0
 var causes_hitstun: bool = true
 var allow_stun_accumulation: bool = true
+var hit_style: String = "normal"
+var excluded_target: Variant = null
 var statuses_to_apply: Array[Dictionary] = []
 ## 命中爆開持續傷害地面池設定（供腐化術士投射物爆破使用）
 var impact_pool_spec: Dictionary = {}
@@ -99,6 +101,76 @@ static func spawn_corrupt_pool_orb(
 	return proj
 
 
+## 腐化刺兵「隔山打牛」背後散射骨刺／毒綠投射物（排除剛受擊的前排主目標，直線飛行打擊後排弓兵／遠程）
+static func spawn_bone_spike(
+	parent: Node,
+	start_pos: Vector3,
+	dir: Vector3,
+	p_attacker: Variant,
+	p_faction: String,
+	p_damage: float,
+	p_stun_mult: float = 1.0,
+	p_excluded_target: Variant = null,
+	p_speed: float = 16.5,
+	p_max_range: float = 9.5
+) -> AiProjectile:
+	var proj := AiProjectile.new()
+	proj.attacker = p_attacker
+	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
+	proj.source_faction = p_faction
+	var flat_dir := Vector3(dir.x, 0.0, dir.z)
+	proj.direction = flat_dir.normalized() if flat_dir.length_squared() > 0.0001 else Vector3.LEFT
+	proj.speed = p_speed
+	proj.max_range = p_max_range
+	proj.damage = p_damage
+	proj.stun_multiplier = p_stun_mult
+	proj.hit_style = "crit"
+	proj.excluded_target = p_excluded_target
+	parent.add_child(proj)
+	proj.global_position = Vector3(start_pos.x, 0.90, start_pos.z)
+	proj.add_to_group("arena_transient_fx")
+	proj._build_bone_spike_visual()
+	return proj
+
+
+func _build_bone_spike_visual() -> void:
+	var root := Node3D.new()
+	root.rotation.y = atan2(direction.x, direction.z)
+	add_child(root)
+
+	# 核心骨刺錐體（尖端朝前進方向 +Z）
+	var core := MeshInstance3D.new()
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.015
+	cone.bottom_radius = 0.11
+	cone.height = 0.88
+	var cmat := StandardMaterial3D.new()
+	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cmat.albedo_color = Color(0.86, 1.0, 0.72, 1.0)
+	cone.material = cmat
+	core.mesh = cone
+	core.rotation.x = PI * 0.5
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(core)
+
+	# 外層毒綠螢光拖尾（便於混戰辨識 4 發扇形飛行軌跡）
+	var glow := MeshInstance3D.new()
+	var gcone := CylinderMesh.new()
+	gcone.top_radius = 0.04
+	gcone.bottom_radius = 0.18
+	gcone.height = 1.15
+	var gmat := StandardMaterial3D.new()
+	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gmat.albedo_color = Color(0.28, 0.96, 0.42, 0.58)
+	gcone.material = gmat
+	glow.mesh = gcone
+	glow.position = Vector3(0.0, 0.0, -0.14)
+	glow.rotation.x = PI * 0.5
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(glow)
+
+
 func _build_arrow_visual(is_fire: bool) -> void:
 	var tex: Texture2D = load("res://assets/units/blue_archer/Arrow.png") as Texture2D
 	if tex != null:
@@ -139,6 +211,8 @@ func _physics_process(delta: float) -> void:
 	for node in get_tree().get_nodes_in_group(target_group):
 		if not (node is Node3D) or not is_instance_valid(node) or _hit_targets.has(node):
 			continue
+		if excluded_target != null and is_instance_valid(excluded_target) and node == excluded_target:
+			continue
 		if node.has_method("is_alive") and node.call("is_alive") != true:
 			continue
 		var t3 := node as Node3D
@@ -156,6 +230,7 @@ func _physics_process(delta: float) -> void:
 				0.0
 			)
 			pkt.set_source_position(old_pos)
+			pkt.hit_style = hit_style
 			pkt.causes_hitstun = causes_hitstun
 			pkt.allow_stun_accumulation = allow_stun_accumulation
 			if attacker_tier > 0:

@@ -26,7 +26,7 @@ signal moba_wave_updated(wave_num: int, countdown: float, ally_reg: int, ally_sp
 
 const MINION_UNIT_IDS: Array[String] = ["ally_spearman", "ally_archer", "enemy_villager", "enemy_plant"]
 const SPECIAL_UNIT_IDS: Array[String] = ["ally_shield", "ally_cavalry", "ally_assassin", "ally_holy_mage", "enemy_shield", "enemy_lancer", "enemy_mage", "enemy_wolf"]
-const BOSS_UNIT_IDS: Array[String] = ["boss_warden"]
+const BOSS_UNIT_IDS: Array[String] = ["boss_warden", "boss_stone_slime"]
 
 const ALL_TUNABLE_UNIT_IDS: Array[String] = [
 	"player",
@@ -43,6 +43,7 @@ const ALL_TUNABLE_UNIT_IDS: Array[String] = [
 	"enemy_mage",
 	"enemy_wolf",
 	"boss_warden",
+	"boss_stone_slime",
 ]
 
 ## 物理碰撞等級：玩家 (4) > 首領 (3) > 特種兵 (2) > 小兵 (1)
@@ -70,8 +71,9 @@ const UNIT_RESOURCE_PATHS: Dictionary = {
 	"enemy_shield":   "res://resources/units/enemy_shield.tres",
 	"enemy_lancer":   "res://resources/units/enemy_lancer.tres",
 	"enemy_mage":     "res://resources/units/enemy_mage.tres",
-	"enemy_wolf":     "res://resources/units/enemy_wolf.tres",
-	"boss_warden":    "res://resources/units/boss_warden.tres",
+	"enemy_wolf":       "res://resources/units/enemy_wolf.tres",
+	"boss_warden":      "res://resources/units/boss_warden.tres",
+	"boss_stone_slime": "res://resources/units/boss_stone_slime.tres",
 }
 
 ## Debug Window 特種兵空投預設（手動生成之特種兵標記 is_special_unit = true，不計入 MOBA 50 隻上限）
@@ -157,6 +159,18 @@ const SPECIAL_DROP_PRESETS: Dictionary = {
 		"atk_scale": 1.00,
 		"visual_scale": 1.06,
 		"tint": Color(1.04, 0.92, 1.12, 1.0),
+		"collision_tier": 3,
+		"is_healer": false,
+	},
+	"drop_enemy_stone_slime": {
+		"preset_id": "drop_enemy_stone_slime",
+		"template_id": "boss_stone_slime",
+		"display_name": "石怪／黏液巨人",
+		"faction": "enemy",
+		"hp_scale": 1.00,
+		"atk_scale": 1.00,
+		"visual_scale": 1.00,
+		"tint": Color(1.0, 1.0, 1.0, 1.0),
 		"collision_tier": 3,
 		"is_healer": false,
 	},
@@ -709,6 +723,25 @@ func resolve_tier_push(
 			mover.global_position = _clamp_to_arena(mover.global_position - n_dir * (overlap + 0.02), mover_r)
 			(result["blocked_by_higher"] as Array).append(other)
 
+	# 可破壞石頭作為軟障礙物（阻礙移動但不完全擋死，主角閃避／無敵突進期間可穿過）
+	var mover_ignore_stones: bool = mover == hero and (int(mover.get("current_state")) == 3 or (mover.has_method("is_ignoring_unit_collision") and mover.call("is_ignoring_unit_collision") == true))
+	if not mover_ignore_stones and arena_root != null and arena_root.get_tree() != null:
+		for stone_var in arena_root.get_tree().get_nodes_in_group("destructible_stones"):
+			if not (stone_var is Node3D) or not is_instance_valid(stone_var) or (stone_var as Node).is_queued_for_deletion():
+				continue
+			var s3: Node3D = stone_var as Node3D
+			if s3.has_method("is_untargetable") and s3.call("is_untargetable") == true:
+				continue
+			var sr_v: Variant = s3.get("collision_radius")
+			var sr: float = float(sr_v) if sr_v != null else 0.35
+			var s_min: float = mover_r + sr
+			var s_diff := Vector3(mover.global_position.x - s3.global_position.x, 0.0, mover.global_position.z - s3.global_position.z)
+			var s_dsq: float = s_diff.length_squared()
+			if s_dsq < s_min * s_min:
+				var s_d: float = sqrt(s_dsq)
+				var s_n: Vector3 = (s_diff / s_d) if s_d > 0.001 else Vector3.RIGHT
+				mover.global_position = _clamp_to_arena(mover.global_position + s_n * (s_min - s_d), mover_r)
+
 	mover.global_position = _clamp_to_arena(mover.global_position, mover_r)
 	return result
 
@@ -829,7 +862,7 @@ func adjust_faction_multipliers(faction: String, stat_kind: String, delta_mult: 
 			continue
 		if faction == "ally" and uid.begins_with("ally_"):
 			targets.append(uid)
-		elif faction == "enemy" and (uid.begins_with("enemy_") or uid == "boss_warden"):
+		elif faction == "enemy" and (uid.begins_with("enemy_") or uid in BOSS_UNIT_IDS):
 			targets.append(uid)
 
 	for uid in targets:
