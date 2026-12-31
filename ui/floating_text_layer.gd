@@ -73,19 +73,19 @@ func _on_counter_triggered(counter_type: String, world_pos: Vector3) -> void:
 					lbl.text = "%s ×%d" % [display_base, cnt]
 				return
 
-	# 2. 五大武器完美機制與反制專屬配色
+	# 2. 五大武器完美機制與反制專屬配色（放大加粗描邊，強化 PARRY / FORESIGHT 辨識度）
 	var col: Color = Color(1.0, 0.90, 0.25, 1.0)
 	var font_sz: int = 24
 	match counter_type:
 		"PARRY!", "PERFECT GUARD", "PERFECT PARRY":
-			col = Color(1.0, 0.95, 0.65, 1.0)  # 金白色
-			font_sz = 28
+			col = Color(1.0, 0.92, 0.35, 1.0)  # 亮金高對比
+			font_sz = 34
 		"DEFLECT!", "PARRY":
 			col = Color(0.42, 0.95, 1.0, 1.0)  # 冰青色
-			font_sz = 28
+			font_sz = 34
 		"看破!", "FORESIGHT":
 			col = Color(1.0, 0.28, 0.68, 1.0)  # 紫紅色
-			font_sz = 28
+			font_sz = 34
 		"PERFECT RELOAD!":
 			col = Color(1.0, 0.72, 0.18, 1.0)  # 亮橘金
 			font_sz = 26

@@ -427,7 +427,7 @@ func _try_start_r_shadow_waltz() -> void:
 
 	var ret_dur: float = data.get_duration("r_waltz_return", 0.16)
 	var total_dur: float = _waltz_windup_timer + float(hop_count) * _waltz_effective_hop + ret_dur + 0.15
-	start_action("r_shadow_waltz", &"rapier_parry", total_dur, true, false)
+	start_action("r_shadow_waltz", &"rapier_shadow_waltz", total_dur, true, false)
 	is_invincible_action = true
 	action_velocity = Vector3.ZERO
 

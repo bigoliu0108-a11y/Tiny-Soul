@@ -10,6 +10,7 @@ var duration: float = 6.0
 
 var _elapsed: float = 0.0
 var _tick_acc: float = 0.0
+var _splat_sprite: Sprite3D = null
 var _fill_mat: StandardMaterial3D = null
 var _ring_mat: StandardMaterial3D = null
 
@@ -36,7 +37,28 @@ static func spawn(
 
 
 func _build_visuals() -> void:
-	# 黏稠乳白底池
+	var splat_path: String = "res://assets/vfx/gapfill/vfx_slime_splat_1x6.png"
+	if ResourceLoader.exists(splat_path):
+		var tex: Texture2D = load(splat_path) as Texture2D
+		if tex != null:
+			_splat_sprite = Sprite3D.new()
+			_splat_sprite.texture = tex
+			_splat_sprite.hframes = 6
+			_splat_sprite.vframes = 1
+			_splat_sprite.frame = 0
+			_splat_sprite.rotation_degrees.x = -90.0
+			_splat_sprite.position.y = 0.045
+			_splat_sprite.shaded = false
+			_splat_sprite.transparent = true
+			_splat_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			_splat_sprite.render_priority = 10
+			var cell_w: float = maxf(1.0, float(tex.get_width()) / 6.0)
+			_splat_sprite.pixel_size = (radius * 2.15) / cell_w
+			_splat_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(_splat_sprite)
+			return
+
+	# 保底回退（僅當貼圖缺檔）
 	var disc := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = radius
@@ -74,6 +96,10 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	_tick_acc += delta
 
+	if is_instance_valid(_splat_sprite):
+		_splat_sprite.frame = int(_elapsed * 7.0) % 6
+		var fade_s: float = clampf((duration - _elapsed) / 0.5, 0.0, 1.0)
+		_splat_sprite.modulate = Color(1.0, 1.0, 1.0, 0.92 * fade_s)
 	if _fill_mat != null:
 		var pulse: float = 0.34 + 0.10 * (0.5 + 0.5 * sin(_elapsed * 5.0))
 		var fade: float = clampf((duration - _elapsed) / 0.5, 0.0, 1.0)

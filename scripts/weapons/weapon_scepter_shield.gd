@@ -320,7 +320,8 @@ func _try_start_light_attack() -> void:
 	_move_dir_locked = get_hero_aim_dir()
 	_move_hit_fired = false
 	var dur: float = data.get_duration("light_%d" % _light_step_active, 0.48)
-	start_action("light_%d" % _light_step_active, &"scepter_light", dur, false, true)
+	var light_anim: StringName = &"scepter_attack" if _light_step_active == 1 else (&"scepter_attack2" if _light_step_active == 2 else &"scepter_attack3")
+	start_action("light_%d" % _light_step_active, light_anim, dur, false, true)
 
 
 ## 右鍵：舉盾（鐵壁蓄能，前 0.5s 真實時間精準格擋；取消後進入 guard_recast_cooldown 防連點）

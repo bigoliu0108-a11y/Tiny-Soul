@@ -239,7 +239,8 @@ func _try_start_light_attack() -> void:
 	_move_dir_locked = get_hero_aim_dir()
 	_move_hit_fired = false
 	var dur: float = data.get_duration("light_%d" % _light_step_active, 0.45)
-	start_action("light_%d" % _light_step_active, &"katana_combo", dur, false, true)
+	var light_anim: StringName = &"katana_attack" if _light_step_active == 1 else (&"katana_attack2" if _light_step_active == 2 else &"katana_attack3")
+	start_action("light_%d" % _light_step_active, light_anim, dur, false, true)
 
 
 ## 右鍵：劍切（3 次充能制，單次充能 4.0s / 耐力 15.0 / 3.0m 突進全程看破）
@@ -378,7 +379,7 @@ func _launch_shuttle_dash() -> void:
 	_shuttle_phase = "dash"
 	_shuttle_resonance_awarded = false
 	var dash_dur: float = (_shuttle_dist_remaining / _shuttle_dash_speed) + 0.20
-	start_action("shuttle_dash", &"katana_foresight_cut", dash_dur, true, false)
+	start_action("shuttle_dash", &"katana_shuttle_slash", dash_dur, true, false)
 	is_invincible_action = true
 
 

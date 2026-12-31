@@ -32,6 +32,11 @@
 | **INF-03** | 音訊與濾波 | 新增 `AudioManager`（`Master/BGM/SFX` 匯流排自動接管 22 軌 SFX；確認第 23 軌 `sfx_preview_demo` 為展示串燒略過不接入）；建立 `arena`/`boss_p1`/`boss_p2` BGM 切換接口與 **RTS `0.1x` 低通濾波（780Hz）＋降調（0.82x）** | F5 進場揮刀聽原音 → 按 `Shift` 切入 RTS `0.1x` 確認音效變悶降調（按 `ESC` 也可看「RTS 低通濾波: 開啟」狀態）→ 再按 `Shift` 切回 ARPG 恢復原音 | 待簽核 |
 | **INF-04** | UI / QoL | 稽核 `BattleUI` / `F1` / `F2` `MOUSE_FILTER_STOP` 防穿透；新增 `SettingsManager`（`user://settings.cfg` 記憶主音量／BGM／SFX／視窗模式）與 `ESC` 暫停選單（繼續／一鍵重開競技場／音量滑桿／視窗模式／離開） | F5 點擊 F1/F2 面板不穿透攻擊；按 `ESC` 暫停 → 調音量與視窗模式 → 點「一鍵重開競技場」確認乾淨重置；重開 F5 確認設定有記住 | 待簽核 |
 | **INF-05** | 效能體檢 | 新增 `tools/perf_stress_test.gd` 完成 50 隻（25v25）與 60 隻（30v30）無頭壓測（只測不改，產出 FPS 與熱點報告） | 終端機執行 `Godot_v4.3_console.exe --headless --path . --script res://tools/perf_stress_test.gd` 對照報告數值 | 待簽核 |
+| **VFX-01** | 破圖修正 | **F01 / F02 根治**：修復 `ai_unit.gd` 中 `_add_unit_contact_shadow()` 誤嵌 `match data.placeholder_style:` 導致首領與全單位罩著淡藍／閃白十字方塊群的 Bug | F5 進首領模式確認 P1/P2 石怪身上完全沒有淡藍方塊群，且 PARRY／受擊時不會閃實心白方塊 | 待簽核 |
+| **VFX-02** | 揮砍分色 | **F12 + 接線 #2/#3**：`CombatJuice` 新增 `vfx_enemy_slash_yellow`／`vfx_enemy_slash_red`，`ai_unit.gd` 依 `ATTACK_FRAME_TABLE["counterable"]` 讓敵方與首領 P2 揮砍／閃星／時機圈分黃／紅 | F5 觀察敵方一般攻擊（黃色可格擋）與首領 P2 不可格擋攻擊（紅色），確認顏色一致 | 待簽核 |
+| **VFX-03** | 動作接線 | **F04 + 接線 #5/#6/#7/#8/#10**：武士刀 1/2/3 段切 `attack/attack2/attack3`、E 飛梭改播 `katana_shuttle_slash`、權杖 1/2/3 段切段、細劍 R 改播 `rapier_shadow_waltz`、村民撲擊修正 `attack2` 缺名 | F5 切武士刀／權杖連砍確認三段不同動作，施放武士刀 E 與細劍 R 確認播專屬技能動作 | 待簽核 |
+| **VFX-04** | Sprite 接線 | **F10 + F11 + 接線 #14/#15**：首領受擊補命中火花、`PARRY!` 加大亮金描邊、`AiProjectile` 5 種投射物與命中改用 `gapfill` sprite、`SlimePool` 改用 `vfx_slime_splat_1x6`、`DestructibleStone` 落地塵與警示脈衝 sprite | F5 實測打首領有火花、弓箭/法球/骨刺皆為像素精靈圖且命中爆散、黏液池與石頭落地顯示 sprite | 待簽核 |
+| **VFX-05** | 文件同步 | 以 `docs/VFX_TRACKING.md` 取代 `docs/vfx_todo.md`（csv/json 放 `docs/`），更新 `docs/animation_request_list.md` 第五節為「特效統一用 Sprite」 | 檢視 `docs/VFX_TRACKING.md` 與 `docs/animation_request_list.md` 第五節 | 待簽核 |
 
 ### 本次進度變更紀錄（2026-12-30 ～ 2026-12-31）
 - **✅ 12/31 下午整理（接手盤點與 F5 驗收收尾）**：

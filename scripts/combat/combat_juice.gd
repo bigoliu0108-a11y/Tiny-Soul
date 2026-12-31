@@ -284,6 +284,8 @@ const VFX_SLOT_ENEMY_GLINT_YELLOW: String = "vfx_enemy_glint_yellow"
 const VFX_SLOT_ENEMY_GLINT_WHITE: String = "vfx_enemy_glint_white"
 const VFX_SLOT_SMEAR_GOLD: String = "vfx_smear_gold"
 const VFX_SLOT_SMEAR_CYAN: String = "vfx_smear_cyan"
+const VFX_SLOT_ENEMY_SLASH_YELLOW: String = "vfx_enemy_slash_yellow"
+const VFX_SLOT_ENEMY_SLASH_RED: String = "vfx_enemy_slash_red"
 
 ## 正式 VFX 精靈表設定（格數、Unscaled FPS、尺寸、是否 Additive 發光混色）
 const VFX_SHEET_SPECS: Dictionary = {
@@ -295,6 +297,9 @@ const VFX_SHEET_SPECS: Dictionary = {
 	"vfx_enemy_glint_white": {"path": "res://assets/vfx/juice/vfx_enemy_glint_white_1x4.png", "frames": 4, "fps": 16.0, "pixel_size": 0.0105, "additive": true},
 	"vfx_smear_gold": {"path": "res://assets/vfx/juice/vfx_smear_slash_arc_gold_1x4.png", "frames": 4, "fps": 22.0, "pixel_size": 0.0085, "additive": true},
 	"vfx_smear_cyan": {"path": "res://assets/vfx/juice/vfx_smear_slash_arc_white_cyan_1x4.png", "frames": 4, "fps": 22.0, "pixel_size": 0.0085, "additive": true},
+	# 敵方可格擋黃色揮砍 / 不可格擋紅色揮砍（優先讀取 enemy_attack 專檔，未匯入前以 juice 揮砍弧精準分色）
+	"vfx_enemy_slash_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_slash_yellow_1x4.png", "fallback_path": "res://assets/vfx/juice/vfx_smear_slash_arc_gold_1x4.png", "frames": 4, "fps": 20.0, "pixel_size": 0.0095, "additive": true, "tint": Color(1.30, 1.12, 0.22, 1.0)},
+	"vfx_enemy_slash_red": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_slash_red_1x4.png", "fallback_path": "res://assets/vfx/juice/vfx_smear_slash_arc_white_cyan_1x4.png", "frames": 4, "fps": 20.0, "pixel_size": 0.0110, "additive": true, "tint": Color(1.40, 0.20, 0.18, 1.0)},
 }
 
 ## 5B. 集中化音效設定表（對齊 TinySoul_SFX_Pack/README.md 建議 volume_db、變體與防爆音節流）
@@ -886,6 +891,8 @@ func spawn_vfx_slot(slot_id: String, world_pos: Vector3, direction: Vector3 = Ve
 		var spec: Dictionary = VFX_SHEET_SPECS[slot_id] as Dictionary
 		var tex_path: String = str(spec.get("path", ""))
 		var tex: Texture2D = _load_vfx_tex(tex_path)
+		if tex == null and spec.has("fallback_path"):
+			tex = _load_vfx_tex(str(spec.get("fallback_path", "")))
 		if tex != null:
 			var sp := Sprite3D.new()
 			sp.name = slot_id
@@ -1037,6 +1044,61 @@ func _build_placeholder_glint(root: Node3D, duration: float) -> void:
 		"duration": maxf(0.02, duration),
 		"free_on_end": true,
 	})
+
+
+## 通用 Sprite 序列幀生成接口（供 gapfill / enemy_attack 1×N 橫條統一取代程式 Mesh 暫代）
+func spawn_sprite_vfx(
+	tex_path: String,
+	world_pos: Vector3,
+	frames: int = 6,
+	fps: float = 16.0,
+	pixel_size: float = 0.010,
+	direction: Vector3 = Vector3.RIGHT,
+	parent: Node = null,
+	tint: Color = Color.WHITE,
+	flat_ground: bool = false,
+	loop_duration: float = 0.0
+) -> Sprite3D:
+	var host: Node = parent if (parent != null and is_instance_valid(parent)) else get_tree().current_scene
+	if host == null or not is_instance_valid(host):
+		return null
+	var tex: Texture2D = _load_vfx_tex(tex_path)
+	if tex == null:
+		return null
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.hframes = maxi(1, frames)
+	sp.vframes = 1
+	sp.frame = 0
+	sp.pixel_size = pixel_size
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.shaded = false
+	sp.transparent = true
+	sp.modulate = tint
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sp.add_to_group("arena_transient_fx")
+	if flat_ground:
+		sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		sp.rotation_degrees.x = -90.0
+		sp.render_priority = 12
+	else:
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.no_depth_test = true
+		sp.render_priority = 44
+		if direction.x < -0.01:
+			sp.flip_h = true
+	host.add_child(sp)
+	sp.global_position = world_pos
+	var dur: float = loop_duration if loop_duration > 0.0 else (float(maxi(1, frames)) / maxf(1.0, fps))
+	_vfx_anims.append({
+		"kind": "sprite_sheet",
+		"node": sp,
+		"frames": maxi(1, frames),
+		"elapsed": 0.0,
+		"duration": dur,
+		"free_on_end": true,
+	})
+	return sp
 
 
 func _load_vfx_tex(tex_path: String) -> Texture2D:

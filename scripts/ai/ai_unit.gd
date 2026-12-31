@@ -1399,7 +1399,7 @@ func _start_dash_attack(act_name: String, target: Node3D, dur: float, speed_val:
 	_set_meta_kb(kb)
 	_action_dir = _dir_to(target)
 	collision_mask = GameEvents.LAYER_ENVIRONMENT  # 衝鋒／撲擊暫時忽略單位實體層
-	_play_sprite_anim(&"attack2")
+	_play_sprite_anim(&"attack")
 
 
 ## 指向衝鋒／穿梭斬（騎兵衝鋒／腐化盾兵盾衝／腐化狼武士穿梭斬）：鎖定固定方向衝刺
@@ -1728,23 +1728,26 @@ func _on_sprite_frame_changed() -> void:
 	var act_frames: Array = _attack_frame_spec.get("active_frames", [2, 3]) as Array
 	var max_act_f: int = int(act_frames.back()) if not act_frames.is_empty() else hit_f
 
-	# 1. 蓄力舉手頂點 Anticipation Hold（慢蓄停格 0.30～0.45s，僅此瞬間閃一次 Glint＋同步黃色時機圈）
+	# 1. 蓄力舉手頂點 Anticipation Hold（慢蓄停格 0.30～0.45s，僅此瞬間依可格擋性閃黃／紅 Glint＋同步時機圈）
 	if f == hold_f and not _hold_started:
 		_hold_started = true
 		_hold_remaining = float(_attack_frame_spec.get("hold_sec", 0.34))
 		_anim_sprite.pause()
 		if data != null and data.faction == "enemy" and not _action_glint_fired:
 			_action_glint_fired = true
+			var is_counterable: bool = bool(_attack_frame_spec.get("counterable", true))
 			var snap_spd: float = float(_attack_frame_spec.get("snap_speed", 1.25))
 			var anim_fps: float = maxf(1.0, _anim_sprite.sprite_frames.get_animation_speed(_anim_sprite.animation))
 			var snap_to_hit_sec: float = float(maxi(1, hit_f - hold_f)) / (anim_fps * snap_spd)
 			var total_lead_sec: float = _hold_remaining + snap_to_hit_sec
 			var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.38) + Vector3(0.0, data.collision_height * special_visual_scale * 0.78, 0.0)
-			CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, _facing_dir)
-			CombatJuice.spawn_parry_timing_ring(glint_pos, total_lead_sec, Color(1.0, 0.90, 0.20, 0.96), 1.35)
+			var glint_slot: String = CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW if is_counterable else CombatJuice.VFX_SLOT_ENEMY_GLINT
+			var ring_col: Color = Color(1.0, 0.90, 0.20, 0.96) if is_counterable else Color(1.0, 0.22, 0.22, 0.96)
+			CombatJuice.spawn_vfx_slot(glint_slot, glint_pos, _facing_dir)
+			CombatJuice.spawn_parry_timing_ring(glint_pos, total_lead_sec, ring_col, 1.35)
 		return
 
-	# 2. 進入 active_frames 判定窗（hit_frame 同步觸發傷害＋攻擊軌跡 VFX）
+	# 2. 進入 active_frames 判定窗（hit_frame 同步觸發傷害＋攻擊軌跡 VFX：我方金／敵方可格擋黃／不可格擋紅）
 	if f >= hit_f and f <= max_act_f:
 		_hitbox_active = true
 		if not _action_fired:
@@ -1754,7 +1757,12 @@ func _on_sprite_frame_changed() -> void:
 			var vfx_type: String = str(_attack_frame_spec.get("vfx_type", "slash"))
 			if vfx_type == "slash":
 				var slash_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.65) + Vector3(0.0, data.collision_height * special_visual_scale * 0.55, 0.0)
-				CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_SMEAR_GOLD if data.faction == "ally" else CombatJuice.VFX_SLOT_SMEAR_CYAN, slash_pos, _facing_dir)
+				if data.faction == "ally":
+					CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_SMEAR_GOLD, slash_pos, _facing_dir)
+				else:
+					var can_counter: bool = bool(_attack_frame_spec.get("counterable", true))
+					var enemy_slash_slot: String = CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW if can_counter else CombatJuice.VFX_SLOT_ENEMY_SLASH_RED
+					CombatJuice.spawn_vfx_slot(enemy_slash_slot, slash_pos, _facing_dir)
 			_execute_standard_action_hit()
 		return
 
@@ -2473,6 +2481,10 @@ func receive_damage(packet: DamagePacket) -> float:
 		_dummy_idle_regen_timer = 3.5
 	if actual > 0.0:
 		GameEvents.damage_number_requested.emit(actual, global_position + Vector3(0.0, data.collision_height + 0.3, 0.0), packet.hit_style)
+		if data.is_boss and packet.is_direct_hit:
+			var spark_slot: String = CombatJuice.VFX_SLOT_HIT_HEAVY if (packet.hit_style == "crit" or actual >= 30.0) else CombatJuice.VFX_SLOT_HIT_LIGHT
+			var hit_dir: Vector3 = packet.compute_knockback_dir(global_position)
+			CombatJuice.spawn_vfx_slot(spark_slot, global_position - hit_dir * (collision_radius * 0.6) + Vector3(0.0, data.collision_height * 0.45, 0.0), hit_dir)
 
 	if is_instance_valid(status_manager):
 		for st in packet.statuses_to_apply:
@@ -3049,25 +3061,6 @@ func _build_visual_representation() -> void:
 		_add_unit_contact_shadow()
 		return
 
-
-func _add_unit_contact_shadow() -> void:
-	var sh_key: String = "l" if (data != null and data.is_boss) else ("s" if _is_basic_minion() else "m")
-	var sh_path: String = "res://assets/arena/env/shadows/contact_shadow_%s.png" % sh_key
-	if not ResourceLoader.exists(sh_path):
-		return
-	var sp := Sprite3D.new()
-	sp.name = "ContactShadow"
-	sp.texture = load(sh_path) as Texture2D
-	sp.pixel_size = 0.030 if sh_key == "l" else (0.012 if sh_key == "s" else 0.014)
-	sp.rotation_degrees.x = -90.0
-	sp.position.y = 0.006
-	sp.shaded = false
-	sp.transparent = true
-	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	sp.render_priority = -16
-	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(sp)
-
 	var col: Color = data.placeholder_color
 	var h: float = data.collision_height
 	var r: float = data.collision_radius
@@ -3142,6 +3135,26 @@ func _add_unit_contact_shadow() -> void:
 			dcap.radius = r
 			dcap.height = h
 			_add_raw_mesh(dcap, Vector3(0.0, h * 0.5, 0.0), col)
+	_add_unit_contact_shadow()
+
+
+func _add_unit_contact_shadow() -> void:
+	var sh_key: String = "l" if (data != null and data.is_boss) else ("s" if _is_basic_minion() else "m")
+	var sh_path: String = "res://assets/arena/env/shadows/contact_shadow_%s.png" % sh_key
+	if not ResourceLoader.exists(sh_path):
+		return
+	var sp := Sprite3D.new()
+	sp.name = "ContactShadow"
+	sp.texture = load(sh_path) as Texture2D
+	sp.pixel_size = 0.030 if sh_key == "l" else (0.012 if sh_key == "s" else 0.014)
+	sp.rotation_degrees.x = -90.0
+	sp.position.y = 0.006
+	sp.shaded = false
+	sp.transparent = true
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.render_priority = -16
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sp)
 
 
 ## 雙階段石怪／黏液巨人：HP <= 50% 外殼崩解切換至白絲黏液巨人外觀

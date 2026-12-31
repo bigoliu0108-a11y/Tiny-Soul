@@ -18,9 +18,15 @@ var excluded_target: Variant = null
 var statuses_to_apply: Array[Dictionary] = []
 ## 命中爆開持續傷害地面池設定（供腐化術士投射物爆破使用）
 var impact_pool_spec: Dictionary = {}
+var impact_vfx_path: String = ""
+var impact_vfx_frames: int = 4
 
 var _traveled: float = 0.0
 var _hit_targets: Array[Node] = []
+var _anim_sprite: Sprite3D = null
+var _anim_frames: int = 1
+var _anim_fps: float = 14.0
+var _anim_elapsed: float = 0.0
 
 
 static func spawn_arrow(
@@ -45,6 +51,8 @@ static func spawn_arrow(
 	parent.add_child(proj)
 	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
 	proj.add_to_group("arena_transient_fx")
+	proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_archer_arrow_impact_1x4.png"
+	proj.impact_vfx_frames = 4
 	proj._build_arrow_visual(apply_burn)
 	return proj
 
@@ -69,7 +77,14 @@ static func spawn_magic_orb(
 	parent.add_child(proj)
 	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
 	proj.add_to_group("arena_transient_fx")
-	proj._build_orb_visual(color)
+	if p_faction == "ally":
+		proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_holy_mage_orb_impact_1x4.png"
+		proj.impact_vfx_frames = 4
+		proj._build_sprite_proj("res://assets/vfx/gapfill/minion_holy_mage_orb_fly_1x4.png", 4, 14.0, 0.0085, color)
+	else:
+		proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_enemy_plant_orb_impact_1x4.png"
+		proj.impact_vfx_frames = 4
+		proj._build_sprite_proj("res://assets/vfx/gapfill/vfx_proj_corrupt_orb_1x4.png", 4, 14.0, 0.0085, Color.WHITE)
 	return proj
 
 
@@ -97,7 +112,9 @@ static func spawn_corrupt_pool_orb(
 	parent.add_child(proj)
 	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
 	proj.add_to_group("arena_transient_fx")
-	proj._build_orb_visual(Color(0.88, 0.22, 1.0, 1.0))
+	proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_enemy_mage_corrupt_burst_impact_1x6.png"
+	proj.impact_vfx_frames = 6
+	proj._build_sprite_proj("res://assets/vfx/gapfill/minion_enemy_mage_corrupt_burst_orb_fly_1x4.png", 4, 14.0, 0.0095, Color.WHITE)
 	return proj
 
 
@@ -129,8 +146,36 @@ static func spawn_bone_spike(
 	parent.add_child(proj)
 	proj.global_position = Vector3(start_pos.x, 0.90, start_pos.z)
 	proj.add_to_group("arena_transient_fx")
-	proj._build_bone_spike_visual()
+	proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_enemy_lancer_bone_spike_impact_1x4.png"
+	proj.impact_vfx_frames = 4
+	proj._build_sprite_proj("res://assets/vfx/gapfill/minion_enemy_lancer_bone_spike_fly_1x4.png", 4, 16.0, 0.0090, Color.WHITE)
 	return proj
+
+
+func _build_sprite_proj(tex_path: String, frames: int, fps: float, ps: float, tint: Color) -> void:
+	if ResourceLoader.exists(tex_path):
+		var tex: Texture2D = load(tex_path) as Texture2D
+		if tex != null:
+			var sp := Sprite3D.new()
+			sp.texture = tex
+			sp.hframes = maxi(1, frames)
+			sp.vframes = 1
+			sp.frame = 0
+			sp.pixel_size = ps
+			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			sp.shaded = false
+			sp.transparent = true
+			sp.flip_h = direction.x < -0.01
+			sp.modulate = tint
+			sp.render_priority = 30
+			sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(sp)
+			_anim_sprite = sp
+			_anim_frames = maxi(1, frames)
+			_anim_fps = maxf(1.0, fps)
+			return
+	_build_orb_visual(tint)
 
 
 func _build_bone_spike_visual() -> void:
@@ -172,6 +217,10 @@ func _build_bone_spike_visual() -> void:
 
 
 func _build_arrow_visual(is_fire: bool) -> void:
+	var gap_path: String = "res://assets/vfx/gapfill/vfx_proj_arrow_1x2.png"
+	if ResourceLoader.exists(gap_path):
+		_build_sprite_proj(gap_path, 2, 12.0, 0.0095, Color(1.3, 0.65, 0.3, 1.0) if is_fire else Color.WHITE)
+		return
 	var tex: Texture2D = load("res://assets/units/blue_archer/Arrow.png") as Texture2D
 	if tex != null:
 		var sp := Sprite3D.new()
@@ -201,6 +250,9 @@ func _build_orb_visual(color: Color) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if is_instance_valid(_anim_sprite) and _anim_frames > 1:
+		_anim_elapsed += delta
+		_anim_sprite.frame = int(_anim_elapsed * _anim_fps) % _anim_frames
 	var step: float = speed * delta
 	var old_pos: Vector3 = global_position
 	var new_pos: Vector3 = old_pos + direction * step
@@ -238,6 +290,8 @@ func _physics_process(delta: float) -> void:
 			pkt.statuses_to_apply = statuses_to_apply.duplicate(true)
 			if t3.has_method("receive_damage"):
 				t3.call("receive_damage", pkt)
+			if not impact_vfx_path.is_empty():
+				CombatJuice.spawn_sprite_vfx(impact_vfx_path, t3.global_position + Vector3(0.0, 0.9, 0.0), impact_vfx_frames, 18.0, 0.0090, direction, get_parent())
 			if not impact_pool_spec.is_empty():
 				_spawn_impact_pool(t3.global_position)
 			queue_free()

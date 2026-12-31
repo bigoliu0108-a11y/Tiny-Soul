@@ -353,6 +353,11 @@ func start_roar_detonation(countdown: float = 3.0) -> void:
 		_warn_root.visible = true
 	if is_instance_valid(_warn_fill):
 		_warn_fill.scale = Vector3(0.08, 1.0, 0.08)
+	CombatJuice.spawn_sprite_vfx(
+		"res://assets/vfx/gapfill/vfx_rock_warning_pulse_1x6.png",
+		global_position + Vector3(0.0, 0.95 if is_giant else 0.55, 0.0),
+		6, 12.0, 0.011 if is_giant else 0.0075, Vector3.RIGHT, get_parent()
+	)
 	_stone_aoe_seq += 1
 	GameEvents.ground_aoe_spawned.emit(_stone_aoe_seq, global_position, get_explosion_radius(), "enemy")
 
@@ -404,6 +409,11 @@ func _on_landed() -> void:
 	global_position = _flight_end
 	if is_instance_valid(_visual_root):
 		_visual_root.position.y = 0.0
+	CombatJuice.spawn_sprite_vfx(
+		"res://assets/vfx/gapfill/vfx_dust_landing_1x6.png",
+		global_position + Vector3(0.0, 0.12, 0.0),
+		6, 16.0, 0.014 if is_giant else 0.008, Vector3.RIGHT, get_parent()
+	)
 
 	# 若帶有落地 AOE（技能 2 巨石投擲）：結算範圍傷害與 slow_40 緩速
 	if _landing_aoe_damage > 0.0 and _landing_aoe_radius > 0.0 and get_tree() != null:
