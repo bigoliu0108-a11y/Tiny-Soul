@@ -231,13 +231,24 @@ func _build_visuals() -> void:
 	var rtor := TorusMesh.new()
 	rtor.inner_radius = maxf(0.15, exp_r - 0.07)
 	rtor.outer_radius = exp_r
-	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.render_priority = 16
-	rmat.no_depth_test = true
-	rmat.albedo_color = Color(1.0, 0.24, 0.16, 0.62)
-	rtor.material = rmat
+	# 爆石紅圈改走橢圓裁切 Shader ＋ render_priority = -14（繪製於圍牆下方，不蓋牆也不溢出場外）
+	var oval_shader: Shader = load("res://scripts/ai/oval_aoe_clip.gdshader") as Shader
+	var rcol := Color(1.0, 0.24, 0.16, 0.62)
+	if oval_shader != null:
+		var rsh := ShaderMaterial.new()
+		rsh.shader = oval_shader
+		rsh.set_shader_parameter("tint_color", rcol)
+		rsh.set_shader_parameter("oval_a", ArenaManager.ARENA_OVAL_A)
+		rsh.set_shader_parameter("oval_b", ArenaManager.ARENA_OVAL_B)
+		rsh.render_priority = -14
+		rtor.material = rsh
+	else:
+		var rmat := StandardMaterial3D.new()
+		rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		rmat.render_priority = -14
+		rmat.albedo_color = rcol
+		rtor.material = rmat
 	ring.mesh = rtor
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ring.position.y = 0.06
@@ -248,13 +259,22 @@ func _build_visuals() -> void:
 	fcyl.top_radius = exp_r
 	fcyl.bottom_radius = exp_r
 	fcyl.height = 0.03
-	var fmat := StandardMaterial3D.new()
-	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fmat.render_priority = 14
-	fmat.no_depth_test = true
-	fmat.albedo_color = Color(1.0, 0.24, 0.14, 0.09)
-	fcyl.material = fmat
+	var fcol := Color(1.0, 0.24, 0.14, 0.09)
+	if oval_shader != null:
+		var fsh := ShaderMaterial.new()
+		fsh.shader = oval_shader
+		fsh.set_shader_parameter("tint_color", fcol)
+		fsh.set_shader_parameter("oval_a", ArenaManager.ARENA_OVAL_A)
+		fsh.set_shader_parameter("oval_b", ArenaManager.ARENA_OVAL_B)
+		fsh.render_priority = -15
+		fcyl.material = fsh
+	else:
+		var fmat := StandardMaterial3D.new()
+		fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		fmat.render_priority = -15
+		fmat.albedo_color = fcol
+		fcyl.material = fmat
 	_warn_fill.mesh = fcyl
 	_warn_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_warn_fill.position.y = 0.04

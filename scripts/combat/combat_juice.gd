@@ -44,43 +44,164 @@ const GLINT_LEAD_MAX_SEC: float = 0.35          # 敵方前搖預警閃星提前
 const ATTACK_FRAME_TABLE: Dictionary = {
 	"default_melee": {
 		"hold_frame": 1, "hold_sec": 0.34, "hit_frame": 2, "active_frames": [2, 3],
-		"snap_speed": 1.25, "vfx_type": "slash", "counterable": true,
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": true,
 	},
 	"default_ranged": {
-		"hold_frame": 1, "hold_sec": 0.36, "hit_frame": 3, "active_frames": [3, 4],
-		"snap_speed": 1.20, "vfx_type": "whip", "counterable": true,
+		"hold_frame": 1, "hold_sec": 0.36, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.50, "vfx_type": "whip", "counterable": true,
 	},
 	"enemy_villager": {
 		"hold_frame": 1, "hold_sec": 0.34, "hit_frame": 2, "active_frames": [2, 3],
-		"snap_speed": 1.25, "vfx_type": "slash", "counterable": true,
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": true,
 	},
 	"enemy_plant": {
-		"hold_frame": 1, "hold_sec": 0.36, "hit_frame": 3, "active_frames": [3, 4],
-		"snap_speed": 1.20, "vfx_type": "whip", "counterable": true,
+		"hold_frame": 1, "hold_sec": 0.42, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.50, "vfx_type": "whip", "counterable": true,
 	},
 	"enemy_wolf": {
-		"hold_frame": 1, "hold_sec": 0.30, "hit_frame": 2, "active_frames": [2, 3],
-		"snap_speed": 1.35, "vfx_type": "slash", "counterable": true,
+		"hold_frame": 1, "hold_sec": 0.18, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 2.00, "vfx_type": "slash", "counterable": true,
 	},
 	"boss_stone_slam_spray": {
-		"hold_frame": 1, "hold_sec": 0.42, "hit_frame": 3, "active_frames": [3, 4],
-		"snap_speed": 1.30, "vfx_type": "slash", "counterable": true,
+		"hold_frame": 1, "hold_sec": 0.50, "hit_frame": 3, "active_frames": [3, 4],
+		"snap_speed": 1.80, "vfx_type": "slash", "counterable": true,
 	},
 	"boss_boulder_throw": {
-		"hold_frame": 1, "hold_sec": 0.40, "hit_frame": 3, "active_frames": [3, 4],
-		"snap_speed": 1.25, "vfx_type": "none", "counterable": false,
+		"hold_frame": 2, "hold_sec": 0.46, "hit_frame": 3, "active_frames": [3, 4],
+		"snap_speed": 1.60, "vfx_type": "none", "counterable": false,
 	},
 	"boss_leap_crush": {
-		"hold_frame": 1, "hold_sec": 0.38, "hit_frame": 3, "active_frames": [3, 4],
-		"snap_speed": 1.25, "vfx_type": "none", "counterable": false,
+		"hold_frame": 0, "hold_sec": 0.48, "hit_frame": 4, "active_frames": [4],
+		"snap_speed": 1.50, "vfx_type": "none", "counterable": false,
 	},
 	"boss_roar_detonate": {
-		"hold_frame": 1, "hold_sec": 0.40, "hit_frame": 3, "active_frames": [3, 4],
-		"snap_speed": 1.20, "vfx_type": "none", "counterable": false,
+		"hold_frame": 1, "hold_sec": 0.45, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "none", "counterable": false,
 	},
 	"boss_slime_spray": {
-		"hold_frame": 1, "hold_sec": 0.35, "hit_frame": 3, "active_frames": [3, 4],
-		"snap_speed": 1.25, "vfx_type": "whip", "counterable": false,
+		"hold_frame": 1, "hold_sec": 0.42, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.80, "vfx_type": "whip", "counterable": false,
+	},
+	"enemy_shield": {
+		"hold_frame": 1, "hold_sec": 0.44, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": true,
+	},
+	"enemy_lancer": {
+		"hold_frame": 1, "hold_sec": 0.34, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": true,
+	},
+	"enemy_mage": {
+		"hold_frame": 1, "hold_sec": 0.38, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.50, "vfx_type": "whip", "counterable": true,
+	},
+	"ally_spearman": {
+		"hold_frame": 1, "hold_sec": 0.30, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_archer": {
+		"hold_frame": 1, "hold_sec": 0.30, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "none", "counterable": false,
+	},
+	"ally_shield": {
+		"hold_frame": 1, "hold_sec": 0.40, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_assassin": {
+		"hold_frame": 1, "hold_sec": 0.20, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.80, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_cavalry": {
+		"hold_frame": 1, "hold_sec": 0.38, "hit_frame": 3, "active_frames": [3],
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_holy_mage": {
+		"hold_frame": 1, "hold_sec": 0.32, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "whip", "counterable": false,
+	},
+	"boss_stone_slime": {
+		"hold_frame": 1, "hold_sec": 0.50, "hit_frame": 3, "active_frames": [3, 4],
+		"snap_speed": 1.80, "vfx_type": "slash", "counterable": true,
+	},
+	# 專用技能與召喚物逐格對照項目（透過 "<unit_id>__<anim_name>" 自動查表）
+	"enemy_shield__skill_corrupt_guard": {
+		"hold_frame": 0, "hold_sec": 0.44, "hit_frame": 2, "active_frames": [2, 3, 4],
+		"snap_speed": 1.50, "vfx_type": "none", "counterable": false,
+	},
+	"enemy_shield__skill_shield_slam": {
+		"hold_frame": 0, "hold_sec": 0.46, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": true,
+	},
+	"enemy_lancer__skill_stab_spike_burst": {
+		"hold_frame": 0, "hold_sec": 0.38, "hit_frame": 1, "active_frames": [1, 2, 3, 4],
+		"snap_speed": 1.50, "vfx_type": "slash", "counterable": true,
+	},
+	"enemy_mage__skill_corrupt_burst": {
+		"hold_frame": 1, "hold_sec": 0.40, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.50, "vfx_type": "whip", "counterable": true,
+	},
+	"enemy_mage__skill_empower": {
+		"hold_frame": 1, "hold_sec": 0.34, "hit_frame": 2, "active_frames": [2, 3, 4],
+		"snap_speed": 1.40, "vfx_type": "none", "counterable": false,
+	},
+	"enemy_wolf__skill_shuttle_slash": {
+		"hold_frame": 0, "hold_sec": 0.16, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 2.00, "vfx_type": "slash", "counterable": true,
+	},
+	"boss_stone_slime__p2_devour": {
+		"hold_frame": 0, "hold_sec": 0.00, "hit_frame": 1, "active_frames": [1, 2, 3, 4, 5],
+		"snap_speed": 1.00, "vfx_type": "none", "counterable": false,
+	},
+	"boss_stone_slime__p2_attack": {
+		"hold_frame": 1, "hold_sec": 0.42, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.80, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_shield__skill_shield_bash": {
+		"hold_frame": 1, "hold_sec": 0.42, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_shield__skill_shield_raise": {
+		"hold_frame": 1, "hold_sec": 0.36, "hit_frame": 2, "active_frames": [2, 3, 4],
+		"snap_speed": 1.40, "vfx_type": "none", "counterable": false,
+	},
+	"ally_assassin__skill_ambush": {
+		"hold_frame": 1, "hold_sec": 0.22, "hit_frame": 3, "active_frames": [3],
+		"snap_speed": 1.80, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_assassin__skill_shadowstep": {
+		"hold_frame": 1, "hold_sec": 0.20, "hit_frame": 2, "active_frames": [2],
+		"snap_speed": 1.80, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_cavalry__skill_breakout": {
+		"hold_frame": 1, "hold_sec": 0.40, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_cavalry__skill_charge": {
+		"hold_frame": 0, "hold_sec": 0.40, "hit_frame": 1, "active_frames": [1, 2, 3, 4],
+		"snap_speed": 1.40, "vfx_type": "slash", "counterable": false,
+	},
+	"ally_holy_mage__skill_beam_cast": {
+		"hold_frame": 0, "hold_sec": 0.30, "hit_frame": 1, "active_frames": [1, 2, 3, 4, 5],
+		"snap_speed": 1.00, "vfx_type": "none", "counterable": false,
+	},
+	"scepter_cleric__attack": {
+		"hold_frame": 1, "hold_sec": 0.30, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "none", "counterable": false,
+	},
+	"scepter_cleric__skill_heal": {
+		"hold_frame": 1, "hold_sec": 0.30, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.40, "vfx_type": "none", "counterable": false,
+	},
+	"scepter_guardian__attack": {
+		"hold_frame": 1, "hold_sec": 0.40, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "none", "counterable": false,
+	},
+	"scepter_guardian__skill_shield_bash": {
+		"hold_frame": 1, "hold_sec": 0.42, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.60, "vfx_type": "none", "counterable": false,
+	},
+	"scepter_guardian__skill_shield_raise": {
+		"hold_frame": 1, "hold_sec": 0.40, "hit_frame": 2, "active_frames": [2, 3, 4],
+		"snap_speed": 1.40, "vfx_type": "none", "counterable": false,
 	},
 }
 
@@ -641,7 +762,11 @@ func register_vfx_override(slot_id: String, scene: PackedScene) -> void:
 		vfx_scene_overrides.erase(slot_id)
 
 
-func get_attack_frame_spec(key: String, is_ranged: bool = false) -> Dictionary:
+func get_attack_frame_spec(key: String, is_ranged: bool = false, anim_name: String = "") -> Dictionary:
+	if not anim_name.is_empty():
+		var composite: String = "%s__%s" % [key, anim_name]
+		if ATTACK_FRAME_TABLE.has(composite):
+			return ATTACK_FRAME_TABLE[composite] as Dictionary
 	if ATTACK_FRAME_TABLE.has(key):
 		return ATTACK_FRAME_TABLE[key] as Dictionary
 	return ATTACK_FRAME_TABLE["default_ranged" if is_ranged else "default_melee"] as Dictionary

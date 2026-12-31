@@ -1362,8 +1362,9 @@ func _start_melee_skill(act_name: String, target: Node3D, dur: float, mult: floa
 	_set_meta_kb(kb)
 	_action_dir = _dir_to(target)
 	_facing_dir = _action_dir
-	_play_sprite_anim(&"attack")
-	_begin_frame_driven_attack(false)
+	var anim_nm: StringName = _resolve_attack_anim_name(act_name)
+	_play_sprite_anim(anim_nm)
+	_begin_frame_driven_attack(false, String(anim_nm))
 
 
 func _start_dash_attack(act_name: String, target: Node3D, dur: float, speed_val: float, mult: float, stun_m: float, kb: float) -> void:
@@ -1406,7 +1407,7 @@ func _start_directional_charge(act_name: String, target: Node3D, dash_speed: flo
 	_facing_dir = _action_dir
 	collision_mask = GameEvents.LAYER_ENVIRONMENT
 	_spawn_charge_indicator(_charge_dist_remaining)
-	_play_sprite_anim(&"attack2")
+	_play_sprite_anim(_resolve_attack_anim_name(act_name))
 
 
 ## 聖焰法師專屬「引導型追蹤火焰噴槍」（持續 4.0s，直線 AOE 貫穿＋持續追蹤目標＋破坦百分比 DoT）
@@ -1429,7 +1430,7 @@ func _start_holy_flame_beam(target: Node3D) -> void:
 	_action_timer = 0.0
 	_action_fired = true
 	_build_holy_flame_beam_vfx()
-	_play_sprite_anim(&"attack")
+	_play_sprite_anim(_resolve_attack_anim_name("holy_flame_beam"))
 
 
 func _build_holy_flame_beam_vfx() -> void:
@@ -1627,22 +1628,76 @@ func _start_ranged_attack(act_name: String, target: Node3D, dur: float, mult: fl
 	set_meta("_ranged_fire", is_fire)
 	_action_dir = _dir_to(target)
 	_facing_dir = _action_dir
-	_play_sprite_anim(&"attack")
-	_begin_frame_driven_attack(true)
+	var anim_nm: StringName = _resolve_attack_anim_name(act_name)
+	_play_sprite_anim(anim_nm)
+	_begin_frame_driven_attack(true, String(anim_nm))
 
 
-func _begin_frame_driven_attack(is_ranged_act: bool) -> void:
+## 依單位與招式名稱對應至專用技能動畫（自動啟用 ATTACK_FRAME_TABLE 內 "<unit_id>__<anim>" 逐格表）
+func _resolve_attack_anim_name(act_name: String) -> StringName:
+	if data == null:
+		return &"attack"
+	var uid: String = data.unit_id
+	var desired: StringName = &"attack"
+	match uid:
+		"enemy_lancer":
+			if act_name == "pierce_spike":
+				desired = &"skill_stab_spike_burst"
+		"enemy_mage":
+			if act_name in ["corrupt_burst_proj", "corrupt_burst"]:
+				desired = &"skill_corrupt_burst"
+			elif act_name == "empower":
+				desired = &"skill_empower"
+		"enemy_shield":
+			if act_name == "shield_slam":
+				desired = &"skill_shield_slam"
+			elif act_name == "raise_shield":
+				desired = &"skill_corrupt_guard"
+		"enemy_wolf":
+			if act_name == "wolf_shuttle_slash":
+				desired = &"skill_shuttle_slash"
+		"ally_shield":
+			if act_name == "shield_bash":
+				desired = &"skill_shield_bash"
+			elif act_name == "raise_shield":
+				desired = &"skill_shield_raise"
+		"ally_assassin":
+			if act_name == "ambush":
+				desired = &"skill_ambush"
+			elif act_name == "shadow_dodge":
+				desired = &"skill_shadowstep"
+		"ally_cavalry":
+			if act_name == "breakthrough":
+				desired = &"skill_breakout"
+			elif act_name == "charge":
+				desired = &"skill_charge"
+		"ally_holy_mage":
+			if act_name == "holy_flame_beam":
+				desired = &"skill_beam_cast"
+		"boss_stone_slime":
+			if _stone_slime_behavior != null and _stone_slime_behavior.phase >= 2:
+				desired = &"p2_attack"
+	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null and _anim_sprite.sprite_frames.has_animation(desired):
+		return desired
+	return &"attack"
+
+
+func _begin_frame_driven_attack(is_ranged_act: bool, anim_name: String = "") -> void:
 	_hold_started = false
 	_hold_remaining = 0.0
 	_hitbox_active = false
 	_in_recovery = false
 	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null:
 		_use_frame_driven_attack = true
-		_attack_frame_spec = CombatJuice.get_attack_frame_spec(data.unit_id if data != null else "", is_ranged_act)
+		var resolved_anim: String = anim_name if not anim_name.is_empty() else str(_anim_sprite.animation)
+		_attack_frame_spec = CombatJuice.get_attack_frame_spec(data.unit_id if data != null else "", is_ranged_act, resolved_anim)
 		_anim_sprite.speed_scale = 1.0
 		_anim_sprite.frame = 0
 		_anim_sprite.play()
-		_action_total = 2.0
+		_action_total = 2.2
+		# 若該招 hold_frame == 0，立即觸發第 0 格停格與閃星（因 frame=0 不會主動觸發 frame_changed）
+		if int(_attack_frame_spec.get("hold_frame", 1)) == 0:
+			_on_sprite_frame_changed()
 	else:
 		_use_frame_driven_attack = false
 
@@ -2839,7 +2894,27 @@ func _build_visual_representation() -> void:
 			_anim_sprite.play(&"idle")
 		_anim_sprite.frame_changed.connect(_on_sprite_frame_changed)
 		visual_root.add_child(_anim_sprite)
+		_add_unit_contact_shadow()
 		return
+
+
+func _add_unit_contact_shadow() -> void:
+	var sh_key: String = "l" if (data != null and data.is_boss) else ("s" if _is_basic_minion() else "m")
+	var sh_path: String = "res://assets/arena/env/shadows/contact_shadow_%s.png" % sh_key
+	if not ResourceLoader.exists(sh_path):
+		return
+	var sp := Sprite3D.new()
+	sp.name = "ContactShadow"
+	sp.texture = load(sh_path) as Texture2D
+	sp.pixel_size = 0.030 if sh_key == "l" else (0.012 if sh_key == "s" else 0.014)
+	sp.rotation_degrees.x = -90.0
+	sp.position.y = 0.006
+	sp.shaded = false
+	sp.transparent = true
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.render_priority = -16
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sp)
 
 	var col: Color = data.placeholder_color
 	var h: float = data.collision_height

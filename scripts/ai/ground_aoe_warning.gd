@@ -170,9 +170,22 @@ func _build_visuals() -> void:
 	var rmat := StandardMaterial3D.new()
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	# 色碼化預警：紅圈（is_boss_aoe=true）不可防禦反制；黃圈（is_boss_aoe=false）可精準格擋／招架／看破
-	rmat.albedo_color = Color(1.0, 0.22, 0.18, 0.72) if is_boss_aoe else Color(1.0, 0.88, 0.22, 0.74)
-	torus.material = rmat
+	# 色碼化預警（限制在橢圓場內且繪製於圍牆下方：render_priority = -14，維持深度測試不蓋牆）
+	var oval_shader: Shader = load("res://scripts/ai/oval_aoe_clip.gdshader") as Shader
+	var ring_col: Color = Color(1.0, 0.22, 0.18, 0.72) if is_boss_aoe else Color(1.0, 0.88, 0.22, 0.74)
+	var fill_col: Color = Color(1.0, 0.18, 0.14, 0.10) if is_boss_aoe else Color(1.0, 0.86, 0.20, 0.10)
+	if oval_shader != null:
+		var rsh := ShaderMaterial.new()
+		rsh.shader = oval_shader
+		rsh.set_shader_parameter("tint_color", ring_col)
+		rsh.set_shader_parameter("oval_a", ArenaManager.ARENA_OVAL_A)
+		rsh.set_shader_parameter("oval_b", ArenaManager.ARENA_OVAL_B)
+		rsh.render_priority = -14
+		torus.material = rsh
+	else:
+		rmat.albedo_color = ring_col
+		rmat.render_priority = -14
+		torus.material = rmat
 	_ring_mesh.mesh = torus
 	_ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ring_mesh.position.y = 0.05
@@ -186,8 +199,18 @@ func _build_visuals() -> void:
 	var fmat := StandardMaterial3D.new()
 	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fmat.albedo_color = Color(1.0, 0.18, 0.14, 0.10) if is_boss_aoe else Color(1.0, 0.86, 0.20, 0.10)
-	cyl.material = fmat
+	if oval_shader != null:
+		var fsh := ShaderMaterial.new()
+		fsh.shader = oval_shader
+		fsh.set_shader_parameter("tint_color", fill_col)
+		fsh.set_shader_parameter("oval_a", ArenaManager.ARENA_OVAL_A)
+		fsh.set_shader_parameter("oval_b", ArenaManager.ARENA_OVAL_B)
+		fsh.render_priority = -15
+		cyl.material = fsh
+	else:
+		fmat.albedo_color = fill_col
+		fmat.render_priority = -15
+		cyl.material = fmat
 	_fill_mesh.mesh = cyl
 	_fill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_fill_mesh.position.y = 0.03

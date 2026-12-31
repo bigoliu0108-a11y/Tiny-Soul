@@ -20,6 +20,8 @@ var _fired: bool = false
 var _glint_fired: bool = false
 var _hold_started: bool = false
 var _hold_remaining: float = 0.0
+var _leap_takeoff_started: bool = false
+var _leap_air_elapsed: float = 0.0
 var _skill_frame_spec: Dictionary = {}
 var _locked_dir: Vector3 = Vector3.LEFT
 var _locked_pos: Vector3 = Vector3.ZERO
@@ -45,7 +47,7 @@ func get_phase_display_title() -> String:
 
 
 func is_leaping() -> bool:
-	return is_busy and _active_skill == "leap_crush" and _elapsed >= _windup
+	return is_busy and _active_skill == "leap_crush" and _leap_takeoff_started and not _fired
 
 
 ## 檢查是否觸發 Phase 1 → Phase 2（HP <= 50%）
@@ -203,22 +205,34 @@ func tick(delta: float) -> void:
 					_finish_skill()
 				return
 			"leap_crush":
-				if not _hold_started or sp.frame < hit_f:
+				# 第 2 格起跳（拋物線滯空飛向落點），第 4 格（hit_frame）落地觸發震波傷害，徹底分離起跳與落地判定
+				const LEAP_TAKEOFF_FRAME: int = 2
+				if not _hold_started or sp.frame < LEAP_TAKEOFF_FRAME:
 					boss._move_with_velocity(Vector3.ZERO)
-				else:
-					var air_dur: float = 0.42
-					var air_t: float = clampf((_elapsed - _windup * 0.5) / air_dur, 0.0, 1.0)
+				elif not _fired:
+					if not _leap_takeoff_started:
+						_leap_takeoff_started = true
+						_leap_air_elapsed = 0.0
+					_leap_air_elapsed += delta
+					var anim_fps_l: float = maxf(1.0, sp.sprite_frames.get_animation_speed(sp.animation))
+					var expected_air_dur: float = maxf(0.16, float(maxi(1, hit_f - LEAP_TAKEOFF_FRAME)) / (anim_fps_l * snap_spd))
+					var air_t: float = clampf(_leap_air_elapsed / expected_air_dur, 0.0, 1.0)
+					if reached_hit_frame:
+						air_t = 1.0
 					var pos: Vector3 = _leap_start_pos.lerp(_leap_end_pos, air_t)
 					boss.global_position = Vector3(pos.x, 0.0, pos.z)
 					boss.visual_root.position.y = 4.0 * 3.2 * air_t * (1.0 - air_t)
-					if not _fired and air_t >= 1.0:
+					if reached_hit_frame:
 						_fired = true
+						boss.global_position = Vector3(_leap_end_pos.x, 0.0, _leap_end_pos.z)
 						boss.visual_root.position.y = 0.0
 						_clear_telegraph()
-						CombatJuice.log_hit_frame("boss_stone_slime", str(sp.animation), sp.frame, act_frames, "leap_crush (RED)")
+						CombatJuice.log_hit_frame("boss_stone_slime", str(sp.animation), sp.frame, act_frames, "leap_crush landing (RED)")
 						CombatJuice.spawn_debug_hitbox_circle(boss.global_position, boss.data.get_skill_float("leap_crush", "radius", 3.2), Color(1.0, 0.22, 0.18, 0.42), 0.20)
 						_execute_leap_crush_landing()
-				if (_fired and anim_finished) or _elapsed >= _duration + 0.75:
+				else:
+					boss._move_with_velocity(Vector3.ZERO)
+				if (_fired and anim_finished) or _elapsed >= _duration + 0.85:
 					boss.visual_root.position.y = 0.0
 					_finish_skill()
 				return
@@ -606,6 +620,8 @@ func _finish_skill() -> void:
 	_glint_fired = false
 	_hold_started = false
 	_hold_remaining = 0.0
+	_leap_takeoff_started = false
+	_leap_air_elapsed = 0.0
 	_skill_frame_spec = {}
 	if is_instance_valid(boss) and is_instance_valid(boss._anim_sprite):
 		boss._anim_sprite.speed_scale = 1.0
@@ -714,29 +730,47 @@ func _spawn_circle_telegraph(center: Vector3, rad: float, col: Color) -> void:
 	cyl.top_radius = rad
 	cyl.bottom_radius = rad
 	cyl.height = 0.03
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.render_priority = 15
-	mat.no_depth_test = true
-	mat.albedo_color = col
-	cyl.material = mat
+	# 橢圓裁切＋深度測試繪製於圍牆下方（render_priority = -14，絕不蓋到牆面或溢出場外，§11）
+	var oval_shader: Shader = load("res://scripts/ai/oval_aoe_clip.gdshader") as Shader
+	if oval_shader != null:
+		var fsh := ShaderMaterial.new()
+		fsh.shader = oval_shader
+		fsh.set_shader_parameter("tint_color", col)
+		fsh.set_shader_parameter("oval_a", ArenaManager.ARENA_OVAL_A)
+		fsh.set_shader_parameter("oval_b", ArenaManager.ARENA_OVAL_B)
+		fsh.render_priority = -15
+		cyl.material = fsh
+	else:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.render_priority = -15
+		mat.albedo_color = col
+		cyl.material = mat
 	disc.mesh = cyl
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_telegraph_vfx.add_child(disc)
 
-	# 外框高亮紅環（no_depth_test + 高優先度，確保不被 4.0x 巨人貼圖遮擋）
 	var border := MeshInstance3D.new()
 	var btor := TorusMesh.new()
 	btor.inner_radius = maxf(0.2, rad - 0.08)
 	btor.outer_radius = rad
-	var bmat := StandardMaterial3D.new()
-	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bmat.render_priority = 16
-	bmat.no_depth_test = true
-	bmat.albedo_color = Color(col.r, col.g, col.b, 0.74)
-	btor.material = bmat
+	var border_col := Color(col.r, col.g, col.b, 0.74)
+	if oval_shader != null:
+		var bsh := ShaderMaterial.new()
+		bsh.shader = oval_shader
+		bsh.set_shader_parameter("tint_color", border_col)
+		bsh.set_shader_parameter("oval_a", ArenaManager.ARENA_OVAL_A)
+		bsh.set_shader_parameter("oval_b", ArenaManager.ARENA_OVAL_B)
+		bsh.render_priority = -14
+		btor.material = bsh
+	else:
+		var bmat := StandardMaterial3D.new()
+		bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bmat.render_priority = -14
+		bmat.albedo_color = border_col
+		btor.material = bmat
 	border.mesh = btor
 	border.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	border.position.y = 0.02
