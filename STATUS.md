@@ -23,6 +23,16 @@
 | **Phase 5** | 中篇主線劇情補完（世界觀、武器大師與首領背景連結） | ⏳待辦 | 等你提供關鍵字後一起腦力激盪共創 |
 | **Phase 5** | 完整關卡迴圈、音效打擊感、存檔／教學／Boss Rush／結算（M-A～M-D）與總驗收（`P12-10`） | ⏳待辦 | 依賴 Phase 3～4 完成 |
 
+## 簽核表（並行基建批次驗收）
+
+| 編號 | 類別 | Item 敘述 | F5 怎麼測 | 狀態 |
+| :--- | :--- | :--- | :--- | :---: |
+| **INF-01** | 自動化回歸 | 一鍵回歸測試腳本 `tools/run_regression_checks.ps1`（整合 `check_hero_anims.gd` + `arena_validator.gd` + `check_balance_dynamic.gd`），Godot 4.3 實測 3/3 全過（0 error） | 終端機執行 `powershell -ExecutionPolicy Bypass -File tools/run_regression_checks.ps1`，確認 3 項皆 `[PASS] exit=0` | 待簽核 |
+| **INF-02** | 戰鬥日誌 | `ArenaManager` 新增預設關閉之一般戰鬥 CSV 日誌匯出開關（`csv_battle_log_enabled = false`，寫入 `user://battle_logs/battle_history.csv`）並於 F1 測試面板提供勾選框 | F5 按 `Tab` 展開左上測試面板 → 勾選「匯出一般戰鬥 CSV 日誌」→ 打完一場陣列配置或首領戰 → 檢查 `user://battle_logs/battle_history.csv` | 待簽核 |
+| **INF-03** | 音訊與濾波 | 新增 `AudioManager`（`Master/BGM/SFX` 匯流排自動接管 22 軌 SFX；確認第 23 軌 `sfx_preview_demo` 為展示串燒略過不接入）；建立 `arena`/`boss_p1`/`boss_p2` BGM 切換接口與 **RTS `0.1x` 低通濾波（780Hz）＋降調（0.82x）** | F5 進場揮刀聽原音 → 按 `Shift` 切入 RTS `0.1x` 確認音效變悶降調（按 `ESC` 也可看「RTS 低通濾波: 開啟」狀態）→ 再按 `Shift` 切回 ARPG 恢復原音 | 待簽核 |
+| **INF-04** | UI / QoL | 稽核 `BattleUI` / `F1` / `F2` `MOUSE_FILTER_STOP` 防穿透；新增 `SettingsManager`（`user://settings.cfg` 記憶主音量／BGM／SFX／視窗模式）與 `ESC` 暫停選單（繼續／一鍵重開競技場／音量滑桿／視窗模式／離開） | F5 點擊 F1/F2 面板不穿透攻擊；按 `ESC` 暫停 → 調音量與視窗模式 → 點「一鍵重開競技場」確認乾淨重置；重開 F5 確認設定有記住 | 待簽核 |
+| **INF-05** | 效能體檢 | 新增 `tools/perf_stress_test.gd` 完成 50 隻（25v25）與 60 隻（30v30）無頭壓測（只測不改，產出 FPS 與熱點報告） | 終端機執行 `Godot_v4.3_console.exe --headless --path . --script res://tools/perf_stress_test.gd` 對照報告數值 | 待簽核 |
+
 ### 本次進度變更紀錄（2026-12-30 ～ 2026-12-31）
 - **✅ 12/31 下午整理（接手盤點與 F5 驗收收尾）**：
   - **首領模式（`WORKLIST_2026-12-31_v6`）實作與自動測試完成**：新增 `TestMode.BOSS`（僅我方定時刷兵＋P2 援軍、首領仇恨偏向玩家、小兵優先打小石頭、圍王扇形散開與紅圈躲避、脫戰回復／AOE 減傷微調開關、S0～S7 場景下拉選單與 `user://boss_mode_logs/` CSV telemetry），已完成 S0～S7 共 41 場 Godot 4.3 無頭自動測試，待大歐手動測試 S0／S4／S6。

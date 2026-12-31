@@ -57,6 +57,8 @@ func check_phase_transition() -> void:
 	if boss.current_hp <= boss.effective_max_hp * 0.5:
 		phase = 2
 		boss.switch_stone_slime_to_phase2_visual()
+		if get_tree() != null and get_tree().root.has_node("AudioManager"):
+			get_tree().root.get_node("AudioManager").call("notify_boss_phase2")
 		_spawn_burst_ring(boss.global_position, 4.5, Color(0.95, 0.98, 1.0, 0.92), 0.55)
 		GameEvents.counter_triggered.emit("外殼崩解！黏液巨人覺醒", boss.global_position + Vector3(0.0, 3.0, 0.0))
 		ArenaManager.notify_boss_phase2_entered()

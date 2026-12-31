@@ -122,8 +122,12 @@ var _placement_buttons: Dictionary = {}
 var _unit_spinboxes: Dictionary = {}
 
 ## 三種測試模式切換與獨立浮動 Debug Window 參照
+const PAUSE_MENU_SCRIPT := preload("res://ui/pause_menu.gd")
+
 var _debug_window: DebugValveWindow = null
 var _debug_window_btn: Button = null
+var _csv_log_check: CheckBox = null
+var _pause_menu: Control = null
 var _mode_buttons: Dictionary = {}
 var _dummy_section: Control = null
 var _moba_section: Control = null
@@ -255,6 +259,10 @@ func _build_ui() -> void:
 	_debug_window = DebugValveWindow.new()
 	_debug_window.visibility_changed.connect(_update_debug_window_btn_text)
 	add_child(_debug_window)
+
+	# ESC 暫停選單與設定檔（主音量 / BGM / SFX / 視窗模式 / 一鍵重開競技場）
+	_pause_menu = PAUSE_MENU_SCRIPT.new() as Control
+	add_child(_pause_menu)
 
 
 func _make_panel_style(bg: Color, border: Color = Color(0.75, 0.78, 0.85, 0.35), radius: int = 6) -> StyleBoxFlat:
@@ -849,6 +857,15 @@ func _build_top_left_sandbox_panel() -> void:
 			_update_debug_window_btn_text()
 	)
 	body.add_child(_debug_window_btn)
+
+	_csv_log_check = CheckBox.new()
+	_csv_log_check.text = "匯出一般戰鬥 CSV 日誌（預設關閉）"
+	_csv_log_check.button_pressed = ArenaManager.csv_battle_log_enabled
+	_csv_log_check.focus_mode = Control.FOCUS_NONE
+	_csv_log_check.mouse_filter = Control.MOUSE_FILTER_STOP
+	_csv_log_check.add_theme_font_size_override("font_size", 11)
+	_csv_log_check.toggled.connect(func(on: bool) -> void: ArenaManager.set_csv_battle_log_enabled(on))
+	body.add_child(_csv_log_check)
 
 	body.add_child(HSeparator.new())
 

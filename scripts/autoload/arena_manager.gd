@@ -27,6 +27,8 @@ signal moba_wave_updated(wave_num: int, countdown: float, ally_reg: int, ally_sp
 signal boss_mode_wave_updated(wave_num: int, countdown: float, ally_alive: int, alive_cap: int)
 signal boss_mode_summary_ready(summary_text: String, csv_path: String)
 signal boss_mode_config_changed()
+signal csv_battle_log_toggled(enabled: bool)
+signal csv_battle_log_written(path: String)
 
 const MINION_UNIT_IDS: Array[String] = ["ally_spearman", "ally_archer", "enemy_villager", "enemy_plant"]
 const SPECIAL_UNIT_IDS: Array[String] = ["ally_shield", "ally_cavalry", "ally_assassin", "ally_holy_mage", "enemy_shield", "enemy_lancer", "enemy_mage", "enemy_wolf"]
@@ -227,6 +229,15 @@ var last_boss_summary_text: String = ""
 var last_boss_csv_path: String = ""
 var _boss_hud_emit_accum: float = 0.0
 
+## 一般戰鬥 CSV 日誌匯出開關（預設關閉，勾選後於場次結束寫入 user://battle_logs/battle_history.csv）
+@export var csv_battle_log_enabled: bool = false
+var last_general_csv_path: String = ""
+var _gen_log_active: bool = false
+var _gen_log_elapsed: float = 0.0
+var _gen_log_damage_dealt: float = 0.0
+var _gen_log_damage_taken: float = 0.0
+var _gen_log_prev_hero_hp: float = -1.0
+
 var state: ArenaState = ArenaState.IDLE
 var test_mode: TestMode = TestMode.FORMATION
 var arena_root: Node3D = null
@@ -271,6 +282,8 @@ func _ready() -> void:
 	_init_unit_multipliers()
 	_preload_unit_catalog()
 	Engine.time_scale = debug_time_scale
+	GameEvents.damage_number_requested.connect(_on_general_damage_number)
+	GameEvents.hero_hp_changed.connect(_on_general_hero_hp_changed)
 
 
 func _init_unit_multipliers() -> void:
@@ -295,6 +308,8 @@ func _preload_unit_catalog() -> void:
 func _process(delta: float) -> void:
 	if state != ArenaState.IN_BATTLE:
 		return
+	if _gen_log_active:
+		_gen_log_elapsed += delta
 	if test_mode == TestMode.MOBA:
 		# MOBA 波次間隔乘算 Engine.time_scale（Godot _process 的 delta 已乘算 time_scale）
 		if not moba_paused:
@@ -1309,10 +1324,100 @@ func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}) -
 	initial_enemy_count = active_enemies.size()
 	if initial_enemy_count > 0:
 		state = ArenaState.IN_BATTLE
+		_begin_general_battle_log()
 	else:
 		state = ArenaState.EMPTY_PRACTICE
+		_gen_log_active = false
 
 	GameEvents.battle_started.emit(initial_enemy_count)
+
+
+## 一鍵重開競技場（供 ESC 暫停選單呼叫；依目前測試模式乾淨重置，不改動戰鬥邏輯）
+func restart_current_arena() -> void:
+	match test_mode:
+		TestMode.BOSS:
+			apply_boss_scenario(current_boss_scenario, true)
+		TestMode.MOBA:
+			set_test_mode(TestMode.MOBA)
+		TestMode.DUMMY:
+			set_test_mode(TestMode.DUMMY)
+		_:
+			clear_arena()
+			if is_instance_valid(hero) and hero.has_method("reset_for_battle"):
+				hero.call("reset_for_battle")
+
+
+func set_csv_battle_log_enabled(enabled: bool) -> void:
+	if csv_battle_log_enabled == enabled:
+		return
+	csv_battle_log_enabled = enabled
+	csv_battle_log_toggled.emit(csv_battle_log_enabled)
+
+
+func _begin_general_battle_log() -> void:
+	_gen_log_active = true
+	_gen_log_elapsed = 0.0
+	_gen_log_damage_dealt = 0.0
+	_gen_log_damage_taken = 0.0
+	_gen_log_prev_hero_hp = float(hero.get("current_hp")) if is_instance_valid(hero) else -1.0
+
+
+func _on_general_damage_number(amount: float, _world_pos: Vector3, style: String) -> void:
+	if not _gen_log_active or amount <= 0.0:
+		return
+	if style == "heal" or style == "shield":
+		return
+	_gen_log_damage_dealt += amount
+
+
+func _on_general_hero_hp_changed(cur_hp: float, _max_hp: float) -> void:
+	if not _gen_log_active:
+		_gen_log_prev_hero_hp = cur_hp
+		return
+	if _gen_log_prev_hero_hp >= 0.0 and cur_hp < _gen_log_prev_hero_hp:
+		_gen_log_damage_taken += (_gen_log_prev_hero_hp - cur_hp)
+	_gen_log_prev_hero_hp = cur_hp
+
+
+func _finalize_general_battle_log(outcome: String) -> void:
+	if not _gen_log_active:
+		return
+	_gen_log_active = false
+	if not csv_battle_log_enabled:
+		return
+	var dir_path: String = "user://battle_logs"
+	DirAccess.make_dir_recursive_absolute(dir_path)
+	var file_path: String = dir_path.path_join("battle_history.csv")
+	var need_header: bool = not FileAccess.file_exists(file_path)
+	var existing: String = FileAccess.get_file_as_string(file_path) if not need_header else ""
+	var f: FileAccess = FileAccess.open(file_path, FileAccess.WRITE)
+	if f == null:
+		return
+	if need_header:
+		f.store_line("timestamp,mode,outcome,duration_sec,total_damage_dealt,total_damage_taken,allies_alive,enemies_alive,weapon")
+	else:
+		f.store_string(existing)
+	var wname: String = ""
+	if is_instance_valid(hero):
+		var aw: Variant = hero.get("active_weapon")
+		if aw != null and is_instance_valid(aw) and aw.get("data") != null:
+			wname = str(aw.get("data").get("weapon_name"))
+	var ts: String = Time.get_datetime_string_from_system(false, true)
+	var line: String = "%s,%s,%s,%.2f,%.1f,%.1f,%d,%d,%s" % [
+		ts,
+		get_test_mode_name(),
+		outcome,
+		_gen_log_elapsed,
+		_gen_log_damage_dealt,
+		_gen_log_damage_taken,
+		get_alive_ally_count(),
+		get_alive_enemy_count(),
+		wname.replace(",", " "),
+	]
+	f.store_line(line)
+	f.close()
+	last_general_csv_path = ProjectSettings.globalize_path(file_path)
+	csv_battle_log_written.emit(last_general_csv_path)
 
 
 ## 一鍵清除：清除全部 AI 單位與殘留投射物／紅圈，重置主角狀態（3/3 藥劑）
@@ -1443,6 +1548,7 @@ func notify_hero_died() -> void:
 	if state == ArenaState.DEFEAT or state == ArenaState.VICTORY:
 		return
 	state = ArenaState.DEFEAT
+	_finalize_general_battle_log("DEFEAT")
 	if test_mode == TestMode.BOSS:
 		finalize_boss_mode_telemetry("DEFEAT")
 	GameEvents.defeat_triggered.emit()
@@ -1457,11 +1563,13 @@ func check_battle_outcome() -> void:
 	if test_mode == TestMode.BOSS:
 		if active_boss == null or not is_instance_valid(active_boss):
 			state = ArenaState.VICTORY
+			_finalize_general_battle_log("VICTORY")
 			finalize_boss_mode_telemetry("VICTORY")
 			GameEvents.victory_triggered.emit()
 		return
 	if initial_enemy_count > 0 and get_alive_enemy_count() == 0:
 		state = ArenaState.VICTORY
+		_finalize_general_battle_log("VICTORY")
 		GameEvents.victory_triggered.emit()
 
 
