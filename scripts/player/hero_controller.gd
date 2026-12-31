@@ -133,6 +133,7 @@ var knockback_dir: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = GameEvents.LAYER_PLAYER_BODY
 	collision_mask = NORMAL_COLLISION_MASK
 	add_to_group("ally_units")
@@ -143,6 +144,8 @@ func _ready() -> void:
 		hurtbox.collision_mask = 0
 
 	if is_instance_valid(visual_sprite):
+		visual_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		visual_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		if TinySwordsSpriteFactory.has_hero_wide_sprite_frames():
 			visual_sprite.sprite_frames = TinySwordsSpriteFactory.get_hero_wide_sprite_frames()
 			_using_hero_wide_sheet = true
@@ -154,7 +157,6 @@ func _ready() -> void:
 			_hero_wide_offset_y = float(hero_metrics.get("offset_y", 131.0))
 			visual_sprite.offset = Vector2(_hero_wide_offset_x, _hero_wide_offset_y)
 		visual_sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		visual_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 		visual_sprite.play(&"idle")
 
 	if is_instance_valid(aim_reticle):

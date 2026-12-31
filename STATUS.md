@@ -1,6 +1,6 @@
 # Tiny Soul — 開發進度存檔（STATUS）
 
-> 最後更新：2026-12-31（接入 `TinySoul_Environment_Kit` 126 張真透明正式環境素材包：以紅磚貼圖 3D 環牆取代純色 `BoxMesh`、鋪設低重複沙地＋石板過渡＋牆腳 AO＋7 張貼花、三座新版城門＋4 面掛牆旗、14 件烘焙陰影場邊物件、單位腳底接觸陰影、遠／中／前 3 層視差、6 支閃爍火把 `OmniLight3D`＋火星／灰塵粒子，並以 `oval_aoe_clip.gdshader` 將 Boss／地面預警圈裁切於橢圓內且繪製於圍牆下方；**已過無頭靜態檢查，待 F5 跑圈驗收**）
+> 最後更新：2026-12-31（完成 Grok `docs/FIX_PLACEMENT.md` 全部 14 項競技場空間／視覺／物理規範修正：隱藏舊綠草地 `GroundVisual`、修復沙地／石圈／牆腳 AO 頂點繞序＋`CULL_DISABLED`、改用雙排牆頂動態歡呼觀眾 `anim_crowd_cheer(_b)_1x6.png` 取代浮空看板、14 件實體道具精準定位＋`StaticBody3D`／`NavigationObstacle3D`、3 座城門／4 面牆旗／6 支火把與光源上限、7 張貼花與前景 `CanvasLayer layer=0`、主角／AI `MOTION_MODE_FLOATING`＋`ALPHA_CUT_DISCARD`＋`TEXTURE_FILTER_NEAREST`；**`arena_validator.gd` 實測 `ERROR=0 WARN=0` 且無頭啟動零報錯，待 F5 實機驗收**）
 
 ## 進度看板（給我看的）
 
@@ -18,7 +18,7 @@
 | **Phase 4** | 雙階段石怪／黏液巨人＋石頭 3 態正式美術（見 `docs/grok_boss_stone_slime_brief.md`） | ✅完成 | 13 條首領動作＋2 條石頭 3 態已匯入 `assets/units/boss_stone_slime/` 並對接 |
 | **Phase 4** | 武器切換輪盤、5 武器專屬 HUD 與 15 技能圖示（`batch1_wheel` / `batch2_hud` / `batch3_skills`） | ✅完成 | 33 張全數去背實裝完成（`RadialWeaponWheel` 旋轉高亮＋`BattleUI` 5 武器 14 張動態 HUD） |
 | **Phase 4** | 主角 LoL 級寬幅 `512×320` 動作集＋五大武器「視覺延伸 vs. Hitbox 距離」校準 | ✅完成 | 9 條寬幅動作已匯入（`x=160` 偏左 Pivot 防瞬移、`1.58x` 體型、長矛光帶＋十字弓槍口對齊） |
-| **Phase 4** | 橢圓皇家競技場場景（`TinySoul_Environment_Kit` 126 張真透明正式環境套件＋3 層視差＋火把光源） | ✅完成 | 貼圖紅磚牆取代純色 `BoxMesh`、14 件場邊陰影道具、單位接觸陰影、Boss 紅圈橢圓裁切於牆下，**待 F5 跑圈驗收** |
+| **Phase 4** | 橢圓皇家競技場場景（`TinySoul_Environment_Kit` 126 張＋`FIX_PLACEMENT.md` 14 項全修正） | ✅完成 | `arena_validator.gd` 實測 **`ERROR=0 WARN=0`**（舊草地隱藏、沙地繞序、雙排牆頂動態觀眾、14 道具剛體/導航障礙、3 門/4 旗/6 火把/7 貼花/前景 `layer=0`），**待 F5 跑圈驗收** |
 | **Phase 5** | 五位武器大師重製（赤鬼／金獅／銀狼／紫荊棘／紅蓮：機制＋高流暢動作集） | ⏳待辦 | 依賴 Phase 4 動作集標準定型 |
 | **Phase 5** | 中篇主線劇情補完（世界觀、武器大師與首領背景連結） | ⏳待辦 | 等你提供關鍵字後一起腦力激盪共創 |
 | **Phase 5** | 完整關卡迴圈、音效打擊感、存檔／教學／Boss Rush／結算（M-A～M-D）與總驗收（`P12-10`） | ⏳待辦 | 依賴 Phase 3～4 完成 |

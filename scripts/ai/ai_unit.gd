@@ -224,6 +224,7 @@ func _ready() -> void:
 	if data == null:
 		queue_free()
 		return
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 
 	collision_radius = data.collision_radius * (1.0 + maxf(0.0, special_visual_scale - 1.0) * 0.5)
 	if _special_tier_override > 0:
