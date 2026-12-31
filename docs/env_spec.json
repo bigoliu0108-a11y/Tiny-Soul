@@ -1,0 +1,256 @@
+{
+  "spec_version": "1.0.0",
+  "spec_date": "2026-12-31",
+  "repo_head_basis": "aa828dd",
+  "intended_paths": {
+    "spec_doc": "docs/ENGINE_ART_SPEC.md",
+    "spec_json": "docs/env_spec.json",
+    "validator": "docs/tools/arena_validator.gd"
+  },
+  "engine": {
+    "godot": "4.3",
+    "renderer": "gl_compatibility",
+    "viewport": [1280, 720],
+    "stretch_mode": "canvas_items",
+    "stretch_aspect": "expand"
+  },
+  "camera": {
+    "pitch_deg": -50.0,
+    "fov_deg": 45.0,
+    "arpg_offset": [0.0, 12.5, 10.5],
+    "rts_offset": [0.0, 23.0, 19.3],
+    "billboard_vertical_foreshorten": 0.643
+  },
+  "arena": {
+    "ellipse_a_m": 19.0,
+    "ellipse_b_m": 11.0,
+    "normalized_radius": "r = sqrt((x/19)^2 + (z/11)^2)",
+    "wall_back_height_m": 2.8,
+    "wall_back_height_current_code_m": 2.8,
+    "wall_cap_thickness_m": 0.24,
+    "wall_front_height_m": 0.8,
+    "wall_thickness_m": 1.15,
+    "wall_inner_face_offset_m": 0.35,
+    "wall_center_offset_m": 0.925,
+    "gate_gap_north_half_width_m": 3.3,
+    "gate_gap_side_half_width_m": 2.8
+  },
+  "world_scale": {
+    "hero_reference": {
+      "node": "Hero/VisualSprite (AnimatedSprite3D)",
+      "pixel_size_runtime": 0.00785,
+      "body_height_m": 1.024,
+      "note": "所有比例以主角身體高度 1.024m = 1.00x 為基準"
+    },
+    "classes": {
+      "character":        {"pixel_size": 0.0115, "pixel_size_wide_512": 0.00525, "height_ratio_vs_hero": [0.9, 1.15]},
+      "boss":             {"pixel_size": 0.00265, "node_scale": 4.0, "height_ratio_vs_hero": [2.5, 4.0]},
+      "prop_s":           {"pixel_size": 0.0105, "content_height_m": [0.4, 1.0], "examples": ["rock_small", "torch_spent_b", "brazier_spent_a"]},
+      "prop_m":           {"pixel_size": 0.0105, "content_height_m": [1.0, 1.6], "examples": ["barrel_upright", "crate_wood", "rubble_pile_a", "rock_cluster"]},
+      "prop_l":           {"pixel_size": 0.0105, "content_height_m": [1.6, 2.2], "examples": ["rock_large_mossy", "pillar_broken_tall"]},
+      "wall_sprite":      {"pixel_size": 0.0175},
+      "wall_end_cap":     {"pixel_size": 0.0175, "current_code": 0.0155},
+      "gate_boss":        {"pixel_size_rule": "pixel_size = (0.85 * wall_back_height_m) / content_height_px", "content_height_px": 359, "pixel_size_at_wall_2_8": 0.0066, "max_top_ratio_of_wall": 0.90},
+      "gate_side":        {"pixel_size_rule": "pixel_size = (0.95 * wall_back_height_m) / content_height_px", "pixel_size_at_wall_2_8": {"gate_army_blue": 0.0120, "gate_army_red": 0.0134}, "max_top_ratio_of_wall": 0.95},
+      "banner":           {"pixel_size": 0.0062, "top_ratio_of_wall": 0.92, "max_banner_height_ratio_of_wall": 0.70},
+      "torch_wall":       {"pixel_size": 0.008, "mount": "wall face", "flame_height_ratio_of_wall": 0.55},
+      "crowd":            {"pixel_size_cheer_strip": 0.0105, "pixel_size_row": 0.0135, "height_ratio_vs_hero": [1.0, 1.3]},
+      "royal_box_bg":     {"pixel_size": 0.0062, "max_height_above_stands_m": 2.2},
+      "foreground":       {"screen_height_ratio_max": 0.15, "alpha": [0.55, 0.75]},
+      "decal":            {"pixel_size": 0.012, "alpha": [0.30, 0.50]},
+      "contact_shadow":   {"s": 0.012, "m": 0.014, "l": 0.018, "boss": 0.030},
+      "vfx_torch_halo":   {"pixel_size": 0.0062, "max_diameter_m": 1.6, "alpha_max": 0.45, "blend": "add"},
+      "vfx_wall_splash":  {"pixel_size": 0.0052, "max_width_m": 4.0, "alpha_max": 0.35, "blend": "add"},
+      "vfx_flame":        {"pixel_size": 0.012}
+    },
+    "tolerance_pixel_size": 0.0005
+  },
+  "scale_ratio_rules": [
+    {"object": "gate_boss", "rule": "top <= 0.90 * wall_back_height; target 0.85; parapet continues over/around the gate", "current": "top 7.18m vs wall 2.8m (2.56x)"},
+    {"object": "gate_side", "rule": "top <= 0.95 * wall height at that side", "current": "blue top 4.50m, red top 4.04m"},
+    {"object": "royal_box", "rule": "background stands layer, behind wall, desaturated, top <= stands_top + 2.2m; otherwise remove", "current": "top about 12.1m"},
+    {"object": "torch_wall", "rule": "mounted on wall face, flame center at 0.55 * wall height (1.54m for 2.8m wall); torch sprite height <= 0.55 * wall", "current": "base at wall top 2.8m"},
+    {"object": "banner", "rule": "top anchor at 0.92 * wall height, bottom >= 0.20 * wall height, fully within wall face", "current": "bottom-anchored at y=0.45, rod at 3.63m above wall top"},
+    {"object": "crowd", "rule": "feet on stands floor = wall cap top (wall_back_height + 0.24), heads <= stands floor + 1.4m", "current": "feet 2.46m, z=-16.2 behind wall"},
+    {"object": "prop", "rule": "prop height <= 2.2m (about 2.1x hero)", "current": "ok"},
+    {"object": "foreground", "rule": "screen height <= 15% of viewport, only bottom corners", "current": "ok size, wrong layer"}
+  ],
+  "import_defaults": {
+    "compress/mode": 0,
+    "compress_mode_name": "Lossless",
+    "mipmaps/generate": false,
+    "process/fix_alpha_border": true,
+    "process/premult_alpha": false,
+    "detect_3d/compress_to": 0,
+    "texture_filter": "Nearest",
+    "repeat": "disabled, except ground tiles and ring textures (sand_*, stone_transition_*, wall_base_ao_*) which use repeat enabled",
+    "srgb": "color textures are sRGB; do not enable hdr_as_srgb; no normal maps in this kit"
+  },
+  "sprite_defaults": {
+    "upright": {
+      "billboard": "BILLBOARD_FIXED_Y",
+      "centered": true,
+      "anchor_rule": "bottom-center pivot from asset_manifest pivot_px; node.y = ground_y + (pivot_y - height/2) * pixel_size; top-anchored (banner, chain): node.y = top_y + (pivot_y - height/2) * pixel_size",
+      "alpha_cut": "ALPHA_CUT_DISCARD for solid props, units, gates, crowd (writes depth); ALPHA_CUT_OPAQUE_PREPASS acceptable",
+      "shaded": false,
+      "double_sided": true,
+      "no_depth_test": false
+    },
+    "flat_ground": {
+      "applies_to": ["decals", "contact shadows", "wall_light_splash", "AO strips"],
+      "billboard": "BILLBOARD_DISABLED",
+      "rotation_degrees_x": -90,
+      "alpha_cut": "ALPHA_CUT_DISABLED",
+      "y": {"shadow": 0.006, "decal": 0.008, "ao": 0.005, "splash": 0.009}
+    },
+    "no_depth_test_allowed_only_for": ["overhead HP bars", "UI-like overlays"]
+  },
+  "sorting": {
+    "bands": {
+      "background_far": [-30, -26],
+      "ground": [-24, -23],
+      "wall_base_ao": [-22, -22],
+      "ground_decals": [-20, -20],
+      "ground_light_splash": [-18, -18],
+      "aoe_telegraph": [-15, -14],
+      "contact_shadows": [-16, -16],
+      "wall_gate_units_props": [0, 0],
+      "wall_mounted_decor": [1, 1],
+      "torch_halo_flame": [2, 3],
+      "combat_vfx": [45, 60]
+    },
+    "note": "Guide v1 listed ground -20 / decals -18 / shadows -12; repo implementation uses ground -24, decals -20, splash -18, shadows -16, AoE -14/-15. This spec adopts the repo values.",
+    "units_props": "render_priority 0 and depth test on; alpha_cut discard so depth decides front/back",
+    "foreground_canvas_layer": 0,
+    "ui_canvas_layer": 1,
+    "foreground_rule": "foreground CanvasLayer must be < BattleUI layer (1), i.e. 0; current code uses 5 and draws over UI"
+  },
+  "zones": {
+    "combat": {"r": [0.0, 0.70], "solid_props": 0, "max_decals": 4, "decal_alpha_max": 0.45},
+    "edge": {"r": [0.70, 0.97], "dressing": "wall-hugging band, prop center r 0.88-0.93", "max_solid_props": 16},
+    "wall_line": {"r": [0.97, 1.10], "contents": "walls, gates, banners, wall torches"},
+    "wall_top_stands": {"contents": "crowd", "floor_y": "wall_back_height + 0.24"},
+    "outer": {"r_min": 1.10, "contents": "tents, drums, far backdrop; decorative only"},
+    "min_prop_spacing_m": 2.5,
+    "gate_clearance_m": 4.0,
+    "max_props_per_cluster": 2,
+    "saturation_cap_background_hsv_s": 0.45
+  },
+  "crowd": {
+    "placement": "on wall-top stands of the back arc, feet y = wall cap top",
+    "arc_degrees": [200, 340],
+    "density_per_m": 0.9,
+    "rows": 2,
+    "row_depth_m": 0.9,
+    "animated_strips": ["assets/arena/anim/anim_crowd_cheer_1x6.png", "assets/arena/anim/anim_crowd_cheer_b_1x6.png"],
+    "static_fill": "crowd_bg/crowd_row_audience.png",
+    "fps": 6,
+    "random_frame_offset": true,
+    "seed": 20261231,
+    "desaturate_to_hsv_s_max": 0.45,
+    "modulate": [0.80, 0.78, 0.76, 1.0],
+    "parallax": 1.0,
+    "skip_boss_gate_half_width_m": 3.6
+  },
+  "ground": {
+    "hide_legacy_nodes": ["GroundVisual"],
+    "material": "StandardMaterial3D unshaded, NEAREST, repeat on, cull_disabled or clockwise-front winding",
+    "texture": "ground/sand_macro_512_low_repeat.png",
+    "uv_scale_m_per_repeat": 16.0,
+    "variant_tiles": ["sand_tile_a_plain", "sand_tile_b_ripple", "sand_tile_c_pebbles", "sand_tile_d_mottle"],
+    "variant_cell_m": 4.0,
+    "variant_mix_ratio": [0.35, 0.45],
+    "variant_rotation_deg": [0, 90, 180, 270],
+    "ripple_max_ratio": 0.15,
+    "transition_ring": "stone_transition_a..d outside boundary 0-2.1m"
+  },
+  "lighting": {
+    "torch_omni_energy_max": 1.6,
+    "torch_omni_range_max": 5.5,
+    "torch_count_max": 8
+  },
+  "physics": {
+    "physics_ticks_per_second": 60,
+    "physics_ticks_source": "Godot default (project.godot does not override)",
+    "physics_jitter_fix": 0.5,
+    "physics_interpolation": false,
+    "default_gravity_m_s2": 9.8,
+    "gravity_rule": "top-down: all characters force velocity.y = 0 and global_position.y = 0; no falling",
+    "layers": {
+      "1": {"name": "Environment", "bit": 1, "contents": "arena walls, boundary ring, solid props"},
+      "2": {"name": "Player_Body", "bit": 2},
+      "3": {"name": "Ally_Body", "bit": 4},
+      "4": {"name": "Enemy_Body", "bit": 8, "note": "destructible stones currently use this layer"},
+      "5": {"name": "Ally_Hurtbox", "bit": 16},
+      "6": {"name": "Enemy_Hurtbox", "bit": 32},
+      "7": {"name": "Hitbox_Projectile", "bit": 64},
+      "8": {"name": "Solid_Prop (proposed)", "bit": 128, "note": "optional separate layer; until added, solid props use Environment (1)"}
+    },
+    "mask_matrix": {
+      "hero_body": {"layer": 2, "mask_runtime": 1, "scene_mask": 13, "collides_with": ["Environment", "solid props on Environment"]},
+      "ally_body": {"layer": 4, "mask_runtime": 1},
+      "enemy_body": {"layer": 8, "mask_runtime": 1},
+      "hurtbox": {"mask": 0, "note": "detected by hit logic, monitoring off"},
+      "wall": {"layer": 1, "mask": 0},
+      "solid_prop": {"layer": 1, "mask": 0},
+      "unit_separation": "not physics: ArenaManager.resolve_tier_push + NavigationAgent3D RVO"
+    },
+    "body_types": {
+      "wall": "StaticBody3D",
+      "solid_prop": "StaticBody3D",
+      "destructible_prop": "StaticBody3D + HP (as DestructibleStone); debris as RigidBody3D optional",
+      "unit_hero": "CharacterBody3D",
+      "projectile": "Node3D with manual segment test (current); Area3D or ShapeCast3D recommended",
+      "hitbox_hurtbox": "Area3D"
+    },
+    "shapes": {
+      "footprint": "CylinderShape3D on ground plane, center y = height/2",
+      "radius_ratio_of_sprite_base_half_width": {"S": 0.80, "M": 0.85, "L": 0.85},
+      "radius_m": {"S": [0.30, 0.45], "M": [0.50, 0.75], "L": [0.80, 1.05]},
+      "height_m": {"S": 0.8, "M": 1.2, "L": 1.6},
+      "tolerance": 0.20,
+      "safe_margin": 0.04
+    },
+    "character_body": {
+      "motion_mode": "MOTION_MODE_FLOATING",
+      "wall_min_slide_angle": 0.0,
+      "max_slides": 4,
+      "floor_snap_length": 0.0,
+      "knockback_dash": "move_and_slide; dash 3.5m / 0.55s = 6.36 m/s (0.106m per tick); if speed*dt > 0.5 * smallest prop radius, sub-step or ShapeCast3D",
+      "hero_dodge_distance_m": 3.5,
+      "hero_dodge_duration_s": 0.55
+    },
+    "arena_boundary": {
+      "current": "36 StaticBody3D box segments on Environment + post-move ArenaManager.clamp_to_arena_oval (hero margin 0.65, units collision_radius+0.25)",
+      "target": "wall collision is the single source; keep clamp only as safety net with margin equal to wall inner face minus body radius"
+    },
+    "projectiles": {
+      "current": "AiProjectile extends Node3D, speed 16-18 m/s, hit test vs groups only; crossbow bolts 28-34 m/s; no environment test",
+      "rule": "arrows/bolts stop on solid props and walls; magic orbs may pass if flagged; AoE damage ignores props unless prop is destructible"
+    },
+    "rigid_debris": {"friction": 0.8, "bounce": 0.1, "can_sleep": true, "lock_rotation_x_z": true},
+    "navigation": {
+      "agent_radius": "collision_radius + 0.04",
+      "neighbor_distance": 2.6,
+      "max_neighbors": 10,
+      "obstacle": "NavigationObstacle3D radius = footprint radius + 0.12, or bake navmesh with prop footprints carved",
+      "rebake_after_prop_change": true
+    }
+  },
+  "naming": {
+    "pattern": "<category>_<name>[_<variant>][_shadow].png",
+    "categories": ["wall", "banner", "gate", "prop", "decal", "shadow", "ground", "crowd", "fg", "vfx"],
+    "folders": {
+      "walls": "assets/arena/env/walls/",
+      "gate": "assets/arena/env/gate/",
+      "props": "assets/arena/env/props/",
+      "decals": "assets/arena/env/decals/",
+      "shadows": "assets/arena/env/shadows/",
+      "ground": "assets/arena/env/ground/",
+      "crowd": "assets/arena/env/crowd_bg/",
+      "foreground": "assets/arena/env/foreground/",
+      "vfx": "assets/arena/env/vfx_light/"
+    },
+    "node_metadata": {"env_class": "one of world_scale.classes keys", "solid": "bool", "size_class": "S|M|L"}
+  }
+}

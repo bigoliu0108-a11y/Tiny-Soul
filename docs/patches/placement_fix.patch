@@ -1,0 +1,76 @@
+# REFERENCE ONLY - NOT APPLIED. Partial: hides GroundVisual, disables sand back-face culling, moves 14 props, pivot-anchors them, adds StaticBody3D collision. Crowd, gates, torches, decals, banners, foreground are described in docs/FIX_PLACEMENT.md only.
+--- a/scripts/arena/arena_controller.gd
++++ b/scripts/arena/arena_controller.gd
+@@ -79,7 +79,7 @@
+ 
+ 
+ func _build_oval_royal_arena() -> void:
+-	for legacy_name in ["Ground", "Floor", "GrassFloor", "ArenaFloor"]:
++	for legacy_name in ["Ground", "Floor", "GrassFloor", "ArenaFloor", "GroundVisual"]:
+ 		var n: Node = get_node_or_null(legacy_name)
+ 		if n is Node3D:
+ 			(n as Node3D).visible = false
+@@ -142,6 +142,7 @@
+ 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+ 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+ 	mat.texture_repeat = true
++	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+ 	mat.render_priority = -24
+ 	var sand_path: String = "%s/ground/sand_macro_512_low_repeat.png" % ENV_BASE
+ 	if ResourceLoader.exists(sand_path):
+@@ -488,23 +489,40 @@
+ func _build_perimeter_props(parent: Node3D) -> void:
+ 	# 嚴格依 §13 座標表擺放 14 件帶烘焙接觸陰影的場邊物件（pixel_size = 0.0105）
+ 	var props: Array = [
+-		["props/rock_large_mossy_shadow.png", Vector3(-16.21, 0.0, -3.83)],
+-		["props/barrel_upright_shadow.png", Vector3(-15.38, 0.0, -4.73)],
+-		["props/crate_wood_shadow.png", Vector3(-13.42, 0.0, -6.27)],
+-		["props/rubble_pile_a_shadow.png", Vector3(-5.63, 0.0, -9.18)],
+-		["props/pillar_broken_tall_shadow.png", Vector3(5.63, 0.0, -9.18)],
+-		["props/rock_cluster_shadow.png", Vector3(13.42, 0.0, -6.27)],
+-		["props/barrel_tipped_shadow.png", Vector3(15.53, 0.0, -4.58)],
+-		["props/crate_broken_shadow.png", Vector3(16.33, 0.0, -3.68)],
+-		["props/brazier_spent_a_shadow.png", Vector3(-15.53, 0.0, 4.58)],
+-		["props/planks_broken_shadow.png", Vector3(15.53, 0.0, 4.58)],
+-		["props/pillar_broken_short_shadow.png", Vector3(-9.63, 0.0, 8.11)],
+-		["props/rock_small_shadow.png", Vector3(9.09, 0.0, 8.29)],
+-		["props/rubble_pile_b_shadow.png", Vector3(4.72, 0.0, 9.34)],
+-		["props/torch_spent_b_shadow.png", Vector3(-3.17, 0.0, 9.54)],
++		["props/rock_large_mossy_shadow.png", Vector3(-16.55, 0.0, -3.05), 0.635, 0.85, 1.6],
++		["props/barrel_upright_shadow.png", Vector3(-15.05, 0.0, -5.05), 0.630, 0.50, 1.2],
++		["props/crate_wood_shadow.png", Vector3(-12.98, 0.0, -6.53), 0.599, 0.64, 1.2],
++		["props/rubble_pile_a_shadow.png", Vector3(-7.81, 0.0, -8.87), 0.604, 0.83, 1.2],
++		["props/pillar_broken_tall_shadow.png", Vector3(7.81, 0.0, -8.87), 0.903, 0.50, 1.2],
++		["props/rock_cluster_shadow.png", Vector3(12.98, 0.0, -6.53), 0.473, 0.70, 1.2],
++		["props/barrel_tipped_shadow.png", Vector3(15.05, 0.0, -5.05), 0.467, 0.61, 1.2],
++		["props/crate_broken_shadow.png", Vector3(16.55, 0.0, -3.05), 0.551, 0.68, 1.2],
++		["props/brazier_spent_a_shadow.png", Vector3(-16.25, 0.0, 3.42), 0.588, 0.50, 0.8],
++		["props/planks_broken_shadow.png", Vector3(16.25, 0.0, 3.42), 0.431, 0.94, 1.2],
++		["props/pillar_broken_short_shadow.png", Vector3(-10.64, 0.0, 7.89), 0.599, 0.44, 0.8],
++		["props/rock_small_shadow.png", Vector3(-4.77, 0.0, 9.62), 0.289, 0.38, 0.8],
++		["props/rubble_pile_b_shadow.png", Vector3(10.64, 0.0, 7.89), 0.478, 0.73, 1.2],
++		["props/torch_spent_b_shadow.png", Vector3(4.77, 0.0, 9.62), 0.824, 0.36, 0.8],
+ 	]
+ 	for pr in props:
+-		_add_upright_sprite(parent, "EnvProp", "%s/%s" % [ENV_BASE, str(pr[0])], pr[1] as Vector3, 0.0105, 0)
++		var gp: Vector3 = pr[1] as Vector3
++		var psp := _add_upright_sprite(parent, "EnvProp", "%s/%s" % [ENV_BASE, str(pr[0])], gp, 0.0105, 0)
++		if psp != null:
++			# pivot anchor (manifest pivot_y), replaces texture-bottom anchor
++			psp.position.y = float(pr[2])
++		var body := StaticBody3D.new()
++		body.name = "PropBody"
++		body.collision_layer = 1
++		body.collision_mask = 0
++		body.position = gp
++		var cs := CollisionShape3D.new()
++		var cyl := CylinderShape3D.new()
++		cyl.radius = float(pr[3])
++		cyl.height = float(pr[4])
++		cs.shape = cyl
++		cs.position.y = cyl.height * 0.5
++		body.add_child(cs)
++		parent.add_child(body)
+ 
+ 
+ func _build_far_crowd_parallax(parent: Node3D, b: float) -> void:
