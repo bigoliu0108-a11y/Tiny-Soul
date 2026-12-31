@@ -24,6 +24,9 @@
 | **Phase 5** | 完整關卡迴圈、音效打擊感、存檔／教學／Boss Rush／結算（M-A～M-D）與總驗收（`P12-10`） | ⏳待辦 | 依賴 Phase 3～4 完成 |
 
 ### 本次進度變更紀錄（2026-12-30 ～ 2026-12-31）
+- **✅ 12/31 下午整理（接手盤點後）**：
+  - 主角寬幅圖組補齊第九章正式名稱 alias（`HERO_CH9_ALIASES`，共 24 條，含 `rts_command`／`magic_1~3` 預留），缺名改為 `push_warning` 不再無聲退回 `<武器>_attack`／`idle`；硬檢查 `tools/check_hero_anims.gd` 實測 `missing=0`；待補幀需求單 [docs/hero_wide_frame_request.md](docs/hero_wide_frame_request.md)（P0 4 條／P1 8 條／預留 3 條）。
+  - 4 包新素材資料夾加 `.gdignore`；**統一使用 Godot 4.8**（混用 4.3／4.7 會使 `global_script_class_cache.cfg` 失效，造成所有 `class_name` 找不到）。
 - **✅ 美術匯入與管線**：
   - 11 隻單位（我方 5＋腐化怪 6，含新版狼 `enemy_wolf_2`）44 條 LoL 級多幀動作集去背匯入；修復聖盾近衛／祈光教士誤讀舊 `*_frames.tres` 路徑改載入新版像素動作集。
   - 雙階段石怪／黏液巨人 13 條動作＋可破壞石頭 3 態 2 條去背匯入並對接階段轉換與技能動畫。

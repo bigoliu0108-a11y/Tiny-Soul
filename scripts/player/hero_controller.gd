@@ -107,6 +107,7 @@ var potion_stiff_timer: float = 0.0
 var hurt_timer: float = 0.0
 var hurt_flash_timer: float = 0.0
 var _using_hero_wide_sheet: bool = false
+var _warned_missing_anims: Dictionary = {}
 var _hero_wide_offset_x: float = 96.0
 var _hero_wide_offset_y: float = 131.0
 var hitstun_icd_timer: float = 0.0              # 受擊硬直免疫冷卻（隨 Engine.time_scale 倒數）
@@ -882,6 +883,10 @@ func _resolve_hero_anim_name(anim_name: StringName) -> StringName:
 	if visual_sprite.sprite_frames.has_animation(anim_name):
 		return anim_name
 	var s: String = String(anim_name)
+	# 紅線一：第九章正式名稱必須存在於圖組；缺名時大聲警告（每名稱一次）而非無聲退回
+	if not _warned_missing_anims.has(s):
+		_warned_missing_anims[s] = true
+		push_warning("[Hero] 缺少正式動畫名稱 '%s'（請補至 TinySwordsSpriteFactory.HERO_CH9_ALIASES）" % s)
 	if s.begins_with("katana_"):
 		return &"katana_attack"
 	if s.begins_with("scepter_"):

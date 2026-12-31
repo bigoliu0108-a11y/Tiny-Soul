@@ -246,6 +246,21 @@
       "id": "P12-11",
       "description": "新首領《雙階段石怪／黏液巨人》(boss_stone_slime) 實裝＋DESIGN.md (Phase 3~5)＋tools/import_unit_sheets.py 基建：StatusManager 獨立計時 5 層陣列（stone_break_hot +2%/s、stone_explode_dot -1%/s，2.0s 獨立倒數、0.5s 週期乘算 time_scale、滿 5 層覆蓋最短時間層）、DestructibleStone 3 態與雙向結算、SlimePool 緩速禁閃避、P1 1~4 招→HP<=50% 切 P2 解鎖白絲黏液牽引與可打斷黏液吞噬連線",
       "passes": true
+    },
+    {
+      "id": "ENV-01",
+      "description": "12/31 新素材包 TinySoul_Master / TinySoul_Environment_Kit / hit_frame_pack / TinySoul_SFX_Pack 加 .gdignore 防重複匯入；統一使用 Godot 4.8（Downloads/Godot_v4.8-stable_win64.exe）",
+      "passes": true
+    },
+    {
+      "id": "ANIM-01",
+      "description": "紅線一：主角寬幅 512x320 圖組補齊第九章正式名稱 alias（19 條＋scepter_holy_sweep/spear_waltz_retreat＋rts_command＋magic_1/2/3 預留），缺名改 push_warning 不再無聲退回；硬檢查 tools/check_hero_anims.gd missing=0",
+      "passes": true
+    },
+    {
+      "id": "ANIM-02",
+      "description": "依 docs/hero_wide_frame_request.md 補齊 P0(4)/P1(8)/預留(3) 寬幅專屬動作並替換 HERO_CH9_ALIASES 對應列",
+      "passes": false
     }
   ],
   "deferred_vfx_backlog": {

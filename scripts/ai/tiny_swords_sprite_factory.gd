@@ -222,6 +222,10 @@ static func get_hero_wide_sprite_frames() -> SpriteFrames:
 	_add_strip(sf, &"rapier_shadow_waltz", "%s/hero_rapier_skill_shadow_waltz_1x6.png" % base, 6, 14.0, false)
 	_add_strip(sf, &"rapier_feint_step", "%s/hero_rapier_attack2_1x6.png" % base, 6, 12.0, false)
 
+	# 第九章 9.2 正式動畫名稱 → 寬幅圖組 alias（暫代，待補幀清單見 docs/hero_wide_frame_request.md）
+	# 幀號 0-based；依 TinySoul_Master/02_hero/hero_skills/skill_vfx_pairing.json 幀語意切段
+	_add_chapter9_aliases(sf, base)
+
 	_cache[cache_key] = sf
 	return sf
 
@@ -326,6 +330,81 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 
 	_cache[resolved] = sf
 	return sf
+
+
+## 第九章正式名稱 alias 表：[名稱, 檔名, 總幀數, 起幀, 迄幀, fps, loop]
+## 已存在於寬幅圖組的名稱不覆蓋（避免蓋掉正式專屬動作）
+const HERO_CH9_ALIASES: Array = [
+	# #0 武士刀
+	["katana_iai_charge", "hero_katana_skill_shuttle_slash_1x6.png", 6, 1, 2, 6.0, true],    # E 飛梭斬蓄力：低姿蓄力 2-3 格循環
+	["katana_iai_slash", "hero_katana_skill_iai_1x6.png", 6, 0, 5, 12.0, false],             # R 居合拔刀：整條
+	# #1 權杖+盾
+	["scepter_light", "hero_scepter_attack_1x6.png", 6, 0, 5, 9.0, false],                   # LMB 輕擊
+	["scepter_holy_sweep", "hero_scepter_attack2_1x6.png", 6, 0, 5, 9.0, false],             # 聖光橫掃
+	["scepter_war_cry", "hero_scepter_skill_judgment_1x6.png", 6, 0, 3, 10.0, false],        # Q 號令突擊：舉杖高舉段
+	["scepter_prayer", "hero_scepter_skill_judgment_1x6.png", 6, 2, 3, 6.0, true],           # R 引導：高舉引導 3-4 格循環
+	["scepter_shockwave", "hero_scepter_skill_judgment_1x6.png", 6, 3, 5, 10.0, false],      # R 審判落地：第 5 格砸地
+	# #2 長矛
+	["spear_light", "hero_spear_attack_1x8.png", 8, 0, 7, 10.0, false],                      # 華爾滋第 1 拍快刺
+	["spear_butt_sweep", "hero_spear_attack2_1x6.png", 6, 0, 5, 9.5, false],                 # 第 2 拍半月橫掃／RMB 柄擊
+	["spear_finale", "hero_spear_attack3_1x8.png", 8, 0, 7, 9.5, false],                     # 第 3 拍超長貫穿突
+	["spear_double_thrust", "hero_spear_skill_waltz_1x6.png", 6, 0, 5, 11.0, false],         # Q 連刺
+	["spear_waltz_retreat", "hero_spear_recover_to_idle_1x3.png", 3, 0, 2, 9.0, false],      # 華爾滋撤步
+	# #3 十字弓
+	["xbow_pierce_shot", "hero_crossbow_attack_1x6.png", 6, 0, 5, 10.0, false],              # 貫穿彈／瞄準
+	["xbow_roll_reload", "hero_dodge_1x6.png", 6, 0, 5, 12.0, false],                        # 翻滾補彈
+	["xbow_switch_flame", "hero_crossbow_skill_reload_1x6.png", 6, 0, 2, 12.0, false],       # 切火藥瓶
+	["xbow_switch_frost", "hero_crossbow_skill_reload_1x6.png", 6, 0, 2, 12.0, false],       # 切冰藥瓶
+	["xbow_throw_potion", "hero_crossbow_skill_potion_throw_1x6.png", 6, 0, 5, 12.0, false], # RMB 拋瓶
+	# #4 細劍+盾槍
+	["rapier_combo", "hero_rapier_attack_1x6.png", 6, 0, 5, 10.5, false],                    # LMB 前刺
+	["rapier_parry", "hero_guard_stance_1x4.png", 4, 0, 3, 14.0, false],                     # RMB 精準招架
+	["rapier_gun_blast", "hero_rapier_skill_snap_1x6.png", 6, 0, 5, 12.0, false],            # E 響指
+	# RTS 預留（本版不實裝魔法效果，僅確保名稱存在）
+	["rts_command", "hero_guard_stance_1x4.png", 4, 0, 3, 10.0, false],
+	["magic_1", "hero_guard_stance_1x4.png", 4, 0, 3, 10.0, false],
+	["magic_2", "hero_guard_stance_1x4.png", 4, 0, 3, 10.0, false],
+	["magic_3", "hero_guard_stance_1x4.png", 4, 0, 3, 10.0, false],
+]
+
+
+static func _add_chapter9_aliases(sf: SpriteFrames, base: String) -> void:
+	for e in HERO_CH9_ALIASES:
+		var n := StringName(str(e[0]))
+		if sf.has_animation(n):
+			continue
+		_add_strip_range(sf, n, "%s/%s" % [base, str(e[1])], int(e[2]), int(e[3]), int(e[4]), float(e[5]), bool(e[6]))
+
+
+## 只切出橫條中 [first, last]（0-based，含）的幀
+static func _add_strip_range(
+	sf: SpriteFrames,
+	anim_name: StringName,
+	tex_path: String,
+	frame_count: int,
+	first: int,
+	last: int,
+	fps: float,
+	loop: bool
+) -> void:
+	if not ResourceLoader.exists(tex_path):
+		push_warning("[HeroWide] alias 來源缺檔：%s → %s" % [anim_name, tex_path])
+		return
+	var tex: Texture2D = load(tex_path) as Texture2D
+	if tex == null or frame_count <= 0:
+		return
+	var a: int = clampi(first, 0, frame_count - 1)
+	var b: int = clampi(last, a, frame_count - 1)
+	sf.add_animation(anim_name)
+	sf.set_animation_speed(anim_name, fps)
+	sf.set_animation_loop(anim_name, loop)
+	var fw: float = float(tex.get_width()) / float(frame_count)
+	var fh: float = float(tex.get_height())
+	for i in range(a, b + 1):
+		var atlas := AtlasTexture.new()
+		atlas.atlas = tex
+		atlas.region = Rect2(fw * float(i), 0.0, fw, fh)
+		sf.add_frame(anim_name, atlas)
 
 
 static func _add_strip(
