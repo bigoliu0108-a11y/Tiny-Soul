@@ -448,6 +448,7 @@ func _tick_weapon(delta: float, unscaled_dt: float) -> void:
 					hero.call("add_resonance", data.get_resonance_gain("light", 2.0))
 				if bool(res3["any_hit"]):
 					if _beat3_is_perfect:
+						CombatJuice.trigger_perfect_mechanic("STRONG_BEAT", hero.global_position + get_hero_aim_dir() * 1.15 + Vector3(0.0, 1.2, 0.0), hero, null)
 						GameEvents.counter_triggered.emit("★精準終結 +30%!", hero.global_position + Vector3(0.0, 2.45, 0.0))
 						_trigger_hitstop(data.get_param("beat3_hitstop_duration", 0.055))
 					if not _light_strong_restored:

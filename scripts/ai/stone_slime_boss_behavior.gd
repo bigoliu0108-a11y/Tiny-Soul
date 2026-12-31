@@ -17,6 +17,10 @@ var _elapsed: float = 0.0
 var _duration: float = 0.0
 var _windup: float = 0.0
 var _fired: bool = false
+var _glint_fired: bool = false
+var _hold_started: bool = false
+var _hold_remaining: float = 0.0
+var _skill_frame_spec: Dictionary = {}
 var _locked_dir: Vector3 = Vector3.LEFT
 var _locked_pos: Vector3 = Vector3.ZERO
 var _leap_start_pos: Vector3 = Vector3.ZERO
@@ -119,6 +123,106 @@ func tick(delta: float) -> void:
 
 	_elapsed += delta
 
+	# 動畫判定幀驅動 ＋ Anticipation Hold（舉手頂點停格 0.35～0.42s → 快速砸下進 hit_frame，杜絕動畫結束才扣血）
+	var sp: AnimatedSprite3D = boss._anim_sprite if is_instance_valid(boss) else null
+	if _active_skill != "slime_devour" and is_instance_valid(sp) and sp.sprite_frames != null:
+		if _skill_frame_spec.is_empty():
+			_skill_frame_spec = CombatJuice.get_attack_frame_spec("boss_" + _active_skill, false)
+		var hold_f: int = int(_skill_frame_spec.get("hold_frame", 1))
+		var hit_f: int = int(_skill_frame_spec.get("hit_frame", 3))
+		var act_frames: Array = _skill_frame_spec.get("active_frames", [3, 4]) as Array
+		var snap_spd: float = float(_skill_frame_spec.get("snap_speed", 1.25))
+
+		if _hold_remaining > 0.0:
+			boss._move_with_velocity(Vector3.ZERO)
+			_hold_remaining -= delta
+			if _hold_remaining <= 0.0:
+				sp.speed_scale = snap_spd
+				sp.play()
+			return
+
+		if not _hold_started and sp.frame >= hold_f:
+			_hold_started = true
+			_hold_remaining = float(_skill_frame_spec.get("hold_sec", 0.40))
+			sp.pause()
+			if not _glint_fired:
+				_glint_fired = true
+				var anim_fps: float = maxf(1.0, sp.sprite_frames.get_animation_speed(sp.animation))
+				var snap_to_hit_sec: float = float(maxi(1, hit_f - hold_f)) / (anim_fps * snap_spd)
+				var total_lead_sec: float = _hold_remaining + snap_to_hit_sec
+				var glint_pos: Vector3 = boss.global_position + _locked_dir * (boss.collision_radius + 0.85) + Vector3(0.0, boss.data.collision_height * boss.special_visual_scale * 0.68, 0.0)
+				if bool(_skill_frame_spec.get("counterable", false)):
+					CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, _locked_dir)
+					CombatJuice.spawn_parry_timing_ring(glint_pos, total_lead_sec, Color(1.0, 0.90, 0.20, 0.96), 1.85)
+				else:
+					CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT, glint_pos, _locked_dir)
+			return
+
+		var reached_hit_frame: bool = _hold_started and sp.frame >= hit_f
+		var anim_finished: bool = _hold_started and not sp.is_playing()
+		match _active_skill:
+			"stone_slam_spray":
+				boss._move_with_velocity(Vector3.ZERO)
+				if not _fired and reached_hit_frame:
+					_fired = true
+					_clear_telegraph()
+					CombatJuice.log_hit_frame("boss_stone_slime", str(sp.animation), sp.frame, act_frames, "stone_slam_spray (YELLOW)")
+					CombatJuice.spawn_debug_hitbox_sector(boss.global_position, _locked_dir, boss.data.get_skill_float("stone_slam_spray", "radius", 5.5), 135.0, Color(1.0, 0.90, 0.20, 0.42), 0.18)
+					_execute_stone_slam_spray()
+				if anim_finished or _elapsed >= _duration + 0.65:
+					_finish_skill()
+				return
+			"boulder_throw":
+				boss._move_with_velocity(Vector3.ZERO)
+				if not _fired and reached_hit_frame:
+					_fired = true
+					_clear_telegraph()
+					CombatJuice.log_hit_frame("boss_stone_slime", str(sp.animation), sp.frame, act_frames, "boulder_throw (RED)")
+					_execute_boulder_throw()
+				if anim_finished or _elapsed >= _duration + 0.65:
+					_finish_skill()
+				return
+			"roar_detonate":
+				boss._move_with_velocity(Vector3.ZERO)
+				if not _fired and reached_hit_frame:
+					_fired = true
+					_clear_telegraph()
+					CombatJuice.log_hit_frame("boss_stone_slime", str(sp.animation), sp.frame, act_frames, "roar_detonate (RED)")
+					_execute_roar_detonate()
+				if anim_finished or _elapsed >= _duration + 0.65:
+					_finish_skill()
+				return
+			"slime_spray":
+				boss._move_with_velocity(Vector3.ZERO)
+				if not _fired and reached_hit_frame:
+					_fired = true
+					_clear_telegraph()
+					CombatJuice.log_hit_frame("boss_stone_slime", str(sp.animation), sp.frame, act_frames, "slime_spray (RED)")
+					_execute_slime_spray()
+				if anim_finished or _elapsed >= _duration + 0.65:
+					_finish_skill()
+				return
+			"leap_crush":
+				if not _hold_started or sp.frame < hit_f:
+					boss._move_with_velocity(Vector3.ZERO)
+				else:
+					var air_dur: float = 0.42
+					var air_t: float = clampf((_elapsed - _windup * 0.5) / air_dur, 0.0, 1.0)
+					var pos: Vector3 = _leap_start_pos.lerp(_leap_end_pos, air_t)
+					boss.global_position = Vector3(pos.x, 0.0, pos.z)
+					boss.visual_root.position.y = 4.0 * 3.2 * air_t * (1.0 - air_t)
+					if not _fired and air_t >= 1.0:
+						_fired = true
+						boss.visual_root.position.y = 0.0
+						_clear_telegraph()
+						CombatJuice.log_hit_frame("boss_stone_slime", str(sp.animation), sp.frame, act_frames, "leap_crush (RED)")
+						CombatJuice.spawn_debug_hitbox_circle(boss.global_position, boss.data.get_skill_float("leap_crush", "radius", 3.2), Color(1.0, 0.22, 0.18, 0.42), 0.20)
+						_execute_leap_crush_landing()
+				if (_fired and anim_finished) or _elapsed >= _duration + 0.75:
+					boss.visual_root.position.y = 0.0
+					_finish_skill()
+				return
+
 	match _active_skill:
 		"stone_slam_spray":
 			boss._move_with_velocity(Vector3.ZERO)
@@ -199,7 +303,8 @@ func _start_stone_slam_spray(target: Node3D) -> void:
 	boss._set_skill_cd("stone_slam_spray")
 	boss._play_sprite_anim(&"p1_slam")
 	var rad: float = boss.data.get_skill_float("stone_slam_spray", "radius", 5.5)
-	_spawn_sector_telegraph(boss.global_position, _locked_dir, rad, 135.0, Color(1.0, 0.32, 0.14, 0.36))
+	# 🟡 黃色扇形預警：可精準格擋／招架／看破的近戰重砸
+	_spawn_sector_telegraph(boss.global_position, _locked_dir, rad, 135.0, Color(1.0, 0.88, 0.20, 0.14))
 
 
 func _execute_stone_slam_spray() -> void:
@@ -222,9 +327,10 @@ func _execute_stone_slam_spray() -> void:
 		var to_t := Vector3(t3.global_position.x - boss.global_position.x, 0.0, t3.global_position.z - boss.global_position.z)
 		if to_t.length_squared() > 0.01 and _locked_dir.dot(to_t.normalized()) < cos_lim:
 			continue
-		var pkt := DamagePacket.create(boss, "enemy", DamagePacket.AttackType.GROUND_AOE, dmg, 1.4, true, 2.0)
+		# 可防禦反制之近戰重砸（AttackType.MELEE，is_boss_aoe = false → 允許 PARRY / DEFLECT / FORESIGHT）
+		var pkt := DamagePacket.create(boss, "enemy", DamagePacket.AttackType.MELEE, dmg, 1.4, true, 2.0)
 		pkt.set_source_position(boss.global_position)
-		pkt.is_boss_aoe = true
+		pkt.is_boss_aoe = false
 		if t3.has_method("receive_damage"):
 			t3.call("receive_damage", pkt)
 
@@ -255,7 +361,8 @@ func _start_boulder_throw(target: Node3D) -> void:
 	boss._set_skill_cd("boulder_throw")
 	boss._play_sprite_anim(&"p1_throw")
 	var rad: float = boss.data.get_skill_float("boulder_throw", "radius", 2.6)
-	_spawn_circle_telegraph(_locked_pos, rad, Color(1.0, 0.38, 0.16, 0.36))
+	# 🔴 紅色預警圈（細外框＋低透明填充）：不可格擋重型砸石
+	_spawn_circle_telegraph(_locked_pos, rad, Color(1.0, 0.20, 0.16, 0.11))
 
 
 func _execute_boulder_throw() -> void:
@@ -292,7 +399,8 @@ func _start_leap_crush(target: Node3D) -> void:
 	boss._set_skill_cd("leap_crush")
 	boss._play_sprite_anim(&"p1_leap")
 	var rad: float = boss.data.get_skill_float("leap_crush", "radius", 3.2)
-	_spawn_circle_telegraph(_leap_end_pos, rad, Color(1.0, 0.20, 0.25, 0.40))
+	# 🔴 紅色預警圈（細外框＋低透明填充）：不可格擋震地跳砸
+	_spawn_circle_telegraph(_leap_end_pos, rad, Color(1.0, 0.20, 0.16, 0.11))
 
 
 func _execute_leap_crush_landing() -> void:
@@ -314,6 +422,7 @@ func _execute_leap_crush_landing() -> void:
 			var pkt := DamagePacket.create(boss, "enemy", DamagePacket.AttackType.GROUND_AOE, dmg, 1.5, true, kb)
 			pkt.set_source_position(boss.global_position)
 			pkt.is_boss_aoe = true
+			pkt.is_boss_aoe = true
 			if t3.has_method("receive_damage"):
 				t3.call("receive_damage", pkt)
 
@@ -334,6 +443,7 @@ func _start_roar_detonate() -> void:
 
 
 func _execute_roar_detonate() -> void:
+	CombatJuice.play_sfx_slot("sfx_boss_roar")
 	var roar_r: float = boss.data.get_skill_float("roar_detonate", "radius", 18.0)
 	var countdown: float = boss.data.get_skill_float("roar_detonate", "countdown", 3.0)
 	var stones: Array[Node3D] = _find_detonatable_stones(roar_r)
@@ -478,6 +588,7 @@ func _execute_slime_devour_complete() -> void:
 			var pkt := DamagePacket.create(boss, "enemy", DamagePacket.AttackType.GROUND_AOE, blast_dmg, 1.2, true, 2.2)
 			pkt.set_source_position(boss.global_position)
 			pkt.is_boss_aoe = true
+			pkt.is_boss_aoe = true
 			pkt.statuses_to_apply.append({"id": "slime_snare", "duration": 2.0, "intensity": 1.0})
 			if n3.has_method("receive_damage"):
 				n3.call("receive_damage", pkt)
@@ -492,6 +603,12 @@ func _finish_skill() -> void:
 	_elapsed = 0.0
 	_duration = 0.0
 	_fired = false
+	_glint_fired = false
+	_hold_started = false
+	_hold_remaining = 0.0
+	_skill_frame_spec = {}
+	if is_instance_valid(boss) and is_instance_valid(boss._anim_sprite):
+		boss._anim_sprite.speed_scale = 1.0
 	_devour_targets.clear()
 	_clear_devour_beams()
 	_clear_telegraph()
@@ -580,8 +697,7 @@ func _find_farthest_ally(max_range: float) -> Node3D:
 
 
 func _clamp_to_air_wall(pos: Vector3, margin: float) -> Vector3:
-	var lim: float = ArenaManager.ARENA_HALF_EXTENT - maxf(0.5, margin + 0.35)
-	return Vector3(clampf(pos.x, -lim, lim), 0.0, clampf(pos.z, -lim, lim))
+	return ArenaManager.clamp_to_arena_oval(pos, maxf(0.8, margin + 0.45))
 
 
 func _spawn_circle_telegraph(center: Vector3, rad: float, col: Color) -> void:
@@ -612,14 +728,14 @@ func _spawn_circle_telegraph(center: Vector3, rad: float, col: Color) -> void:
 	# 外框高亮紅環（no_depth_test + 高優先度，確保不被 4.0x 巨人貼圖遮擋）
 	var border := MeshInstance3D.new()
 	var btor := TorusMesh.new()
-	btor.inner_radius = maxf(0.2, rad - 0.14)
+	btor.inner_radius = maxf(0.2, rad - 0.08)
 	btor.outer_radius = rad
 	var bmat := StandardMaterial3D.new()
 	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	bmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	bmat.render_priority = 16
 	bmat.no_depth_test = true
-	bmat.albedo_color = Color(col.r, col.g, col.b, minf(0.95, col.a + 0.48))
+	bmat.albedo_color = Color(col.r, col.g, col.b, 0.74)
 	btor.material = bmat
 	border.mesh = btor
 	border.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

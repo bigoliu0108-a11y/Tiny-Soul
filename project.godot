@@ -19,6 +19,7 @@ config/features=PackedStringArray("4.3", "GL Compatibility")
 
 GameEvents="*res://scripts/autoload/game_events.gd"
 ArenaManager="*res://scripts/autoload/arena_manager.gd"
+CombatJuice="*res://scripts/combat/combat_juice.gd"
 
 [display]
 

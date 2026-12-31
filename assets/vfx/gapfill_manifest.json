@@ -1,0 +1,1503 @@
+{
+ "pack": "Tiny Soul gapfill VFX",
+ "cell_note": "equal square cells, horizontal 1xN",
+ "deprecated_note": "status=deprecated strips are obsolete after the 2026-12-31 skill changes; excluded from TinySoul_Master",
+ "strips": [
+  {
+   "file": "minion_ally_shield_guard_barrier_loop_1x6.png",
+   "gif": "minion_ally_shield_guard_barrier_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 110,
+   "fps": 9.1,
+   "loop": true,
+   "anchor": "center (unit)",
+   "use": "我方盾兵舉盾（減傷 60%、2.8s）：前方藍色弧形護罩循環，朝右 +X。與 vfx_shield_guard_barrier_loop 同用途的藍色版本",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_archer_arrow_impact_1x4.png",
+   "gif": "minion_archer_arrow_impact_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 50,
+   "fps": 20.0,
+   "loop": false,
+   "anchor": "center (hit point)",
+   "use": "我方弓兵普攻箭（vfx_proj_arrow）命中：白金色小星爆＋放射短線",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_assassin_ambush_cross_slash_1x5.png",
+   "gif": "minion_assassin_ambush_cross_slash_1x5.gif",
+   "frames": 5,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 50,
+   "fps": 20.0,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "我方刺客偷襲突襲（瞬移 20.8m 至遠程背後，1.5x）：落點青色／紫色交叉斬痕＋星點消散",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_assassin_shadow_dodge_1x4.png",
+   "gif": "minion_assassin_shadow_dodge_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "center (unit)",
+   "use": "我方刺客被動影步閃避（30% 免傷）：原地青白閃光＋暗紫殘影煙向左後飄散",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_cavalry_breakthrough_speed_loop_1x6.png",
+   "gif": "minion_cavalry_breakthrough_speed_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 80,
+   "fps": 12.5,
+   "loop": true,
+   "anchor": "center (feet y≈108 logical)",
+   "use": "我方騎兵突圍（1.0x＋移速 +40% 持續 2.5s）：腳下藍色速度環＋向上流動的青色箭羽循環",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_cavalry_charge_impact_1x5.png",
+   "gif": "minion_cavalry_charge_impact_1x5.gif",
+   "frames": 5,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 50,
+   "fps": 20.0,
+   "loop": false,
+   "anchor": "left-of-center (impact)",
+   "use": "我方騎兵衝鋒命中（1.5x、暈 2.0x、擊退 1.5m）：金色撞擊星爆＋前向衝擊弧，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_cleric_sanctuary_loop_1x6.png",
+   "gif": "minion_cleric_sanctuary_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 110,
+   "fps": 9.1,
+   "loop": true,
+   "anchor": "center (ground)",
+   "use": "權杖 E 雙子聖域（半徑 4.5m、5.0s、減傷 25%／孤軍 37.5%）：金色地面橢圓聖域循環，旋轉符點＋上升光點，內部稀疏抖色",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_cleric_shockwave_1x5.png",
+   "gif": "minion_cleric_shockwave_1x5.gif",
+   "frames": 5,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "center (cleric feet)",
+   "use": "祈光教士普攻震波（3.0m，暈 1.0x；化身期近衛／教士普攻附 1.8m 震波）：金色地面擴散環",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_lancer_bone_spike_fly_1x4.png",
+   "gif": "minion_enemy_lancer_bone_spike_fly_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 60,
+   "fps": 16.7,
+   "loop": true,
+   "anchor": "center",
+   "use": "腐化刺兵貫穿尖刺：主目標背後噴出的骨刺投射物飛行循環（4 發、54° 扇形、16.5 m/s、射程 9.5m、單發 1.4x），淡骨色尖錐＋毒綠拖尾，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_lancer_bone_spike_impact_1x4.png",
+   "gif": "minion_enemy_lancer_bone_spike_impact_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 50,
+   "fps": 20.0,
+   "loop": false,
+   "anchor": "center (hit point)",
+   "use": "腐化刺兵骨刺命中後排目標：骨片飛散＋毒綠爆點",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_lancer_primary_stab_1x4.png",
+   "gif": "minion_enemy_lancer_primary_stab_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 50,
+   "fps": 20.0,
+   "loop": false,
+   "anchor": "center (primary target)",
+   "use": "腐化刺兵貫穿尖刺主目標近戰命中（1.2x）：骨白突刺＋紅色交叉斬痕，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_lancer_rear_fan_burst_1x5.png",
+   "gif": "minion_enemy_lancer_rear_fan_burst_1x5.gif",
+   "frames": 5,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 50,
+   "fps": 20.0,
+   "loop": false,
+   "anchor": "left-center (exit point behind primary target)",
+   "use": "腐化刺兵貫穿尖刺：主目標背後的出口爆裂環（程式 _spawn_pierce_exit_burst_vfx 綠色環）＋4 發骨刺呈 54° 扇形射出，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_mage_basic_orb_impact_1x4.png",
+   "gif": "minion_enemy_mage_basic_orb_impact_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "center (hit point)",
+   "use": "腐化術士普攻法球（basic_orb 0.28x，飛行用 vfx_proj_corrupt_orb）命中：紫色小爆散",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_mage_corrupt_burst_impact_1x6.png",
+   "gif": "minion_enemy_mage_corrupt_burst_impact_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (hit point / ground)",
+   "use": "腐化爆裂球直擊命中：紫綠爆散後在命中點地面攤開腐化池（4.0s、半徑 2.4m）；之後接 vfx_corrupt_pool_loop",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_mage_corrupt_burst_orb_fly_1x4.png",
+   "gif": "minion_enemy_mage_corrupt_burst_orb_fly_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": true,
+   "anchor": "center",
+   "use": "腐化術士腐化爆裂球（直擊投射物，17.5 m/s、射程 12m、直傷 0.55x）：大型紫紅法球＋毒綠核心與外緣，飛行循環，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_plant_orb_impact_1x4.png",
+   "gif": "minion_enemy_plant_orb_impact_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "center (hit point)",
+   "use": "腐化植物普攻紫色法球（vfx_proj_corrupt_orb）命中：紫綠孢子彈散＋短刺",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_shield_guard_barrier_loop_1x6.png",
+   "gif": "minion_enemy_shield_guard_barrier_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 110,
+   "fps": 9.1,
+   "loop": true,
+   "anchor": "center (unit)",
+   "use": "腐化盾兵舉盾（減傷 60%、2.8s）：前方暗紅弧形護罩＋毒綠腐化微粒循環，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_shield_slam_impact_1x6.png",
+   "gif": "minion_enemy_shield_slam_impact_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 60,
+   "fps": 16.7,
+   "loop": false,
+   "anchor": "left-of-center (shield contact)",
+   "use": "腐化盾兵盾衝（衝刺 5.0m、1.3x、擊退 1.5m、暈 1.5x）撞擊：暗紅前向衝擊弧＋毒綠邊＋碎石飛散，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_villager_pounce_1x5.png",
+   "gif": "minion_enemy_villager_pounce_1x5.gif",
+   "frames": 5,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "left side (start)",
+   "use": "腐化村民撲擊（前搖 0.5s 後短距撲衝，0.25x）：暗紅速度殘線＋末端爪痕，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_wolf_claw_cleave_1x5.png",
+   "gif": "minion_enemy_wolf_claw_cleave_1x5.gif",
+   "frames": 5,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 45,
+   "fps": 22.2,
+   "loop": false,
+   "anchor": "left-center (wolf)",
+   "use": "腐化狼普攻前方順劈（basic_claw 0.6x、攻速 2.0x、CD 0.55s；程式 210° 猩紅爪弧）：三道平行猩紅爪痕由上往下掃出後淡去，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_enemy_wolf_shuttle_slash_1x6.png",
+   "gif": "minion_enemy_wolf_shuttle_slash_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 45,
+   "fps": 22.2,
+   "loop": false,
+   "anchor": "left side (dash start)",
+   "use": "腐化狼武士穿梭斬（衝刺 7.5m、速度 18、最多貫穿 3 目標、2.2x）：猩紅衝刺殘影＋前端月牙斬，沿途留下至多 3 道斬痕後淡去，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_guardian_leap_slam_1x6.png",
+   "gif": "minion_guardian_leap_slam_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 60,
+   "fps": 16.7,
+   "loop": false,
+   "anchor": "center (ground impact)",
+   "use": "聖盾近衛 Q 跳砸落地（0.8x、半徑 3.0m、嘲諷 2.5s）：金色地面衝擊環＋光刺＋上升星點",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_guardian_taunt_mark_loop_1x4.png",
+   "gif": "minion_guardian_taunt_mark_loop_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 140,
+   "fps": 7.1,
+   "loop": true,
+   "anchor": "center (above head)",
+   "use": "聖盾近衛跳砸嘲諷（2.5s，首領 1.2s）被嘲諷目標頭頂標記：紅色盾形驚嘆號上下浮動",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_holy_mage_armor_break_loop_1x6.png",
+   "gif": "minion_holy_mage_armor_break_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 120,
+   "fps": 8.3,
+   "loop": true,
+   "anchor": "center (above head)",
+   "use": "聖焰光束附加破甲（armor_break，+25% 易傷 5s）頭頂狀態標記：裂開的盾牌＋向下箭頭循環",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_holy_mage_flame_beam_hit_1x4.png",
+   "gif": "minion_holy_mage_flame_beam_hit_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 60,
+   "fps": 16.7,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "聖焰光束每 0.5s 一跳命中：金白閃光＋青色衝擊環＋火星；可重複播放於被照射目標",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_holy_mage_flame_beam_loop_1x6.png",
+   "gif": "minion_holy_mage_flame_beam_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": true,
+   "anchor": "left edge (tile start); vertical center",
+   "use": "聖焰法師聖焰光束（追蹤火焰噴槍，導引 4.0s、射程 11m、半寬 0.95m）：水平可平鋪光束段循環，潔淨青色核心＋金色火焰邊緣（對應程式 Color(0.28,0.86,1.0) 與 Color(1.0,0.94,0.56)），朝右 +X，沿光束方向平鋪並依目標旋轉",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_holy_mage_flame_beam_muzzle_loop_1x4.png",
+   "gif": "minion_holy_mage_flame_beam_muzzle_loop_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": true,
+   "anchor": "center (staff tip)",
+   "use": "聖焰法師聖焰光束起點：法杖前端青金火焰噴口循環，朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_holy_mage_orb_fly_1x4.png",
+   "gif": "minion_holy_mage_orb_fly_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "聖焰法師普攻青色聖光彈飛行循環（speed 18，對應程式青色 spawn_magic_orb，取代金色 vfx_proj_holy_orb 給聖焰法師使用），朝右 +X",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_holy_mage_orb_impact_1x4.png",
+   "gif": "minion_holy_mage_orb_impact_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "center (hit point)",
+   "use": "聖焰法師普攻青色聖光彈（程式 spawn_magic_orb 青色，可用 vfx_proj_holy_orb 代替飛行）命中：青金小爆散",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "minion_spearman_basic_thrust_1x4.png",
+   "gif": "minion_spearman_basic_thrust_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "left-center (spear origin)",
+   "use": "我方槍兵普攻（純普攻，無主動技）：單次前刺槍芒，朝右 +X。取代已移除的三連刺",
+   "group": "minion_vfx_v2",
+   "status": "current"
+  },
+  {
+   "file": "status_icons_1x12.png",
+   "gif": "status_icons_1x12.gif",
+   "frames": 12,
+   "cell": [
+    64,
+    64
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 500,
+   "fps": 2.0,
+   "loop": true,
+   "anchor": "center",
+   "use": "狀態小圖示 64x64：0 burn 燃燒, 1 poison 中毒, 2 chill 冰緩, 3 freeze 冰凍, 4 stun 暈眩, 5 slow 緩速, 6 regen 恢復, 7 haste 加速, 8 empower 增幅, 9 shield 減傷/護盾, 10 brittle 脆化, 11 pierce_mark 弱點穿刺"
+  },
+  {
+   "file": "vfx_alchemy_chaos_1x8.png",
+   "gif": "vfx_alchemy_chaos_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "鍊金：毒＋冰＋火→混沌鍊金・煉獄崩解"
+  },
+  {
+   "file": "vfx_alchemy_fire_1x8.png",
+   "gif": "vfx_alchemy_fire_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "鍊金：火→燃燒爆破"
+  },
+  {
+   "file": "vfx_alchemy_frost_1x8.png",
+   "gif": "vfx_alchemy_frost_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "鍊金：冰→深度凍結"
+  },
+  {
+   "file": "vfx_alchemy_frost_fire_1x8.png",
+   "gif": "vfx_alchemy_frost_fire_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "鍊金：冰＋火→熱脹碎裂"
+  },
+  {
+   "file": "vfx_alchemy_poison_1x8.png",
+   "gif": "vfx_alchemy_poison_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "鍊金：毒→毒爆結算＋脆化"
+  },
+  {
+   "file": "vfx_alchemy_poison_fire_1x8.png",
+   "gif": "vfx_alchemy_poison_fire_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "鍊金：毒＋火→瘴氣爆燃"
+  },
+  {
+   "file": "vfx_alchemy_poison_frost_1x8.png",
+   "gif": "vfx_alchemy_poison_frost_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "鍊金：毒＋冰→凝霜毒結晶"
+  },
+  {
+   "file": "vfx_assassin_shadowstep_puff_1x6.png",
+   "gif": "vfx_assassin_shadowstep_puff_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center (feet)",
+   "use": "刺客影步／突襲紫黑煙霧"
+  },
+  {
+   "file": "vfx_burning_arrow_fly_1x4.png",
+   "gif": "vfx_burning_arrow_fly_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": true,
+   "anchor": "center",
+   "use": "弓兵燃燒箭飛行循環（朝右 +X）",
+   "status": "deprecated",
+   "deprecated_reason": "我方弓兵 fire_arrow 燃燒箭已移除（現為普通箭）→ 改用 vfx_proj_arrow_1x2 + minion_archer_arrow_impact_1x4"
+  },
+  {
+   "file": "vfx_cavalry_charge_dust_trail_1x8.png",
+   "gif": "vfx_cavalry_charge_dust_trail_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 80,
+   "fps": 12.5,
+   "loop": true,
+   "anchor": "right side = hoof position",
+   "use": "騎兵衝鋒／突圍塵土尾跡循環（騎兵朝右，尾跡在左後方）",
+   "revised": "2026-12-31 redrawn"
+  },
+  {
+   "file": "vfx_corrupt_aura_ground_loop_1x6.png",
+   "gif": "vfx_corrupt_aura_ground_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 110,
+   "fps": 9.1,
+   "loop": true,
+   "anchor": "center (ground)",
+   "use": "腐化盾兵 2.6m 腐化光環地面圈循環"
+  },
+  {
+   "file": "vfx_corrupt_burst_1x8.png",
+   "gif": "vfx_corrupt_burst_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center",
+   "use": "腐化術士腐化爆裂"
+  },
+  {
+   "file": "vfx_corrupt_empower_aura_loop_1x6.png",
+   "gif": "vfx_corrupt_empower_aura_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 100,
+   "fps": 10.0,
+   "loop": true,
+   "anchor": "center (feet)",
+   "use": "腐化增幅／首領腐化號令氣焰光環循環"
+  },
+  {
+   "file": "vfx_corrupt_howl_ring_1x6.png",
+   "gif": "vfx_corrupt_howl_ring_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 80,
+   "fps": 12.5,
+   "loop": false,
+   "anchor": "center (wolf mouth)",
+   "use": "腐化狼嚎叫紫色音波環",
+   "status": "deprecated",
+   "deprecated_reason": "腐化狼 corrupt_howl 已移除 → 改用 minion_enemy_wolf_claw_cleave_1x5 / minion_enemy_wolf_shuttle_slash_1x6"
+  },
+  {
+   "file": "vfx_corrupt_pool_loop_1x6.png",
+   "gif": "vfx_corrupt_pool_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 110,
+   "fps": 9.1,
+   "loop": true,
+   "anchor": "center (ground)",
+   "use": "腐化爆裂後 4s 地面 DoT 池循環"
+  },
+  {
+   "file": "vfx_corruption_purge_enemy_1x8.png",
+   "gif": "vfx_corruption_purge_enemy_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 80,
+   "fps": 12.5,
+   "loop": false,
+   "anchor": "center (feet)",
+   "use": "腐化單位死亡淨化：剪影化為紫白光點＋暗紫煙"
+  },
+  {
+   "file": "vfx_death_dissolve_ally_1x8.png",
+   "gif": "vfx_death_dissolve_ally_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 80,
+   "fps": 12.5,
+   "loop": false,
+   "anchor": "center (feet)",
+   "use": "我方單位死亡消散：剪影由下往上化為藍白光點"
+  },
+  {
+   "file": "vfx_dust_dash_1x6.png",
+   "gif": "vfx_dust_dash_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "right side = character feet",
+   "use": "衝刺／閃避身後塵土＋速度線（角色朝右）",
+   "revised": "2026-12-31 redrawn"
+  },
+  {
+   "file": "vfx_dust_footstep_1x4.png",
+   "gif": "vfx_dust_footstep_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 80,
+   "fps": 12.5,
+   "loop": false,
+   "anchor": "center (feet)",
+   "use": "腳步塵土"
+  },
+  {
+   "file": "vfx_dust_landing_1x6.png",
+   "gif": "vfx_dust_landing_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center (feet)",
+   "use": "落地塵土＋地面衝擊圈"
+  },
+  {
+   "file": "vfx_fire_arrow_impact_1x6.png",
+   "gif": "vfx_fire_arrow_impact_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center",
+   "use": "燃燒箭命中火焰爆開"
+  },
+  {
+   "file": "vfx_fire_ground_loop_1x6.png",
+   "gif": "vfx_fire_ground_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 100,
+   "fps": 10.0,
+   "loop": true,
+   "anchor": "center (ground)",
+   "use": "火焰地面 DoT 循環（弓兵共鳴火箭雨）"
+  },
+  {
+   "file": "vfx_fire_trail_1x6.png",
+   "gif": "vfx_fire_trail_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 80,
+   "fps": 12.5,
+   "loop": false,
+   "anchor": "center",
+   "use": "燃燒箭／火箭雨火焰尾跡，逐格熄滅"
+  },
+  {
+   "file": "vfx_freeze_block_loop_1x4.png",
+   "gif": "vfx_freeze_block_loop_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 140,
+   "fps": 7.1,
+   "loop": true,
+   "anchor": "center (unit)",
+   "use": "冰凍冰塊外殼循環"
+  },
+  {
+   "file": "vfx_heal_potion_sparkle_1x6.png",
+   "gif": "vfx_heal_potion_sparkle_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 100,
+   "fps": 10.0,
+   "loop": true,
+   "anchor": "center (feet)",
+   "use": "C 恢復藥劑／HoT 綠色十字光點循環"
+  },
+  {
+   "file": "vfx_hit_flash_white_1x4.png",
+   "gif": "vfx_hit_flash_white_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 40,
+   "fps": 25.0,
+   "loop": false,
+   "anchor": "center (feet)",
+   "use": "受擊閃白節奏參考（建議用 shader 將 sprite 染白）"
+  },
+  {
+   "file": "vfx_holy_avatar_aura_loop_1x6.png",
+   "gif": "vfx_holy_avatar_aura_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 100,
+   "fps": 10.0,
+   "loop": true,
+   "anchor": "center (feet)",
+   "use": "權杖聖光化身金白粒子＋回血光環循環"
+  },
+  {
+   "file": "vfx_holy_barrier_loop_1x6.png",
+   "gif": "vfx_holy_barrier_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 110,
+   "fps": 9.1,
+   "loop": true,
+   "anchor": "center (unit)",
+   "use": "教士 30% 減傷罩／化身吸收護盾金色護罩循環",
+   "revised": "2026-12-31 redrawn"
+  },
+  {
+   "file": "vfx_holy_judgment_1x8.png",
+   "gif": "vfx_holy_judgment_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center (ground)",
+   "use": "權杖 R 天降審判光柱"
+  },
+  {
+   "file": "vfx_holy_ring_wave_1x6.png",
+   "gif": "vfx_holy_ring_wave_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (hero feet)",
+   "use": "權杖精準格擋 360° 環形聖光波"
+  },
+  {
+   "file": "vfx_ice_shatter_1x6.png",
+   "gif": "vfx_ice_shatter_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "center (unit)",
+   "use": "冰凍解除／熱脹碎裂冰晶飛散"
+  },
+  {
+   "file": "vfx_katana_flying_slash_1x4.png",
+   "gif": "vfx_katana_flying_slash_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 60,
+   "fps": 16.7,
+   "loop": false,
+   "anchor": "center",
+   "use": "武士刀 Q 飛燕斬飛行斬擊（朝右 +X）"
+  },
+  {
+   "file": "vfx_katana_iai_flash_1x6.png",
+   "gif": "vfx_katana_iai_flash_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 50,
+   "fps": 20.0,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "武士刀 R 居合單體斬閃光"
+  },
+  {
+   "file": "vfx_katana_qi_blade_orbit_loop_1x6.png",
+   "gif": "vfx_katana_qi_blade_orbit_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 100,
+   "fps": 10.0,
+   "loop": true,
+   "anchor": "center (unit)",
+   "use": "武士刀氣刃：3 枚青色氣刃繞身旋轉"
+  },
+  {
+   "file": "vfx_potion_burst_fire_1x6.png",
+   "gif": "vfx_potion_burst_fire_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center (ground)",
+   "use": "火藥瓶砸地爆裂"
+  },
+  {
+   "file": "vfx_potion_burst_frost_1x6.png",
+   "gif": "vfx_potion_burst_frost_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center (ground)",
+   "use": "冰藥瓶砸地爆裂"
+  },
+  {
+   "file": "vfx_potion_burst_poison_1x6.png",
+   "gif": "vfx_potion_burst_poison_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center (ground)",
+   "use": "毒藥瓶砸地爆裂"
+  },
+  {
+   "file": "vfx_potion_fly_fire_1x4.png",
+   "gif": "vfx_potion_fly_fire_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "火藥瓶飛行旋轉循環"
+  },
+  {
+   "file": "vfx_potion_fly_frost_1x4.png",
+   "gif": "vfx_potion_fly_frost_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "冰藥瓶飛行旋轉循環"
+  },
+  {
+   "file": "vfx_potion_fly_poison_1x4.png",
+   "gif": "vfx_potion_fly_poison_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "毒藥瓶飛行旋轉循環"
+  },
+  {
+   "file": "vfx_proj_arrow_1x2.png",
+   "gif": "vfx_proj_arrow_1x2.gif",
+   "frames": 2,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "通用弓箭（朝右 +X）"
+  },
+  {
+   "file": "vfx_proj_bolt_1x2.png",
+   "gif": "vfx_proj_bolt_1x2.gif",
+   "frames": 2,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "通用十字弓弩箭（朝右 +X）"
+  },
+  {
+   "file": "vfx_proj_corrupt_orb_1x4.png",
+   "gif": "vfx_proj_corrupt_orb_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "腐化法球飛行循環（朝右 +X）"
+  },
+  {
+   "file": "vfx_proj_holy_orb_1x4.png",
+   "gif": "vfx_proj_holy_orb_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "聖光彈飛行循環（朝右 +X）"
+  },
+  {
+   "file": "vfx_resonance_cast_1x6.png",
+   "gif": "vfx_resonance_cast_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center (ground)",
+   "use": "RTS 共鳴策略施放藍色光柱"
+  },
+  {
+   "file": "vfx_rock_warning_pulse_1x6.png",
+   "gif": "vfx_rock_warning_pulse_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 100,
+   "fps": 10.0,
+   "loop": true,
+   "anchor": "center",
+   "use": "石頭吼叫引爆倒數警示脈衝循環"
+  },
+  {
+   "file": "vfx_rts_command_marker_1x4.png",
+   "gif": "vfx_rts_command_marker_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 140,
+   "fps": 7.1,
+   "loop": true,
+   "anchor": "center (ground)",
+   "use": "RTS 命令／集結目標標記循環"
+  },
+  {
+   "file": "vfx_shadow_slash_1x4.png",
+   "gif": "vfx_shadow_slash_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 50,
+   "fps": 20.0,
+   "loop": false,
+   "anchor": "center",
+   "use": "細劍 R 暗影圓舞曲折線刀光"
+  },
+  {
+   "file": "vfx_shield_bash_impact_1x6.png",
+   "gif": "vfx_shield_bash_impact_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 65,
+   "fps": 15.4,
+   "loop": false,
+   "anchor": "left-of-center (shield contact)",
+   "use": "盾擊金色前向弧形衝擊波（朝右 +X）"
+  },
+  {
+   "file": "vfx_shield_guard_barrier_loop_1x6.png",
+   "gif": "vfx_shield_guard_barrier_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 110,
+   "fps": 9.1,
+   "loop": true,
+   "anchor": "center",
+   "use": "盾兵架盾前方護罩循環（朝右 +X）"
+  },
+  {
+   "file": "vfx_shotgun_blast_1x4.png",
+   "gif": "vfx_shotgun_blast_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "muzzle at left",
+   "use": "十字弓 E 霰彈槍口火光＋錐形彈丸＋白煙（朝右 +X）"
+  },
+  {
+   "file": "vfx_slime_glob_fly_1x4.png",
+   "gif": "vfx_slime_glob_fly_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 80,
+   "fps": 12.5,
+   "loop": true,
+   "anchor": "center",
+   "use": "首領投擲黏液團飛行循環（朝右 +X）"
+  },
+  {
+   "file": "vfx_slime_splat_1x6.png",
+   "gif": "vfx_slime_splat_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 75,
+   "fps": 13.3,
+   "loop": false,
+   "anchor": "center (ground)",
+   "use": "黏液團落地噴濺"
+  },
+  {
+   "file": "vfx_smoke_cloud_loop_1x6.png",
+   "gif": "vfx_smoke_cloud_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 120,
+   "fps": 8.3,
+   "loop": true,
+   "anchor": "center (ground)",
+   "use": "細劍 Q 黑火藥煙霧圈循環"
+  },
+  {
+   "file": "vfx_snap_blast_1x6.png",
+   "gif": "vfx_snap_blast_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "center (target)",
+   "use": "細劍 E 響指連鎖爆破"
+  },
+  {
+   "file": "vfx_spear_air_lance_1x6.png",
+   "gif": "vfx_spear_air_lance_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "left-center",
+   "use": "長矛 Q 強拍裂空矛氣（朝右 +X）"
+  },
+  {
+   "file": "vfx_spear_beat_spark_1x4.png",
+   "gif": "vfx_spear_beat_spark_1x4.gif",
+   "frames": 4,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 55,
+   "fps": 18.2,
+   "loop": false,
+   "anchor": "center (spear tip)",
+   "use": "長矛第 3 拍精準踩拍矛尖火花"
+  },
+  {
+   "file": "vfx_spear_whirlwind_loop_1x6.png",
+   "gif": "vfx_spear_whirlwind_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 60,
+   "fps": 16.7,
+   "loop": true,
+   "anchor": "center (unit)",
+   "use": "長矛 R 旋風大風車循環"
+  },
+  {
+   "file": "vfx_spearman_triple_thrust_1x8.png",
+   "gif": "vfx_spearman_triple_thrust_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 60,
+   "fps": 16.7,
+   "loop": false,
+   "anchor": "left-center (spear origin)",
+   "use": "我方槍兵三連刺槍芒，第 3 刺金色；每刺 2 格（爆發＋殘光斷裂）",
+   "status": "deprecated",
+   "deprecated_reason": "我方槍兵 triple_thrust 已移除（現為純普攻）→ 改用 minion_spearman_basic_thrust_1x4"
+  },
+  {
+   "file": "vfx_stun_stars_loop_1x6.png",
+   "gif": "vfx_stun_stars_loop_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 100,
+   "fps": 10.0,
+   "loop": true,
+   "anchor": "center (above head)",
+   "use": "暈眩頭頂旋轉星星循環"
+  },
+  {
+   "file": "vfx_telegraph_circle_red_1x8.png",
+   "gif": "vfx_telegraph_circle_red_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": false,
+   "anchor": "center (ground)",
+   "use": "地面圓形紅圈預警：填充由中心向外擴張，最後一格全亮＝即將命中"
+  },
+  {
+   "file": "vfx_telegraph_cone_red_1x6.png",
+   "gif": "vfx_telegraph_cone_red_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": false,
+   "anchor": "apex at left (caster feet)",
+   "use": "地面扇形紅圈預警（朝右 +X），填充由頂點向外推進"
+  },
+  {
+   "file": "vfx_telegraph_line_red_1x6.png",
+   "gif": "vfx_telegraph_line_red_1x6.gif",
+   "frames": 6,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 90,
+   "fps": 11.1,
+   "loop": false,
+   "anchor": "left-center (caster feet)",
+   "use": "地面直線紅圈預警（朝右 +X，末端箭頭），填充由左向右推進"
+  },
+  {
+   "file": "vfx_vine_thrust_aoe_1x8.png",
+   "gif": "vfx_vine_thrust_aoe_1x8.gif",
+   "frames": 8,
+   "cell": [
+    256,
+    256
+   ],
+   "bg": "#FF00FF",
+   "ms_per_frame": 70,
+   "fps": 14.3,
+   "loop": false,
+   "anchor": "center (ground)",
+   "use": "腐化植物藤蔓突刺地面 AoE",
+   "status": "deprecated",
+   "deprecated_reason": "腐化植物 vine_spike 已移除（現為純遠程法球）→ 改用 vfx_proj_corrupt_orb_1x4 + minion_enemy_plant_orb_impact_1x4"
+  }
+ ]
+}

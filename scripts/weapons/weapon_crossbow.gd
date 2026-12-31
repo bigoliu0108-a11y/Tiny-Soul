@@ -242,6 +242,7 @@ func _trigger_roll_reload() -> void:
 	hero.call("add_resonance", data.get_resonance_gain("roll_reload", 5.0))
 	if is_instance_valid(hero) and hero.has_method("play_weapon_animation"):
 		hero.call("play_weapon_animation", &"xbow_roll_reload")
+	CombatJuice.trigger_perfect_mechanic("PERFECT_RELOAD", hero.global_position + Vector3(0.0, 1.25, 0.0), hero, null)
 	GameEvents.counter_triggered.emit(
 		"翻滾補彈 +%d (%d/%d) [下發貫穿+20%%]" % [added_real, get_current_ammo(), get_current_ammo_max()],
 		hero.global_position + Vector3(0.0, 2.2, 0.0)

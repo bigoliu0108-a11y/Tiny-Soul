@@ -168,6 +168,13 @@ func _build_contents() -> void:
 	_time_value_label.modulate = Color(1.0, 0.95, 0.65, 1.0)
 	time_row.add_child(_time_value_label)
 
+	var time_slow_btn := Button.new()
+	time_slow_btn.text = "0.25x"
+	time_slow_btn.focus_mode = Control.FOCUS_NONE
+	time_slow_btn.add_theme_font_size_override("font_size", 10)
+	time_slow_btn.pressed.connect(func() -> void: ArenaManager.set_debug_time_scale(0.25))
+	time_row.add_child(time_slow_btn)
+
 	var time_default_btn := Button.new()
 	time_default_btn.text = "0.70x"
 	time_default_btn.focus_mode = Control.FOCUS_NONE
@@ -181,6 +188,37 @@ func _build_contents() -> void:
 	time_reset_btn.add_theme_font_size_override("font_size", 10)
 	time_reset_btn.pressed.connect(func() -> void: ArenaManager.set_debug_time_scale(1.0))
 	time_row.add_child(time_reset_btn)
+
+	# 動作判定幀除錯列：Hitbox 可視化開關 ＋ 判定幀數 Log 開關 ＋ 即時幀數顯示
+	var dbg_row := HBoxContainer.new()
+	dbg_row.add_theme_constant_override("separation", 10)
+	time_vbox.add_child(dbg_row)
+
+	var cb_hitbox := CheckBox.new()
+	cb_hitbox.text = "顯示 Hitbox"
+	cb_hitbox.focus_mode = Control.FOCUS_NONE
+	cb_hitbox.button_pressed = CombatJuice.debug_show_hitboxes
+	cb_hitbox.add_theme_font_size_override("font_size", 11)
+	cb_hitbox.toggled.connect(func(on: bool) -> void: CombatJuice.debug_show_hitboxes = on)
+	dbg_row.add_child(cb_hitbox)
+
+	var cb_flog := CheckBox.new()
+	cb_flog.text = "記錄判定幀 Log"
+	cb_flog.focus_mode = Control.FOCUS_NONE
+	cb_flog.button_pressed = CombatJuice.debug_log_hit_frames
+	cb_flog.add_theme_font_size_override("font_size", 11)
+	cb_flog.toggled.connect(func(on: bool) -> void: CombatJuice.debug_log_hit_frames = on)
+	dbg_row.add_child(cb_flog)
+
+	var frame_log_lbl := Label.new()
+	frame_log_lbl.text = "判定幀 Log：（開啟後於命中幀即時顯示）"
+	frame_log_lbl.add_theme_font_size_override("font_size", 10)
+	frame_log_lbl.modulate = Color(0.55, 0.98, 0.72, 0.92)
+	time_vbox.add_child(frame_log_lbl)
+	CombatJuice.debug_frame_logged.connect(func(msg: String) -> void:
+		if is_instance_valid(frame_log_lbl):
+			frame_log_lbl.text = msg
+	)
 
 	var time_hint := Label.new()
 	time_hint.text = "※ 調整 Engine.time_scale（每格 5%）；不影響 Unscaled 真實時間招架／看破／UI 操作"

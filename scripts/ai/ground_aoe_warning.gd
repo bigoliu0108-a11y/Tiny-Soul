@@ -170,7 +170,8 @@ func _build_visuals() -> void:
 	var rmat := StandardMaterial3D.new()
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.albedo_color = Color(0.85, 0.08, 0.45, 0.92) if is_boss_aoe else Color(1.0, 0.30, 0.14, 0.85)
+	# 色碼化預警：紅圈（is_boss_aoe=true）不可防禦反制；黃圈（is_boss_aoe=false）可精準格擋／招架／看破
+	rmat.albedo_color = Color(1.0, 0.22, 0.18, 0.72) if is_boss_aoe else Color(1.0, 0.88, 0.22, 0.74)
 	torus.material = rmat
 	_ring_mesh.mesh = torus
 	_ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -185,7 +186,7 @@ func _build_visuals() -> void:
 	var fmat := StandardMaterial3D.new()
 	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	fmat.albedo_color = Color(0.75, 0.06, 0.35, 0.32) if is_boss_aoe else Color(1.0, 0.24, 0.12, 0.26)
+	fmat.albedo_color = Color(1.0, 0.18, 0.14, 0.10) if is_boss_aoe else Color(1.0, 0.86, 0.20, 0.10)
 	cyl.material = fmat
 	_fill_mesh.mesh = cyl
 	_fill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

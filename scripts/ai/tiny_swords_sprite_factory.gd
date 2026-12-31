@@ -1,23 +1,33 @@
 class_name TinySwordsSpriteFactory
 extends RefCounted
-## 將 godot_tiny_swords_25d 的 192×192 橫條貼圖轉換為純 3D AnimatedSprite3D 用之 SpriteFrames
-## 嚴格僅取用貼圖與幀切分規格（對齊企劃書 9.1 B / 9.3 節），絕不混入任何 2D 節點或腳本。
+## 將 TinySoul_Master 正式去背像素橫條轉換為純 3D AnimatedSprite3D 用之 SpriteFrames
+## 嚴格遵守 TinySoul_Master/HANDOFF.md 規格：
+## - 主角、我方 8 隻、腐化 6 隻：512×320、偏左 Pivot (x=160, baseline y=288) -> offset=(+96, +128)
+## - 首領 boss_stone_slime：768×480、偏左 Pivot (x=240, baseline y=432) -> offset=(+144, +192)
+## - 全單位體型視覺階級比例表集中管理，腳底精準踩地 y=0 且 flip_h 鏡像不瞬移。
 
-## 全單位體型視覺階級比例表（集中常數管理，以基礎小兵 blue_warrior = 1.0x 為基準）
-## 欲微調任何單位大小，直接修改下表倍率即可（腳底基準線 foot_y 會自動等比連動踩地 y=0）
 const BASE_UNIT_PIXEL_SIZE: float = 0.0115
 const BASE_UNIT_FOOT_Y: float = 0.50
 const BASE_LANCER_FOOT_Y: float = 0.74
 const HERO_BASE_PIXEL_SIZE: float = 0.0070
 const HERO_BASE_FOOT_Y: float = 1.00
-const HERO_VISUAL_SCALE_RATIO: float = 1.06 # 舊版 320px 主角微調倍率
-## 主角新版寬幅 512×320 動作集規格（偏左 Pivot x=160、腳底 baseline_y=291、身體高度 204px）
-## 204px × 0.00785 = 1.601m（相對 blue_warrior 1.012m = 1.58x，精準落於 1.5x～1.6x 體型階級）
+const HERO_VISUAL_SCALE_RATIO: float = 1.06
+
+## 主角新版寬幅 512×320（x=160, baseline y=288 -> offset_x=+96, offset_y=+128）
 const HERO_WIDE_PIXEL_SIZE: float = 0.00785
-const HERO_WIDE_PIVOT_OFFSET_X: float = 96.0  # 512/2 - 160 = +96（flip_h=true 時鏡像為 -96，腳底完全不瞬移）
-const HERO_WIDE_PIVOT_OFFSET_Y: float = 131.0 # 291 - 320/2 = +131（pixel y=291 精準踩地 y=0）
-const BOSS_320_PIXEL_SIZE_PER_X: float = 0.00395 # 4.0x -> 0.0158（約 4.05m 巨人高度）
-const BOSS_320_FOOT_PX_FROM_CENTER: float = 136.0 # 320px 圖中 baseline_y=296px，距中心 160px 為 136px
+const HERO_WIDE_PIVOT_OFFSET_X: float = 96.0
+const HERO_WIDE_PIVOT_OFFSET_Y: float = 128.0
+
+## 一般單位 v2 寬幅 512×320（身體高度 ~195px × 0.00525 = 1.024m = 1.0x 基準）
+const UNIT_WIDE_PIXEL_SIZE_PER_X: float = 0.00525
+const UNIT_WIDE_PIVOT_OFFSET_X: float = 96.0
+const UNIT_WIDE_PIVOT_OFFSET_Y: float = 128.0
+
+## 首領 boss_stone_slime 新版 768×480（x=240, baseline y=432 -> offset_x=+144, offset_y=+192）
+## 4.0x 巨人體型維持約 4.05m 高度
+const BOSS_480_PIXEL_SIZE_PER_X: float = 0.00265
+const BOSS_480_PIVOT_OFFSET_X: float = 144.0
+const BOSS_480_PIVOT_OFFSET_Y: float = 192.0
 
 const UNIT_VISUAL_SCALE_TABLE: Dictionary = {
 	# 一般小兵（1.0x）
@@ -43,6 +53,9 @@ const UNIT_VISUAL_SCALE_TABLE: Dictionary = {
 }
 
 const GROK_STANDARD_UNIT_MODES: PackedStringArray = [
+	"ally_spearman",
+	"ally_archer",
+	"ally_shield",
 	"ally_assassin",
 	"ally_cavalry",
 	"ally_holy_mage",
@@ -53,6 +66,14 @@ const GROK_STANDARD_UNIT_MODES: PackedStringArray = [
 	"enemy_mage",
 	"enemy_wolf",
 ]
+
+## 舊 visual_mode 名稱映射到新版 v2 單位 ID（確保現有 .tres 無縫升級至 512×320 v2）
+const LEGACY_MODE_TO_V2: Dictionary = {
+	"blue_lancer": "ally_spearman",
+	"blue_archer": "ally_archer",
+	"blue_warrior": "ally_shield",
+	"red_warrior": "enemy_villager",
+}
 
 static var _cache: Dictionary = {}
 
@@ -65,19 +86,55 @@ static func get_unit_scale_multiplier(unit_id: String, visual_mode: String = "")
 	return 1.0
 
 
-## 取得單位 3D Sprite 之統一 pixel_size 與踩地 foot_y（自動依體型階級等比計算，不浮空不陷地）
+static func _resolve_v2_mode(mode: String, unit_id: String = "") -> String:
+	if unit_id in GROK_STANDARD_UNIT_MODES and ResourceLoader.exists("res://assets/units/%s/Idle.png" % unit_id):
+		return unit_id
+	if mode in GROK_STANDARD_UNIT_MODES and ResourceLoader.exists("res://assets/units/%s/Idle.png" % mode):
+		return mode
+	if LEGACY_MODE_TO_V2.has(mode):
+		var mapped: String = str(LEGACY_MODE_TO_V2[mode])
+		if ResourceLoader.exists("res://assets/units/%s/Idle.png" % mapped):
+			return mapped
+	return mode
+
+
+## 取得單位 3D Sprite 之統一 pixel_size、踩地 foot_y 與寬幅偏左 Pivot 參數
 static func get_unit_sprite_metrics(unit_id: String, visual_mode: String) -> Dictionary:
 	var mult: float = get_unit_scale_multiplier(unit_id, visual_mode)
 	if visual_mode == "boss_stone_slime" or unit_id == "boss_stone_slime":
-		var ps_boss: float = BOSS_320_PIXEL_SIZE_PER_X * mult
-		var fy_boss: float = BOSS_320_FOOT_PX_FROM_CENTER * ps_boss
-		return {"scale_mult": mult, "pixel_size": ps_boss, "foot_y": fy_boss}
+		var ps_boss: float = BOSS_480_PIXEL_SIZE_PER_X * mult
+		return {
+			"scale_mult": mult,
+			"is_wide": true,
+			"pixel_size": ps_boss,
+			"foot_y": 0.0,
+			"offset_x": BOSS_480_PIVOT_OFFSET_X,
+			"offset_y": BOSS_480_PIVOT_OFFSET_Y,
+		}
+	var resolved: String = _resolve_v2_mode(visual_mode, unit_id)
+	if resolved in GROK_STANDARD_UNIT_MODES or unit_id in ["scepter_guardian", "scepter_cleric"]:
+		var ps_wide: float = UNIT_WIDE_PIXEL_SIZE_PER_X * mult
+		return {
+			"scale_mult": mult,
+			"is_wide": true,
+			"pixel_size": ps_wide,
+			"foot_y": 0.0,
+			"offset_x": UNIT_WIDE_PIVOT_OFFSET_X,
+			"offset_y": UNIT_WIDE_PIVOT_OFFSET_Y,
+		}
 	var ps: float = BASE_UNIT_PIXEL_SIZE * mult
 	var base_fy: float = BASE_LANCER_FOOT_Y if visual_mode == "blue_lancer" else BASE_UNIT_FOOT_Y
-	return {"scale_mult": mult, "pixel_size": ps, "foot_y": base_fy * mult}
+	return {
+		"scale_mult": mult,
+		"is_wide": false,
+		"pixel_size": ps,
+		"foot_y": base_fy * mult,
+		"offset_x": 0.0,
+		"offset_y": 0.0,
+	}
 
 
-## 取得玩家主角之統一 pixel_size 與踩地參數（支援新版 512×320 寬幅偏左 Pivot 或舊版 320×320 回退）
+## 取得玩家主角之統一 pixel_size 與踩地參數（512×320 寬幅偏左 Pivot x=160, y=288）
 static func get_hero_sprite_metrics() -> Dictionary:
 	if has_hero_wide_sprite_frames():
 		return {
@@ -93,7 +150,7 @@ static func get_hero_sprite_metrics() -> Dictionary:
 
 
 static func has_hero_wide_sprite_frames() -> bool:
-	return ResourceLoader.exists("res://assets/protagonist/wide/hero_idle.png")
+	return ResourceLoader.exists("res://assets/protagonist/wide/hero_idle_1x6.png") or ResourceLoader.exists("res://assets/protagonist/wide/hero_idle.png")
 
 
 static func get_hero_wide_sprite_frames() -> SpriteFrames:
@@ -106,22 +163,73 @@ static func get_hero_wide_sprite_frames() -> SpriteFrames:
 		sf.remove_animation(&"default")
 
 	var base: String = "res://assets/protagonist/wide"
-	_add_strip(sf, &"idle", "%s/hero_idle.png" % base, 6, 9.0, true)
-	_add_strip(sf, &"run", "%s/hero_walk.png" % base, 8, 12.0, true)
-	_add_strip(sf, &"dodge", "%s/hero_dodge.png" % base, 6, 12.0, false)
-	_add_strip(sf, &"death", "%s/hero_die.png" % base, 6, 10.0, false)
-	_add_strip(sf, &"katana_attack", "%s/hero_katana_attack.png" % base, 6, 14.0, false)
-	_add_strip(sf, &"scepter_attack", "%s/hero_scepter_attack.png" % base, 6, 14.0, false)
-	_add_strip(sf, &"spear_attack", "%s/hero_spear_attack.png" % base, 8, 16.0, false)
-	_add_strip(sf, &"crossbow_attack", "%s/hero_crossbow_attack.png" % base, 6, 14.0, false)
-	_add_strip(sf, &"rapier_attack", "%s/hero_rapier_attack.png" % base, 6, 15.0, false)
+	# 基礎動作
+	_add_strip(sf, &"idle", "%s/hero_idle_1x6.png" % base, 6, 9.0, true)
+	_add_strip(sf, &"run", "%s/hero_walk_1x8.png" % base, 8, 11.0, true)
+	_add_strip(sf, &"dodge", "%s/hero_dodge_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"death", "%s/hero_die_1x6.png" % base, 6, 10.0, false)
+	_add_strip(sf, &"hurt", "%s/hero_hurt_1x3.png" % base, 3, 12.0, false)
+	_add_strip(sf, &"stunned", "%s/hero_stunned_loop_1x4.png" % base, 4, 8.0, true)
+	_add_strip(sf, &"frozen", "%s/hero_frozen_1x3.png" % base, 3, 6.0, false)
+	_add_strip(sf, &"use_potion", "%s/hero_use_potion_1x6.png" % base, 6, 10.0, false)
+
+	# 格擋、彈刀與反擊（juice_hero）
+	_add_strip(sf, &"guard_stance", "%s/hero_guard_stance_1x4.png" % base, 4, 10.0, false)
+	_add_strip(sf, &"parry_success", "%s/hero_parry_success_1x6.png" % base, 6, 14.0, false)
+	_add_strip(sf, &"parry_counter", "%s/hero_parry_counter_1x6.png" % base, 6, 14.0, false)
+
+	# 五大武器普攻第 1/2/3 段＋收招＋接跑（對齊 combo_timing.json）
+	var weapon_strips: Array = [
+		["katana", "hero_katana_attack_1x6.png", 6, 10.0, 10.0, 9.5],
+		["scepter", "hero_scepter_attack_1x6.png", 6, 9.0, 9.0, 9.0],
+		["spear", "hero_spear_attack_1x8.png", 8, 10.0, 9.5, 9.5],
+		["crossbow", "hero_crossbow_attack_1x6.png", 6, 10.0, 10.0, 9.5],
+		["rapier", "hero_rapier_attack_1x6.png", 6, 10.5, 10.5, 10.0],
+	]
+	for ws in weapon_strips:
+		var wkey: String = str(ws[0])
+		_add_strip(sf, StringName("%s_attack" % wkey), "%s/%s" % [base, str(ws[1])], int(ws[2]), float(ws[3]), false)
+		_add_strip(sf, StringName("%s_attack2" % wkey), "%s/hero_%s_attack2_1x6.png" % [base, wkey], 6, float(ws[4]), false)
+		_add_strip(sf, StringName("%s_attack3" % wkey), "%s/hero_%s_attack3_1x8.png" % [base, wkey], 8, float(ws[5]), false)
+		_add_strip(sf, StringName("%s_recover" % wkey), "%s/hero_%s_recover_to_idle_1x3.png" % [base, wkey], 3, 9.0, false)
+		_add_strip(sf, StringName("%s_to_run" % wkey), "%s/hero_%s_attack_to_run_1x3.png" % [base, wkey], 3, 11.0, false)
+
+	# 18 條武器專屬技能動作（同時保留舊別名供既有武器腳本無縫播放）
+	_add_strip(sf, &"katana_foresight_cut", "%s/hero_katana_skill_foresight_cut_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"katana_swallow_slash", "%s/hero_katana_skill_swallow_slash_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"katana_shuttle_slash", "%s/hero_katana_skill_shuttle_slash_1x6.png" % base, 6, 14.0, false)
+	_add_strip(sf, &"katana_rush_slash", "%s/hero_katana_skill_shuttle_slash_1x6.png" % base, 6, 14.0, false)
+	_add_strip(sf, &"katana_iai", "%s/hero_katana_skill_iai_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"katana_big_spin", "%s/hero_katana_skill_iai_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"katana_combo", "%s/hero_katana_attack3_1x8.png" % base, 8, 12.0, false)
+
+	_add_strip(sf, &"scepter_guard", "%s/hero_scepter_skill_guard_1x6.png" % base, 6, 10.0, false)
+	_add_strip(sf, &"scepter_judgment", "%s/hero_scepter_skill_judgment_1x6.png" % base, 6, 10.0, false)
+	_add_strip(sf, &"scepter_sanctuary", "%s/hero_scepter_skill_judgment_1x6.png" % base, 6, 10.0, false)
+
+	_add_strip(sf, &"spear_waltz", "%s/hero_spear_skill_waltz_1x6.png" % base, 6, 11.0, false)
+	_add_strip(sf, &"spear_dragon_dash", "%s/hero_spear_skill_dragon_dash_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"spear_counter_lunge", "%s/hero_spear_skill_dragon_dash_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"spear_whirlwind", "%s/hero_spear_skill_windmill_loop_1x6.png" % base, 6, 14.0, true)
+
+	_add_strip(sf, &"xbow_potion_throw", "%s/hero_crossbow_skill_potion_throw_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"xbow_reload", "%s/hero_crossbow_skill_reload_1x6.png" % base, 6, 10.0, true)
+	_add_strip(sf, &"xbow_shotgun_blast", "%s/hero_crossbow_attack3_1x8.png" % base, 8, 12.0, false)
+
+	_add_strip(sf, &"rapier_smoke", "%s/hero_rapier_skill_smoke_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"rapier_powder_scatter", "%s/hero_rapier_skill_smoke_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"rapier_snap", "%s/hero_rapier_skill_snap_1x6.png" % base, 6, 12.0, false)
+	_add_strip(sf, &"rapier_shadow_waltz", "%s/hero_rapier_skill_shadow_waltz_1x6.png" % base, 6, 14.0, false)
+	_add_strip(sf, &"rapier_feint_step", "%s/hero_rapier_attack2_1x6.png" % base, 6, 12.0, false)
+
 	_cache[cache_key] = sf
 	return sf
 
 
 static func has_sprite_frames(mode: String) -> bool:
-	if mode in GROK_STANDARD_UNIT_MODES:
-		return ResourceLoader.exists("res://assets/units/%s/Idle.png" % mode)
+	var resolved: String = _resolve_v2_mode(mode)
+	if resolved in GROK_STANDARD_UNIT_MODES:
+		return ResourceLoader.exists("res://assets/units/%s/Idle.png" % resolved)
 	if mode == "boss_stone_slime":
 		return ResourceLoader.exists("res://assets/units/boss_stone_slime/p1_idle.png")
 	match mode:
@@ -155,31 +263,48 @@ static func get_minion_sprite_frames(minion_id: String) -> SpriteFrames:
 	_add_strip(sf, &"run", "%s/Run.png" % base, 8, 11.0, true)
 	_add_strip(sf, &"attack", "%s/Attack.png" % base, 6, 11.0, false)
 	_add_strip(sf, &"die", "%s/Die.png" % base, 6, 10.0, false)
+	_add_strip(sf, &"hit", "%s/Hit.png" % base, 3, 12.0, false)
+	_add_strip(sf, &"skill_shield_bash", "%s/skill_shield_bash.png" % base, 6, 11.0, false)
+	_add_strip(sf, &"skill_shield_raise", "%s/skill_shield_raise.png" % base, 6, 10.0, false)
+	_add_strip(sf, &"skill_heal", "%s/skill_heal.png" % base, 6, 10.0, false)
 	_cache[cache_key] = sf
 	return sf
 
 
 static func get_sprite_frames(mode: String) -> SpriteFrames:
-	if _cache.has(mode):
-		return _cache[mode] as SpriteFrames
+	var resolved: String = _resolve_v2_mode(mode)
+	if _cache.has(resolved):
+		return _cache[resolved] as SpriteFrames
 
 	var sf := SpriteFrames.new()
 	if sf.has_animation(&"default"):
 		sf.remove_animation(&"default")
 
-	if mode in GROK_STANDARD_UNIT_MODES:
-		var base: String = "res://assets/units/%s" % mode
+	if resolved in GROK_STANDARD_UNIT_MODES:
+		var base: String = "res://assets/units/%s" % resolved
 		_add_strip(sf, &"idle", "%s/Idle.png" % base, 6, 9.0, true)
 		_add_strip(sf, &"run", "%s/Run.png" % base, 8, 11.0, true)
 		_add_strip(sf, &"attack", "%s/Attack.png" % base, 6, 11.0, false)
 		_add_strip(sf, &"die", "%s/Die.png" % base, 6, 10.0, false)
-		_cache[mode] = sf
+		_add_strip(sf, &"hit", "%s/Hit.png" % base, 3, 12.0, false)
+		# 自動掛載該單位對應的 v2 技能動作
+		for sk in [
+			"skill_ambush", "skill_shadowstep", "skill_breakout", "skill_charge",
+			"skill_beam_cast", "skill_shield_bash", "skill_shield_raise",
+			"skill_stab_spike_burst", "skill_corrupt_burst", "skill_empower",
+			"skill_corrupt_guard", "skill_shield_slam", "skill_shuttle_slash",
+		]:
+			var sk_path: String = "%s/%s.png" % [base, sk]
+			if ResourceLoader.exists(sk_path):
+				_add_strip(sf, StringName(sk), sk_path, 6, 11.0, sk == "skill_beam_cast")
+		_cache[resolved] = sf
 		return sf
 
-	if mode == "boss_stone_slime":
+	if resolved == "boss_stone_slime":
 		var bbase: String = "res://assets/units/boss_stone_slime"
 		_add_strip(sf, &"p1_idle", "%s/p1_idle.png" % bbase, 6, 8.0, true)
 		_add_strip(sf, &"p1_walk", "%s/p1_walk.png" % bbase, 8, 9.0, true)
+		_add_strip(sf, &"p1_hit", "%s/p1_hit.png" % bbase, 3, 12.0, false)
 		_add_strip(sf, &"p1_slam", "%s/p1_slam.png" % bbase, 6, 10.0, false)
 		_add_strip(sf, &"p1_throw", "%s/p1_throw.png" % bbase, 6, 10.0, false)
 		_add_strip(sf, &"p1_leap", "%s/p1_leap.png" % bbase, 6, 10.0, false)
@@ -187,6 +312,7 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 		_add_strip(sf, &"phase2_shatter", "%s/phase2_shatter.png" % bbase, 6, 9.0, false)
 		_add_strip(sf, &"p2_idle", "%s/p2_idle.png" % bbase, 6, 8.0, true)
 		_add_strip(sf, &"p2_walk", "%s/p2_walk.png" % bbase, 8, 10.0, true)
+		_add_strip(sf, &"p2_hit", "%s/p2_hit.png" % bbase, 3, 12.0, false)
 		_add_strip(sf, &"p2_slime_spray", "%s/p2_slime_spray.png" % bbase, 6, 10.0, false)
 		_add_strip(sf, &"p2_devour", "%s/p2_devour.png" % bbase, 6, 8.0, true)
 		_add_strip(sf, &"p2_attack", "%s/p2_attack.png" % bbase, 6, 11.0, false)
@@ -195,35 +321,10 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 		_add_strip(sf, &"idle", "%s/p1_idle.png" % bbase, 6, 8.0, true)
 		_add_strip(sf, &"run", "%s/p1_walk.png" % bbase, 8, 9.0, true)
 		_add_strip(sf, &"attack", "%s/p1_slam.png" % bbase, 6, 10.0, false)
-		_cache[mode] = sf
+		_cache[resolved] = sf
 		return sf
 
-	match mode:
-		"blue_warrior":
-			_add_strip(sf, &"idle", "res://assets/units/blue_warrior/Warrior_Idle.png", 8, 9.0, true)
-			_add_strip(sf, &"run", "res://assets/units/blue_warrior/Warrior_Run.png", 6, 10.0, true)
-			_add_strip(sf, &"attack", "res://assets/units/blue_warrior/Warrior_Attack1.png", 4, 9.0, false)
-			_add_strip(sf, &"attack2", "res://assets/units/blue_warrior/Warrior_Attack2.png", 4, 9.0, false)
-		"blue_lancer":
-			_add_strip(sf, &"idle", "res://assets/units/blue_lancer/Lancer_Idle.png", 0, 9.0, true)
-			_add_strip(sf, &"run", "res://assets/units/blue_lancer/Lancer_Run.png", 0, 10.0, true)
-			var atk_path: String = "res://assets/units/blue_lancer/Lancer_Right_Attack.png"
-			if not ResourceLoader.exists(atk_path):
-				atk_path = "res://assets/units/blue_lancer/Lancer_Attack.png"
-			if not ResourceLoader.exists(atk_path):
-				atk_path = "res://assets/units/blue_lancer/Lancer_Attack1.png"
-			_add_strip(sf, &"attack", atk_path, 0, 10.0, false)
-		"blue_archer":
-			_add_strip(sf, &"idle", "res://assets/units/blue_archer/Archer_Idle.png", 6, 8.0, true)
-			_add_strip(sf, &"run", "res://assets/units/blue_archer/Archer_Run.png", 4, 9.0, true)
-			_add_strip(sf, &"attack", "res://assets/units/blue_archer/Archer_Shoot.png", 8, 10.0, false)
-		"red_warrior":
-			_add_strip(sf, &"idle", "res://assets/units/red_warrior/Warrior_Idle.png", 8, 9.0, true)
-			_add_strip(sf, &"run", "res://assets/units/red_warrior/Warrior_Run.png", 6, 10.0, true)
-			_add_strip(sf, &"attack", "res://assets/units/red_warrior/Warrior_Attack1.png", 4, 9.0, false)
-			_add_strip(sf, &"attack2", "res://assets/units/red_warrior/Warrior_Attack2.png", 4, 9.0, false)
-
-	_cache[mode] = sf
+	_cache[resolved] = sf
 	return sf
 
 

@@ -54,8 +54,15 @@ const COLLISION_TIER_PLAYER: int = 4
 
 const ARENA_SIZE: float = 40.0
 const ARENA_HALF_EXTENT: float = 20.0
-const WEST_SPAWN_X: float = -10.0  # 英雄出生點（西側）
-const EAST_SPAWN_X: float = 10.0   # 敵側基準（東西前排實距 20.0m，符合 18m～22m 規範）
+## 橢圓皇家競技場長短半軸（數學邊界：(x/a)^2 + (z/b)^2 <= 1）
+const ARENA_OVAL_A: float = 19.0   # 東西長半軸（總寬 38.0m）
+const ARENA_OVAL_B: float = 11.0   # 南北短半軸（總深 22.0m）
+## 三大入口出生點（含充分緩衝距離，確保任何單位與 4.0x 首領絕不踩牆或卡門楣）
+const BOSS_GATE_SPAWN: Vector3 = Vector3(0.0, 0.0, -7.8)     # 12 點鐘首領大閘門（距北牆 3.2m 緩衝）
+const ALLY_GATE_SPAWN: Vector3 = Vector3(-16.0, 0.0, 0.0)    # 9 點鐘我方出口（距西牆 3.0m 緩衝）
+const ENEMY_GATE_SPAWN: Vector3 = Vector3(16.0, 0.0, 0.0)    # 3 點鐘敵方出口（距東牆 3.0m 緩衝）
+const WEST_SPAWN_X: float = -10.5  # 英雄出生點（西側出口前方）
+const EAST_SPAWN_X: float = 10.0   # 敵側基準
 const UNIT_SPACING: float = 1.5    # 同列間隔 1.5m
 
 const UNIT_SCENE_PATH: String = "res://scenes/ai/ai_unit.tscn"
@@ -280,7 +287,28 @@ func register_hero(hero_node: Node3D) -> void:
 
 
 func get_hero_spawn_position() -> Vector3:
-	return Vector3(WEST_SPAWN_X, 0.0, 0.0)
+	return clamp_to_arena_oval(Vector3(WEST_SPAWN_X, 0.0, 0.0), 1.0)
+
+
+## 數學橢圓邊界約束：(x / (a - margin))^2 + (z / (b - margin))^2 <= 1.0
+func clamp_to_arena_oval(pos: Vector3, margin: float = 0.8) -> Vector3:
+	var ea: float = maxf(2.0, ARENA_OVAL_A - margin)
+	var eb: float = maxf(2.0, ARENA_OVAL_B - margin)
+	var nx: float = pos.x / ea
+	var nz: float = pos.z / eb
+	var r2: float = nx * nx + nz * nz
+	if r2 <= 1.0:
+		return Vector3(pos.x, 0.0, pos.z)
+	var inv_r: float = 1.0 / sqrt(r2)
+	return Vector3(pos.x * inv_r, 0.0, pos.z * inv_r)
+
+
+func is_inside_arena_oval(pos: Vector3, margin: float = 0.0) -> bool:
+	var ea: float = maxf(2.0, ARENA_OVAL_A - margin)
+	var eb: float = maxf(2.0, ARENA_OVAL_B - margin)
+	var nx: float = pos.x / ea
+	var nz: float = pos.z / eb
+	return (nx * nx + nz * nz) <= 1.0
 
 
 func get_unit_data(unit_id: String) -> UnitData:
@@ -510,11 +538,11 @@ func _spawn_moba_wave() -> void:
 			if ud == null:
 				continue
 			var is_back: bool = (uid == "ally_archer")
-			var sx: float = -17.4 if is_back else -15.6
-			var sz: float = 0.0 if is_back else (-3.0 + float(i) * 1.5)
-			_spawn_single_unit(ud, Vector3(sx, 0.0, sz))
+			var sx: float = ALLY_GATE_SPAWN.x - 0.8 if is_back else (ALLY_GATE_SPAWN.x + 1.0)
+			var sz: float = 0.0 if is_back else (-2.4 + float(i) * 1.2)
+			_spawn_single_unit(ud, clamp_to_arena_oval(Vector3(sx, 0.0, sz), 1.1))
 
-	# 敵方波次：8 名腐化村民 + 1 名腐化植物（若常規兵達上限 50 則暫緩敵方出兵）
+	# 敵方波次：8 名腐化村民 + 1 名腐化植物（從 3 點鐘敵方拱門湧出）
 	var enemy_reg: int = get_moba_regular_count("enemy")
 	var enemy_budget: int = maxi(0, max_moba_units_per_team - enemy_reg)
 	if enemy_budget > 0:
@@ -532,9 +560,9 @@ func _spawn_moba_wave() -> void:
 			var is_back: bool = (uid == "enemy_plant")
 			var row: int = i / 4
 			var col: int = i % 4
-			var sx: float = 17.6 if is_back else (15.2 + float(row) * 1.2)
-			var sz: float = 0.0 if is_back else (-2.25 + float(col) * 1.5)
-			_spawn_single_unit(ud, Vector3(sx, 0.0, sz))
+			var sx: float = ENEMY_GATE_SPAWN.x + 0.6 if is_back else (ENEMY_GATE_SPAWN.x - 1.2 + float(row) * 1.1)
+			var sz: float = 0.0 if is_back else (-2.1 + float(col) * 1.4)
+			_spawn_single_unit(ud, clamp_to_arena_oval(Vector3(sx, 0.0, sz), 1.1))
 
 	_emit_moba_status()
 
@@ -562,16 +590,19 @@ func spawn_special_drop(preset_id: String, near_hero: bool = true) -> Node3D:
 
 	var faction: String = str(preset.get("faction", ud.faction))
 	var spawn_pos: Vector3
-	if near_hero and is_instance_valid(hero):
+	if ud.is_boss:
+		# 雙階段首領固定由 12 點鐘大閘門登場（含 2.7m 進場緩衝，防卡門）
+		spawn_pos = clamp_to_arena_oval(BOSS_GATE_SPAWN, 1.8)
+	elif near_hero and is_instance_valid(hero):
 		var offset_x: float = -2.6 if faction == "ally" else 5.2
-		spawn_pos = Vector3(
+		spawn_pos = clamp_to_arena_oval(Vector3(
 			hero.global_position.x + offset_x + randf_range(-0.7, 0.7),
 			0.0,
 			hero.global_position.z + randf_range(-2.2, 2.2)
-		)
+		), 1.2)
 	else:
-		var base_x: float = -14.2 if faction == "ally" else 14.2
-		spawn_pos = Vector3(base_x + randf_range(-0.8, 0.8), 0.0, randf_range(-3.0, 3.0))
+		var gate: Vector3 = ALLY_GATE_SPAWN if faction == "ally" else ENEMY_GATE_SPAWN
+		spawn_pos = clamp_to_arena_oval(gate + Vector3(randf_range(-0.8, 0.8), 0.0, randf_range(-2.4, 2.4)), 1.2)
 
 	spawn_pos = _clamp_to_arena(spawn_pos, ud.collision_radius + 0.6)
 
@@ -922,11 +953,7 @@ func spawn_single_unit_at(unit_id: String, world_pos: Vector3) -> Node3D:
 	if arena_root == null or _unit_scene == null or not _unit_data_cache.has(unit_id):
 		return null
 	var ud: UnitData = _unit_data_cache[unit_id] as UnitData
-	var clamped_pos := Vector3(
-		clampf(world_pos.x, -ARENA_HALF_EXTENT + 1.0, ARENA_HALF_EXTENT - 1.0),
-		0.0,
-		clampf(world_pos.z, -ARENA_HALF_EXTENT + 1.0, ARENA_HALF_EXTENT - 1.0)
-	)
+	var clamped_pos: Vector3 = clamp_to_arena_oval(world_pos, 1.8 if ud.is_boss else 1.0)
 	var inst: Node3D = _unit_scene.instantiate() as Node3D
 	if inst == null:
 		return null
@@ -1044,10 +1071,9 @@ func _spawn_faction_formation(faction: String, counts: Dictionary) -> void:
 
 		for idx in range(list.size()):
 			var ud: UnitData = list[idx] as UnitData
-			var spawn_pos := Vector3(
-				clampf(base_x, -ARENA_HALF_EXTENT + 1.2, ARENA_HALF_EXTENT - 1.2),
-				0.0,
-				clampf(start_z + float(idx) * spacing, -ARENA_HALF_EXTENT + 1.2, ARENA_HALF_EXTENT - 1.2)
+			var spawn_pos: Vector3 = clamp_to_arena_oval(
+				BOSS_GATE_SPAWN if ud.is_boss else Vector3(base_x, 0.0, start_z + float(idx) * spacing),
+				1.8 if ud.is_boss else 1.2
 			)
 			_spawn_single_unit(ud, spawn_pos)
 

@@ -43,7 +43,8 @@ var _resonance: float = 0.0
 var _max_resonance: float = 100.0
 var _current_weapon_id: int = 0
 var _is_rts_mode: bool = false
-var _panel_collapsed: bool = false
+var _panel_collapsed: bool = true
+var _left_panel_container: PanelContainer = null
 var _stun_flash_accum: float = 0.0
 
 ## UI 節點參照
@@ -155,6 +156,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				var next_mode: int = (int(ArenaManager.test_mode) + 1) % 3
 				ArenaManager.set_test_mode(next_mode)
 				get_viewport().set_input_as_handled()
+			elif kev.keycode == KEY_TAB:
+				_toggle_left_test_panel()
+				get_viewport().set_input_as_handled()
+
+
+func _toggle_left_test_panel() -> void:
+	_panel_collapsed = not _panel_collapsed
+	if _panel_body != null:
+		_panel_body.visible = not _panel_collapsed
+	if _toggle_panel_btn != null:
+		_toggle_panel_btn.text = "▶ 展開測試面板 [Tab]" if _panel_collapsed else "▼ 收合測試面板 [Tab]"
+	if _left_panel_container != null:
+		_left_panel_container.offset_bottom = 58.0 if _panel_collapsed else 528.0
 
 
 func _connect_signals() -> void:
@@ -766,23 +780,21 @@ func _build_top_left_sandbox_panel() -> void:
 	outer.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_child(outer)
 
+	_left_panel_container = panel
 	_toggle_panel_btn = Button.new()
-	_toggle_panel_btn.text = "▼ 收合競技場測試面板"
+	_toggle_panel_btn.text = "▶ 展開測試面板 [Tab]" if _panel_collapsed else "▼ 收合測試面板 [Tab]"
 	_toggle_panel_btn.focus_mode = Control.FOCUS_NONE
-	_toggle_panel_btn.pressed.connect(func() -> void:
-		_panel_collapsed = not _panel_collapsed
-		_panel_body.visible = not _panel_collapsed
-		_toggle_panel_btn.text = "▶ 展開競技場測試面板" if _panel_collapsed else "▼ 收合競技場測試面板"
-		panel.offset_bottom = 58.0 if _panel_collapsed else 528.0
-	)
+	_toggle_panel_btn.pressed.connect(_toggle_left_test_panel)
 	outer.add_child(_toggle_panel_btn)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
+	scroll.visible = not _panel_collapsed
 	outer.add_child(scroll)
 	_panel_body = scroll
+	panel.offset_bottom = 58.0 if _panel_collapsed else 528.0
 
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL

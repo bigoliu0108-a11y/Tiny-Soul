@@ -1,0 +1,532 @@
+{
+  "meta": {
+    "cell_size_px": [
+      512,
+      320
+    ],
+    "anchor_x": 160,
+    "baseline_y": 288,
+    "facing": "+X",
+    "frame_indexing": "1-based",
+    "crossbow_muzzle_px": [
+      286,
+      162
+    ],
+    "crossbow_bolt_spawn_px": [
+      296,
+      162
+    ],
+    "notes": "cancel_window_earliest_frame is the first frame where the player may cancel into dodge, attack_to_run, or the next combo hit without visual pop."
+  },
+  "weapons": {
+    "katana": {
+      "attack1": {
+        "file": "../hero/hero_katana_attack_1x6.png",
+        "frames": 6,
+        "fps": 10,
+        "ms_per_frame": 100,
+        "hit_active_frames": [
+          3,
+          4
+        ],
+        "cancel_window_earliest_frame": 5,
+        "cancel_into": [
+          "attack2",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 5,
+          "to_strip": "attack2",
+          "to_frame": 1
+        }
+      },
+      "attack2": {
+        "file": "hero_katana_attack2_1x6.png",
+        "frames": 6,
+        "fps": 10,
+        "ms_per_frame": 100,
+        "hit_active_frames": [
+          3,
+          4,
+          5
+        ],
+        "cancel_window_earliest_frame": 5,
+        "cancel_into": [
+          "attack3",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 6,
+          "to_strip": "attack3",
+          "to_frame": 1
+        }
+      },
+      "attack3": {
+        "file": "hero_katana_attack3_1x8.png",
+        "frames": 8,
+        "fps": 9.5,
+        "ms_per_frame": 105,
+        "hit_active_frames": [
+          3,
+          4,
+          5
+        ],
+        "cancel_window_earliest_frame": 6,
+        "cancel_into": [
+          "dodge",
+          "attack_to_run",
+          "recover_to_idle"
+        ],
+        "handoff": {
+          "from_frame": 8,
+          "to_strip": "recover_to_idle",
+          "to_frame": 1
+        }
+      },
+      "recover_to_idle": {
+        "file": "hero_katana_recover_to_idle_1x3.png",
+        "frames": 3,
+        "fps": 9,
+        "ms_per_frame": 110,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_idle_1x6",
+          "to_frame": 1
+        }
+      },
+      "attack_to_run": {
+        "file": "hero_katana_attack_to_run_1x3.png",
+        "frames": 3,
+        "fps": 11,
+        "ms_per_frame": 90,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_walk_1x8",
+          "to_frame": 1
+        }
+      }
+    },
+    "spear": {
+      "attack1": {
+        "file": "../hero/hero_spear_attack_1x8.png",
+        "frames": 8,
+        "fps": 10,
+        "ms_per_frame": 100,
+        "hit_active_frames": [
+          3,
+          4,
+          5
+        ],
+        "cancel_window_earliest_frame": 6,
+        "cancel_into": [
+          "attack2",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 6,
+          "to_strip": "attack2",
+          "to_frame": 1
+        }
+      },
+      "attack2": {
+        "file": "hero_spear_attack2_1x6.png",
+        "frames": 6,
+        "fps": 9.5,
+        "ms_per_frame": 105,
+        "hit_active_frames": [
+          3,
+          4
+        ],
+        "cancel_window_earliest_frame": 5,
+        "cancel_into": [
+          "attack3",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 6,
+          "to_strip": "attack3",
+          "to_frame": 1
+        }
+      },
+      "attack3": {
+        "file": "hero_spear_attack3_1x8.png",
+        "frames": 8,
+        "fps": 9.5,
+        "ms_per_frame": 105,
+        "hit_active_frames": [
+          3,
+          4,
+          5
+        ],
+        "cancel_window_earliest_frame": 6,
+        "cancel_into": [
+          "dodge",
+          "attack_to_run",
+          "recover_to_idle"
+        ],
+        "handoff": {
+          "from_frame": 8,
+          "to_strip": "recover_to_idle",
+          "to_frame": 1
+        }
+      },
+      "recover_to_idle": {
+        "file": "hero_spear_recover_to_idle_1x3.png",
+        "frames": 3,
+        "fps": 9,
+        "ms_per_frame": 110,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_idle_1x6",
+          "to_frame": 1
+        }
+      },
+      "attack_to_run": {
+        "file": "hero_spear_attack_to_run_1x3.png",
+        "frames": 3,
+        "fps": 11,
+        "ms_per_frame": 90,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_walk_1x8",
+          "to_frame": 1
+        }
+      }
+    },
+    "scepter": {
+      "attack1": {
+        "file": "../hero/hero_scepter_attack_1x6.png",
+        "frames": 6,
+        "fps": 9,
+        "ms_per_frame": 110,
+        "hit_active_frames": [
+          3,
+          4
+        ],
+        "cancel_window_earliest_frame": 5,
+        "cancel_into": [
+          "attack2",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 5,
+          "to_strip": "attack2",
+          "to_frame": 1
+        }
+      },
+      "attack2": {
+        "file": "hero_scepter_attack2_1x6.png",
+        "frames": 6,
+        "fps": 9,
+        "ms_per_frame": 110,
+        "hit_active_frames": [
+          3,
+          4
+        ],
+        "cancel_window_earliest_frame": 5,
+        "cancel_into": [
+          "attack3",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 6,
+          "to_strip": "attack3",
+          "to_frame": 1
+        }
+      },
+      "attack3": {
+        "file": "hero_scepter_attack3_1x8.png",
+        "frames": 8,
+        "fps": 9,
+        "ms_per_frame": 110,
+        "hit_active_frames": [
+          3,
+          4,
+          5
+        ],
+        "cancel_window_earliest_frame": 6,
+        "cancel_into": [
+          "dodge",
+          "attack_to_run",
+          "recover_to_idle"
+        ],
+        "handoff": {
+          "from_frame": 8,
+          "to_strip": "recover_to_idle",
+          "to_frame": 1
+        }
+      },
+      "recover_to_idle": {
+        "file": "hero_scepter_recover_to_idle_1x3.png",
+        "frames": 3,
+        "fps": 9,
+        "ms_per_frame": 110,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_idle_1x6",
+          "to_frame": 1
+        }
+      },
+      "attack_to_run": {
+        "file": "hero_scepter_attack_to_run_1x3.png",
+        "frames": 3,
+        "fps": 11,
+        "ms_per_frame": 90,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_walk_1x8",
+          "to_frame": 1
+        }
+      }
+    },
+    "crossbow": {
+      "attack1": {
+        "file": "../hero/hero_crossbow_attack_1x6.png",
+        "frames": 6,
+        "fps": 10,
+        "ms_per_frame": 100,
+        "hit_active_frames": [
+          3
+        ],
+        "cancel_window_earliest_frame": 4,
+        "cancel_into": [
+          "attack2",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 4,
+          "to_strip": "attack2",
+          "to_frame": 1
+        }
+      },
+      "attack2": {
+        "file": "hero_crossbow_attack2_1x6.png",
+        "frames": 6,
+        "fps": 10,
+        "ms_per_frame": 100,
+        "hit_active_frames": [
+          3
+        ],
+        "cancel_window_earliest_frame": 4,
+        "cancel_into": [
+          "attack3",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 6,
+          "to_strip": "attack3",
+          "to_frame": 1
+        }
+      },
+      "attack3": {
+        "file": "hero_crossbow_attack3_1x8.png",
+        "frames": 8,
+        "fps": 9.5,
+        "ms_per_frame": 105,
+        "hit_active_frames": [
+          3,
+          4
+        ],
+        "cancel_window_earliest_frame": 5,
+        "cancel_into": [
+          "dodge",
+          "attack_to_run",
+          "recover_to_idle"
+        ],
+        "handoff": {
+          "from_frame": 8,
+          "to_strip": "recover_to_idle",
+          "to_frame": 1
+        }
+      },
+      "recover_to_idle": {
+        "file": "hero_crossbow_recover_to_idle_1x3.png",
+        "frames": 3,
+        "fps": 9,
+        "ms_per_frame": 110,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_idle_1x6",
+          "to_frame": 1
+        }
+      },
+      "attack_to_run": {
+        "file": "hero_crossbow_attack_to_run_1x3.png",
+        "frames": 3,
+        "fps": 11,
+        "ms_per_frame": 90,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_walk_1x8",
+          "to_frame": 1
+        }
+      }
+    },
+    "rapier": {
+      "attack1": {
+        "file": "../hero/hero_rapier_attack_1x6.png",
+        "frames": 6,
+        "fps": 10.5,
+        "ms_per_frame": 95,
+        "hit_active_frames": [
+          3,
+          4
+        ],
+        "cancel_window_earliest_frame": 5,
+        "cancel_into": [
+          "attack2",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 5,
+          "to_strip": "attack2",
+          "to_frame": 1
+        }
+      },
+      "attack2": {
+        "file": "hero_rapier_attack2_1x6.png",
+        "frames": 6,
+        "fps": 10.5,
+        "ms_per_frame": 95,
+        "hit_active_frames": [
+          3,
+          4
+        ],
+        "cancel_window_earliest_frame": 5,
+        "cancel_into": [
+          "attack3",
+          "dodge",
+          "attack_to_run"
+        ],
+        "handoff": {
+          "from_frame": 6,
+          "to_strip": "attack3",
+          "to_frame": 1
+        }
+      },
+      "attack3": {
+        "file": "hero_rapier_attack3_1x8.png",
+        "frames": 8,
+        "fps": 10,
+        "ms_per_frame": 100,
+        "hit_active_frames": [
+          3,
+          4,
+          5
+        ],
+        "cancel_window_earliest_frame": 6,
+        "cancel_into": [
+          "dodge",
+          "attack_to_run",
+          "recover_to_idle"
+        ],
+        "handoff": {
+          "from_frame": 8,
+          "to_strip": "recover_to_idle",
+          "to_frame": 1
+        }
+      },
+      "recover_to_idle": {
+        "file": "hero_rapier_recover_to_idle_1x3.png",
+        "frames": 3,
+        "fps": 9.5,
+        "ms_per_frame": 105,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_idle_1x6",
+          "to_frame": 1
+        }
+      },
+      "attack_to_run": {
+        "file": "hero_rapier_attack_to_run_1x3.png",
+        "frames": 3,
+        "fps": 11,
+        "ms_per_frame": 90,
+        "hit_active_frames": [],
+        "cancel_window_earliest_frame": 1,
+        "cancel_into": [
+          "attack1",
+          "dodge",
+          "walk"
+        ],
+        "handoff": {
+          "from_frame": 3,
+          "to_strip": "hero_walk_1x8",
+          "to_frame": 1
+        }
+      }
+    }
+  }
+}

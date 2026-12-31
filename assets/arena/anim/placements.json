@@ -1,0 +1,415 @@
+{
+  "canvas_size": [
+    2560,
+    1600
+  ],
+  "notes": "All (x, y) coordinates are top-left on the 2560x1600 arena canvas. Use phase_offset (0..5) to stagger identical strips so instances do not pulse in unison.",
+  "strips": {
+    "anim_torch_flame_1x6.png": {
+      "frames": 6,
+      "frame_size": [
+        64,
+        80
+      ],
+      "fps": 10,
+      "loop": true
+    },
+    "anim_brazier_flame_1x6.png": {
+      "frames": 6,
+      "frame_size": [
+        96,
+        120
+      ],
+      "fps": 10,
+      "loop": true
+    },
+    "anim_banner_blue_1x6.png": {
+      "frames": 6,
+      "frame_size": [
+        100,
+        186
+      ],
+      "fps": 8,
+      "loop": true
+    },
+    "anim_banner_red_1x6.png": {
+      "frames": 6,
+      "frame_size": [
+        99,
+        174
+      ],
+      "fps": 8,
+      "loop": true
+    },
+    "anim_crowd_cheer_1x6.png": {
+      "frames": 6,
+      "frame_size": [
+        320,
+        136
+      ],
+      "fps": 6,
+      "loop": true
+    },
+    "anim_crowd_cheer_b_1x6.png": {
+      "frames": 6,
+      "frame_size": [
+        320,
+        136
+      ],
+      "fps": 6,
+      "loop": true
+    },
+    "anim_boss_gate_portcullis_1x6.png": {
+      "frames": 6,
+      "frame_size": [
+        839,
+        690
+      ],
+      "fps": 10,
+      "loop": false,
+      "usage": "Play 0->5 to open, 5->0 to close; same registration as gate_boss_closed.png / gate_boss_open.png"
+    },
+    "anim_awning_flutter_1x6.png": {
+      "frames": 6,
+      "frame_size": [
+        348,
+        142
+      ],
+      "fps": 8,
+      "loop": true
+    }
+  },
+  "instances": [
+    {
+      "id": "torch_wall_left_lower",
+      "strip": "anim_torch_flame_1x6.png",
+      "frame_size": [
+        64,
+        80
+      ],
+      "pos": [
+        78,
+        903
+      ],
+      "fps": 10,
+      "phase_offset": 0,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "torch_wall_back_left_1",
+      "strip": "anim_torch_flame_1x6.png",
+      "frame_size": [
+        64,
+        80
+      ],
+      "pos": [
+        656,
+        531
+      ],
+      "fps": 10,
+      "phase_offset": 2,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "torch_wall_back_left_2",
+      "strip": "anim_torch_flame_1x6.png",
+      "frame_size": [
+        64,
+        80
+      ],
+      "pos": [
+        846,
+        483
+      ],
+      "fps": 10,
+      "phase_offset": 4,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "torch_wall_back_right_1",
+      "strip": "anim_torch_flame_1x6.png",
+      "frame_size": [
+        64,
+        80
+      ],
+      "pos": [
+        1656,
+        483
+      ],
+      "fps": 10,
+      "phase_offset": 1,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "torch_wall_back_right_2",
+      "strip": "anim_torch_flame_1x6.png",
+      "frame_size": [
+        64,
+        80
+      ],
+      "pos": [
+        1839,
+        529
+      ],
+      "fps": 10,
+      "phase_offset": 3,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "torch_wall_right_lower",
+      "strip": "anim_torch_flame_1x6.png",
+      "frame_size": [
+        64,
+        80
+      ],
+      "pos": [
+        2413,
+        907
+      ],
+      "fps": 10,
+      "phase_offset": 5,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "torch_stand_left_stair",
+      "strip": "anim_torch_flame_1x6.png",
+      "frame_size": [
+        64,
+        80
+      ],
+      "pos": [
+        406,
+        451
+      ],
+      "fps": 10,
+      "phase_offset": 1,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "torch_stand_right_stair",
+      "strip": "anim_torch_flame_1x6.png",
+      "frame_size": [
+        64,
+        80
+      ],
+      "pos": [
+        2089,
+        455
+      ],
+      "fps": 10,
+      "phase_offset": 4,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "brazier_arena_left",
+      "strip": "anim_brazier_flame_1x6.png",
+      "frame_size": [
+        96,
+        120
+      ],
+      "pos": [
+        158,
+        999
+      ],
+      "fps": 10,
+      "phase_offset": 0,
+      "draw_order": "above arena_wall_front"
+    },
+    {
+      "id": "brazier_arena_right",
+      "strip": "anim_brazier_flame_1x6.png",
+      "frame_size": [
+        96,
+        120
+      ],
+      "pos": [
+        2301,
+        997
+      ],
+      "fps": 10,
+      "phase_offset": 3,
+      "draw_order": "above arena_wall_front"
+    },
+    {
+      "id": "brazier_royal_left",
+      "strip": "anim_brazier_flame_1x6.png",
+      "frame_size": [
+        96,
+        120
+      ],
+      "pos": [
+        889,
+        259
+      ],
+      "fps": 10,
+      "phase_offset": 2,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "brazier_royal_right",
+      "strip": "anim_brazier_flame_1x6.png",
+      "frame_size": [
+        96,
+        120
+      ],
+      "pos": [
+        1570,
+        255
+      ],
+      "fps": 10,
+      "phase_offset": 5,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "banner_blue_upper_left",
+      "strip": "anim_banner_blue_1x6.png",
+      "frame_size": [
+        100,
+        186
+      ],
+      "pos": [
+        442,
+        532
+      ],
+      "fps": 8,
+      "phase_offset": 0,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "banner_blue_lower_left",
+      "strip": "anim_banner_blue_1x6.png",
+      "frame_size": [
+        100,
+        186
+      ],
+      "pos": [
+        132,
+        738
+      ],
+      "fps": 8,
+      "phase_offset": 3,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "banner_red_upper_right",
+      "strip": "anim_banner_red_1x6.png",
+      "frame_size": [
+        99,
+        174
+      ],
+      "pos": [
+        2024,
+        536
+      ],
+      "fps": 8,
+      "phase_offset": 1,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "banner_red_lower_right",
+      "strip": "anim_banner_red_1x6.png",
+      "frame_size": [
+        99,
+        174
+      ],
+      "pos": [
+        2338,
+        740
+      ],
+      "fps": 8,
+      "phase_offset": 4,
+      "draw_order": "above arena_wall_back"
+    },
+    {
+      "id": "crowd_left_inner",
+      "strip": "anim_crowd_cheer_1x6.png",
+      "frame_size": [
+        320,
+        136
+      ],
+      "pos": [
+        490,
+        290
+      ],
+      "fps": 6,
+      "phase_offset": 0,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "crowd_right_inner",
+      "strip": "anim_crowd_cheer_b_1x6.png",
+      "frame_size": [
+        320,
+        136
+      ],
+      "pos": [
+        1740,
+        290
+      ],
+      "fps": 6,
+      "phase_offset": 2,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "crowd_left_outer",
+      "strip": "anim_crowd_cheer_b_1x6.png",
+      "frame_size": [
+        320,
+        136
+      ],
+      "pos": [
+        28,
+        468
+      ],
+      "fps": 6,
+      "phase_offset": 4,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "crowd_right_outer",
+      "strip": "anim_crowd_cheer_1x6.png",
+      "frame_size": [
+        320,
+        136
+      ],
+      "pos": [
+        2210,
+        468
+      ],
+      "fps": 6,
+      "phase_offset": 1,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "awning_left_inner",
+      "strip": "anim_awning_flutter_1x6.png",
+      "frame_size": [
+        348,
+        142
+      ],
+      "pos": [
+        494,
+        148
+      ],
+      "fps": 8,
+      "phase_offset": 0,
+      "draw_order": "above arena_stands_crowd"
+    },
+    {
+      "id": "boss_gate_12_oclock",
+      "strip": "anim_boss_gate_portcullis_1x6.png",
+      "frame_size": [
+        839,
+        690
+      ],
+      "pos": [
+        975,
+        360
+      ],
+      "recommended_scale": 0.72,
+      "fps": 10,
+      "phase_offset": 0,
+      "draw_order": "above arena_wall_back (replaces static gate when animating open/close)"
+    }
+  ]
+}

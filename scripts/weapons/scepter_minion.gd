@@ -57,6 +57,9 @@ var _leap_callback: Callable = Callable()
 var _sanctuary_ring: MeshInstance3D = null
 var _visual_root: Node3D = null
 var _sprite_3d: AnimatedSprite3D = null
+var _sprite_is_wide: bool = false
+var _sprite_offset_x: float = 0.0
+var _sprite_offset_y: float = 0.0
 var _placeholder_root: Node3D = null
 var _label_3d: Label3D = null
 var _facing_dir: Vector3 = Vector3.RIGHT
@@ -530,8 +533,7 @@ func _get_param(key: String, default_val: float) -> float:
 
 
 func _clamp_arena_pos(pos: Vector3) -> Vector3:
-	var lim: float = ArenaManager.ARENA_HALF_EXTENT - 0.80
-	return Vector3(clampf(pos.x, -lim, lim), 0.0, clampf(pos.z, -lim, lim))
+	return ArenaManager.clamp_to_arena_oval(pos, 0.85)
 
 
 func _set_facing_vec(dir: Vector3) -> void:
@@ -547,6 +549,8 @@ func _update_facing(dx: float) -> void:
 			_sprite_3d.flip_h = true
 		elif dx > 0.05:
 			_sprite_3d.flip_h = false
+		if _sprite_is_wide:
+			_sprite_3d.offset = Vector2(-_sprite_offset_x if _sprite_3d.flip_h else _sprite_offset_x, _sprite_offset_y)
 
 
 func _build_ground_facing_indicator() -> void:
@@ -592,11 +596,16 @@ func _build_visuals() -> void:
 			var metrics: Dictionary = TinySwordsSpriteFactory.get_unit_sprite_metrics(minion_id, minion_id)
 			_sprite_3d.pixel_size = float(metrics.get("pixel_size", 0.0115))
 			_sprite_3d.position = Vector3(0.0, float(metrics.get("foot_y", 0.50)), 0.0)
+			_sprite_is_wide = bool(metrics.get("is_wide", false))
+			_sprite_offset_x = float(metrics.get("offset_x", 0.0))
+			_sprite_offset_y = float(metrics.get("offset_y", 0.0))
+			if _sprite_is_wide:
+				_sprite_3d.offset = Vector2(_sprite_offset_x, _sprite_offset_y)
 		else:
 			_sprite_3d.pixel_size = 0.0065
 			_sprite_3d.position = Vector3(0.0, 0.92, 0.0)
 		_sprite_3d.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-		_sprite_3d.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		_sprite_3d.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		_visual_root.add_child(_sprite_3d)
 		_play_anim(&"idle")
 		_add_name_label()

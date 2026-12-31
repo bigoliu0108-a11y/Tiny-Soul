@@ -1,0 +1,269 @@
+{
+  "cell": [
+    512,
+    320
+  ],
+  "body_center_x": 160,
+  "foot_baseline_y": 288,
+  "facing": "+X",
+  "background": "#FFFFFF",
+  "frame_index": "1-based",
+  "anchor_note": "anchor_cell is a suggested position inside the 512x320 body cell. Gapfill VFX strips use #FF00FF and mostly 256x256 cells; key out the magenta before overlaying.",
+  "vfx_dir": "gapfill/strips/",
+  "pairs": [
+    {
+      "body": "hero_katana_skill_foresight_cut_1x6.png",
+      "skill": "劍切 katana_foresight_cut (RMB)",
+      "weapon": "katana",
+      "vfx": [
+        "vfx_dust_dash_1x6.png",
+        "vfx_katana_qi_blade_orbit_loop_1x6.png"
+      ],
+      "vfx_spawn_frame": 3,
+      "anchor_cell": [
+        300,
+        190
+      ],
+      "note": "Dash starts frame 2; slash contact around frame 3. Dust trail anchors at feet behind the hero; qi orbit is optional and centers on the body."
+    },
+    {
+      "body": "hero_katana_skill_swallow_slash_1x6.png",
+      "skill": "飛燕斬 katana_swallow_slash (Q)",
+      "weapon": "katana",
+      "vfx": [
+        "vfx_katana_flying_slash_1x4.png"
+      ],
+      "vfx_spawn_frame": 3,
+      "anchor_cell": [
+        250,
+        170
+      ],
+      "note": "Flying slash projectile leaves the blade on frame 3, just after the leap. Spawn in front of the hero and travel +X."
+    },
+    {
+      "body": "hero_katana_skill_shuttle_slash_1x6.png",
+      "skill": "飛梭斬 (E, charge 0-2.0s)",
+      "weapon": "katana",
+      "vfx": [
+        "vfx_dust_dash_1x6.png",
+        "vfx_katana_flying_slash_1x4.png"
+      ],
+      "vfx_spawn_frame": 4,
+      "anchor_cell": [
+        310,
+        175
+      ],
+      "note": "Frames 2-3 are the low charge; the dash slash lands on frame 4. Hold frame 3 while charging if needed."
+    },
+    {
+      "body": "hero_katana_skill_iai_1x6.png",
+      "skill": "居合單體斬 katana_iai_slash (R)",
+      "weapon": "katana",
+      "vfx": [
+        "vfx_katana_iai_flash_1x6.png"
+      ],
+      "vfx_spawn_frame": 3,
+      "anchor_cell": [
+        300,
+        175
+      ],
+      "note": "Frame 2 is the sheathed crouch; the draw slash is frame 3. Iai flash centers on the target in front."
+    },
+    {
+      "body": "hero_scepter_skill_guard_1x6.png",
+      "skill": "舉盾 scepter_guard (RMB)",
+      "weapon": "scepter",
+      "vfx": [
+        "vfx_holy_barrier_loop_1x6.png"
+      ],
+      "vfx_spawn_frame": 3,
+      "anchor_cell": [
+        200,
+        175
+      ],
+      "note": "Shield is fully raised by frame 3. Barrier loop centers on the hero while guard is held. This is the scepter shield raise, not the katana guard stance in juice_vfx."
+    },
+    {
+      "body": "hero_scepter_skill_judgment_1x6.png",
+      "skill": "天降審判 (R)",
+      "weapon": "scepter",
+      "vfx": [
+        "vfx_holy_judgment_1x8.png"
+      ],
+      "vfx_spawn_frame": 5,
+      "anchor_cell": [
+        250,
+        288
+      ],
+      "note": "Frames 3-4 are the overhead channel; the slam hits the ground on frame 5. Judgment VFX anchors on the ground in front of the hero."
+    },
+    {
+      "body": "hero_spear_skill_waltz_1x6.png",
+      "skill": "華爾滋 3-beat (LMB)",
+      "weapon": "spear",
+      "vfx": [
+        "vfx_spear_beat_spark_1x4.png",
+        "vfx_spearman_triple_thrust_1x8.png"
+      ],
+      "vfx_spawn_frame": 2,
+      "anchor_cell": [
+        330,
+        175
+      ],
+      "note": "Beat 1 thrust frame 2, beat 2 sweep frame 4, beat 3 long thrust frame 5. Beat spark sits on the spear tip; triple thrust is optional."
+    },
+    {
+      "body": "hero_spear_skill_dragon_dash_1x6.png",
+      "skill": "遊龍突進 (E)",
+      "weapon": "spear",
+      "vfx": [
+        "vfx_spear_air_lance_1x6.png",
+        "vfx_dust_dash_1x6.png"
+      ],
+      "vfx_spawn_frame": 2,
+      "anchor_cell": [
+        330,
+        180
+      ],
+      "note": "Dash is frames 2-5. Air lance starts at the spear tip and travels +X; dust at the feet."
+    },
+    {
+      "body": "hero_spear_skill_windmill_loop_1x6.png",
+      "skill": "旋風大風車 (R, loop)",
+      "weapon": "spear",
+      "vfx": [
+        "vfx_spear_whirlwind_loop_1x6.png"
+      ],
+      "vfx_spawn_frame": 1,
+      "anchor_cell": [
+        160,
+        190
+      ],
+      "note": "Body strip is a loop. Whirlwind VFX centers on the hero for the whole spin."
+    },
+    {
+      "body": "hero_crossbow_skill_reload_1x6.png",
+      "skill": "換彈 xbow_reload (2.0s)",
+      "weapon": "crossbow",
+      "vfx": [],
+      "vfx_spawn_frame": null,
+      "anchor_cell": null,
+      "note": "No dedicated reload VFX. Crossbow stays in hand on every frame."
+    },
+    {
+      "body": "hero_crossbow_skill_potion_throw_1x6.png",
+      "skill": "拋投藥瓶 (RMB)",
+      "weapon": "crossbow",
+      "vfx": [
+        "vfx_potion_fly_fire_1x4.png",
+        "vfx_potion_fly_frost_1x4.png",
+        "vfx_potion_fly_poison_1x4.png"
+      ],
+      "vfx_spawn_frame": 3,
+      "anchor_cell": [
+        250,
+        120
+      ],
+      "note": "Bottle leaves the hand on frame 3. Pick the fly strip for the loaded element; burst strips play where it lands."
+    },
+    {
+      "body": "hero_rapier_skill_smoke_1x6.png",
+      "skill": "黑火藥煙霧彈 (Q)",
+      "weapon": "rapier",
+      "vfx": [
+        "vfx_smoke_cloud_loop_1x6.png"
+      ],
+      "vfx_spawn_frame": 4,
+      "anchor_cell": [
+        300,
+        175
+      ],
+      "note": "Bomb is released on frame 4. Smoke cloud anchors on the ground where the bomb lands."
+    },
+    {
+      "body": "hero_rapier_skill_snap_1x6.png",
+      "skill": "原地響指・連鎖爆破 (E)",
+      "weapon": "rapier",
+      "vfx": [
+        "vfx_snap_blast_1x6.png"
+      ],
+      "vfx_spawn_frame": 3,
+      "anchor_cell": [
+        250,
+        150
+      ],
+      "note": "Snap gesture is frame 3. Blast centers on the marked target, not on the hero. Frame 1 is the approved rapier attack frame so the buckler matches."
+    },
+    {
+      "body": "hero_rapier_skill_shadow_waltz_1x6.png",
+      "skill": "暗影圓舞曲 (R)",
+      "weapon": "rapier",
+      "vfx": [
+        "vfx_shadow_slash_1x4.png"
+      ],
+      "vfx_spawn_frame": 2,
+      "anchor_cell": [
+        230,
+        175
+      ],
+      "note": "Spin slashes are frames 2-5. Shadow slash centers on the hero."
+    },
+    {
+      "body": "hero_use_potion_1x6.png",
+      "skill": "喝藥 use_potion (C)",
+      "weapon": "generic",
+      "vfx": [
+        "vfx_heal_potion_sparkle_1x6.png"
+      ],
+      "vfx_spawn_frame": 4,
+      "anchor_cell": [
+        160,
+        288
+      ],
+      "note": "Bottle reaches the mouth on frame 4. Sparkle centers on the feet."
+    },
+    {
+      "body": "hero_hurt_1x3.png",
+      "skill": "hurt",
+      "weapon": "generic",
+      "vfx": [
+        "vfx_hit_flash_white_1x4.png"
+      ],
+      "vfx_spawn_frame": 2,
+      "anchor_cell": [
+        160,
+        180
+      ],
+      "note": "Flinch peak is frame 2. Hit flash overlays the body."
+    },
+    {
+      "body": "hero_stunned_loop_1x4.png",
+      "skill": "stunned (loop)",
+      "weapon": "generic",
+      "vfx": [
+        "vfx_stun_stars_loop_1x6.png"
+      ],
+      "vfx_spawn_frame": 1,
+      "anchor_cell": [
+        160,
+        70
+      ],
+      "note": "Loop. Stars sit above the head."
+    },
+    {
+      "body": "hero_frozen_1x3.png",
+      "skill": "frozen",
+      "weapon": "generic",
+      "vfx": [
+        "vfx_freeze_block_loop_1x4.png",
+        "vfx_ice_shatter_1x6.png"
+      ],
+      "vfx_spawn_frame": 1,
+      "anchor_cell": [
+        160,
+        190
+      ],
+      "note": "Hold any frame while frozen; play ice shatter on the body center when the freeze ends."
+    }
+  ]
+}

@@ -229,14 +229,14 @@ func _build_visuals() -> void:
 	var exp_r: float = get_explosion_radius()
 	var ring := MeshInstance3D.new()
 	var rtor := TorusMesh.new()
-	rtor.inner_radius = maxf(0.15, exp_r - 0.14)
+	rtor.inner_radius = maxf(0.15, exp_r - 0.07)
 	rtor.outer_radius = exp_r
 	var rmat := StandardMaterial3D.new()
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	rmat.render_priority = 16
 	rmat.no_depth_test = true
-	rmat.albedo_color = Color(1.0, 0.18, 0.12, 0.92)
+	rmat.albedo_color = Color(1.0, 0.24, 0.16, 0.62)
 	rtor.material = rmat
 	ring.mesh = rtor
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -253,7 +253,7 @@ func _build_visuals() -> void:
 	fmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	fmat.render_priority = 14
 	fmat.no_depth_test = true
-	fmat.albedo_color = Color(1.0, 0.22, 0.12, 0.34)
+	fmat.albedo_color = Color(1.0, 0.24, 0.14, 0.09)
 	fcyl.material = fmat
 	_warn_fill.mesh = fcyl
 	_warn_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -535,6 +535,7 @@ func _explode_from_roar() -> void:
 		SlimePool.spawn(parent_node, exp_pos, 3.4 if is_giant else 2.5, 6.0)
 
 	_spawn_ring_vfx(exp_pos, exp_r, Color(1.0, 0.25, 0.14, 0.88), 0.36)
+	CombatJuice.play_sfx_slot("sfx_rock_explode")
 	GameEvents.counter_triggered.emit("爆石! 全場DoT", exp_pos + Vector3(0.0, 1.8, 0.0))
 	queue_free()
 

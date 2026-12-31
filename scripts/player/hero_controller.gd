@@ -112,6 +112,11 @@ var _hero_wide_offset_y: float = 131.0
 var hitstun_icd_timer: float = 0.0              # 受擊硬直免疫冷卻（隨 Engine.time_scale 倒數）
 var invincible_timer: float = 0.0               # 閃避無敵（隨 time_scale）
 var realtime_invincible_timer: float = 0.0      # 看破／精準格擋 1.0s 真實時間無敵霸體
+var universal_parry_timer: float = 0.0          # 早按精準格擋判定窗（Unscaled 120ms，對齊 PARRY_EARLY_TOLERANCE_SEC）
+var _late_parry_grace_timer: float = 0.0        # 晚按寬容判定窗（Unscaled 40ms，對齊 PARRY_LATE_TOLERANCE_SEC）
+var _late_parry_damage_refund: float = 0.0
+var _late_parry_attacker: Variant = null
+var _input_buffer: Dictionary = {}              # Unscaled 輸入緩衝表：action_name -> remaining real sec
 var rts_cmd_anim_timer: float = 0.0             # RTS 指令短播動畫計時（真實時間）
 
 var knockback_timer: float = 0.0
@@ -283,11 +288,21 @@ func _setup_weapons() -> void:
 
 func _process(delta: float) -> void:
 	# 真實時間驅動（全速渲染 FPS，不受 Engine.time_scale = 0.1 降頻為 6Hz 之影響）
-	var real_dt: float = clampf(delta / maxf(Engine.time_scale, 0.001), 0.0, 0.05)
+	var real_dt: float = CombatJuice.get_unscaled_dt(delta)
 	if realtime_invincible_timer > 0.0:
 		realtime_invincible_timer = maxf(0.0, realtime_invincible_timer - real_dt)
+	if universal_parry_timer > 0.0:
+		universal_parry_timer = maxf(0.0, universal_parry_timer - real_dt)
+	if _late_parry_grace_timer > 0.0:
+		_late_parry_grace_timer = maxf(0.0, _late_parry_grace_timer - real_dt)
+		if _late_parry_grace_timer <= 0.0:
+			_late_parry_damage_refund = 0.0
+			_late_parry_attacker = null
+	if hurt_flash_timer > 0.0:
+		hurt_flash_timer = maxf(0.0, hurt_flash_timer - real_dt)
 	if rts_cmd_anim_timer > 0.0:
 		rts_cmd_anim_timer = maxf(0.0, rts_cmd_anim_timer - real_dt)
+	_tick_unscaled_input_buffer(real_dt)
 
 	_update_aim_from_mouse()
 
@@ -307,9 +322,16 @@ func _process(delta: float) -> void:
 	if is_rts_mode:
 		_handle_rts_mode_inputs()
 		_update_visuals()
+	elif not _f_wheel_open and not is_pointer_over_blocking_ui() and not ArenaManager.is_placement_mode_active():
+		_capture_unscaled_input_buffer()
 
 
 func _physics_process(delta: float) -> void:
+	# Unscaled Hitstop 頓幀期間凍結主角物理與動作推進（輸入緩衝仍在 _process 持續預讀不吃鍵）
+	if CombatJuice.is_node_frozen(self):
+		_update_visuals()
+		return
+
 	_update_scaled_timers(delta)
 
 	if current_state == HeroState.DEAD:
@@ -327,6 +349,7 @@ func _physics_process(delta: float) -> void:
 			w.tick_background(delta)
 
 	_process_state_movement(delta)
+	global_position = ArenaManager.clamp_to_arena_oval(global_position, 0.65)
 	_try_consume_pending_weapon_switch()
 	_update_stamina_and_resonance(delta)
 	_update_visuals()
@@ -335,12 +358,70 @@ func _physics_process(delta: float) -> void:
 func _update_scaled_timers(delta: float) -> void:
 	if invincible_timer > 0.0:
 		invincible_timer = maxf(0.0, invincible_timer - delta)
-	if hurt_flash_timer > 0.0:
-		hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
 	if hitstun_icd_timer > 0.0:
 		hitstun_icd_timer = maxf(0.0, hitstun_icd_timer - delta)
 	if knockback_timer > 0.0:
 		knockback_timer = maxf(0.0, knockback_timer - delta)
+
+
+func _tick_unscaled_input_buffer(real_dt: float) -> void:
+	if _input_buffer.is_empty():
+		return
+	var expired: Array[String] = []
+	for act in _input_buffer.keys():
+		var rem: float = float(_input_buffer[act]) - real_dt
+		if rem <= 0.0:
+			expired.append(act as String)
+		else:
+			_input_buffer[act] = rem
+	for act in expired:
+		_input_buffer.erase(act)
+
+
+func _capture_unscaled_input_buffer() -> void:
+	for act in ["dodge", "attack_heavy", "attack_light", "skill_1", "skill_2", "skill_3", "support_action"]:
+		if Input.is_action_just_pressed(act):
+			_input_buffer[act] = CombatJuice.INPUT_BUFFER_SEC
+			if act == "attack_heavy":
+				# 晚按寬容 40ms 補救：若剛受到可反制攻擊 <= 40ms 內按下格擋，立刻退傷並觸發完美格擋！
+				if _late_parry_grace_timer > 0.0 and current_state != HeroState.DEAD:
+					_trigger_late_grace_parry()
+				else:
+					universal_parry_timer = CombatJuice.PARRY_EARLY_TOLERANCE_SEC
+
+
+func _trigger_late_grace_parry() -> void:
+	var refund: float = _late_parry_damage_refund
+	var atk: Variant = _late_parry_attacker
+	_late_parry_grace_timer = 0.0
+	_late_parry_damage_refund = 0.0
+	_late_parry_attacker = null
+	if refund > 0.0:
+		current_hp = minf(max_hp, current_hp + refund)
+		GameEvents.hero_hp_changed.emit(current_hp, max_hp)
+	if current_state == HeroState.HURT:
+		hurt_timer = 0.0
+		current_state = HeroState.IDLE
+	realtime_invincible_timer = maxf(realtime_invincible_timer, 0.35)
+	var spark_pos: Vector3 = global_position + aim_dir * 0.95 + Vector3(0.0, 1.15, 0.0)
+	CombatJuice.trigger_perfect_mechanic("PARRY", spark_pos, self, atk)
+	if atk != null and is_instance_valid(atk) and atk.has_method("on_counter_interrupted"):
+		atk.call("on_counter_interrupted", "PARRY!", CombatJuice.PARRY_STAGGER_SEC)
+
+
+func has_buffered_input(action: String) -> bool:
+	return float(_input_buffer.get(action, 0.0)) > 0.0
+
+
+func consume_buffered_input(action: String) -> bool:
+	if has_buffered_input(action):
+		_input_buffer.erase(action)
+		return true
+	return false
+
+
+func clear_input_buffer() -> void:
+	_input_buffer.clear()
 
 
 ## ARPG ↔ RTS 模式切換（H3 防呆：切模式強制收輪盤、安全取消可取消蓄力／導引；退出 RTS 還原至全域時間閥而非寫死 1.0）
@@ -572,24 +653,27 @@ func _handle_arpg_survival_and_weapon_inputs(delta: float) -> void:
 	if current_state in [HeroState.STUNNED, HeroState.FROZEN, HeroState.POTION]:
 		return
 
-	# 受擊硬直期間：允許直接按 Space 翻滾強制取消脫離（防多隻小怪圍毆按不出翻滾）
+	# 受擊硬直期間：允許直接按 Space（或預讀緩衝）翻滾強制取消脫離（防多隻小怪圍毆按不出翻滾）
 	if current_state == HeroState.HURT:
-		if can_roll_cancel_hitstun() and Input.is_action_just_pressed("dodge"):
+		if can_roll_cancel_hitstun() and (Input.is_action_just_pressed("dodge") or has_buffered_input("dodge")):
+			consume_buffered_input("dodge")
 			try_dodge()
 		return
 
-	# C 鍵恢復藥劑：允許於待機／移動（或取消左鍵普攻後搖）且不受耐力歸零影響
+	# C 鍵恢復藥劑：允許於待機／移動（或取消普攻／後搖）且不受耐力歸零影響
 	var can_override: bool = (active_weapon == null) or active_weapon.can_cancel_for_skill_or_dodge()
-	if can_override and Input.is_action_just_pressed("support_action"):
+	if can_override and (Input.is_action_just_pressed("support_action") or has_buffered_input("support_action")):
+		consume_buffered_input("support_action")
 		if active_weapon != null and active_weapon.is_busy:
 			active_weapon.cancel_current_action_for_override()
 			current_state = HeroState.IDLE
 		try_use_potion()
 		return
 
-	# Space 閃避翻滾：待機／移動、左鍵普攻後搖或武器允許取消狀態（如蓄力／看破三段斬）皆可立即觸發
+	# Space 閃避翻滾：待機／移動、普攻後搖（Recovery）或武器允許取消狀態皆可立即觸發（支援 0.15s Unscaled 緩衝）
 	var can_dodge_override: bool = (active_weapon == null) or active_weapon.can_cancel_for_dodge()
-	if can_dodge_override and Input.is_action_just_pressed("dodge"):
+	if can_dodge_override and (Input.is_action_just_pressed("dodge") or has_buffered_input("dodge")):
+		consume_buffered_input("dodge")
 		if active_weapon != null and active_weapon.is_busy:
 			active_weapon.cancel_current_action_for_override()
 			current_state = HeroState.IDLE
@@ -955,7 +1039,18 @@ func receive_damage(packet: DamagePacket) -> float:
 			guard_dmg_mult = float(intercept.get("damage_multiplier", 0.0))
 			suppress_hitstun = suppress_hitstun or bool(intercept.get("no_hitstun", true))
 			if guard_dmg_mult <= 0.0:
+				universal_parry_timer = 0.0
 				return 0.0
+
+	# 通用精準格擋（Perfect Parry / Deflect）：按下右鍵後 parry_window_sec = 0.20s（Unscaled）內受擊觸發
+	if universal_parry_timer > 0.0 and packet.is_counterable():
+		universal_parry_timer = 0.0
+		realtime_invincible_timer = maxf(realtime_invincible_timer, 0.35)
+		var spark_pos: Vector3 = global_position + aim_dir * 0.95 + Vector3(0.0, 1.15, 0.0)
+		CombatJuice.trigger_perfect_mechanic("PARRY", spark_pos, self, packet.attacker)
+		if packet.attacker != null and is_instance_valid(packet.attacker) and packet.attacker.has_method("on_counter_interrupted"):
+			packet.attacker.call("on_counter_interrupted", "PARRY!", CombatJuice.PARRY_STAGGER_SEC)
+		return 0.0
 
 	var vuln_mult: float = status_manager.get_vulnerability_multiplier() if is_instance_valid(status_manager) else 1.0
 	var red_mult: float = 1.0
@@ -972,7 +1067,14 @@ func receive_damage(packet: DamagePacket) -> float:
 	current_hp = maxf(0.0, current_hp - hp_damage)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
 	if hp_damage > 0.0:
-		hurt_flash_timer = maxf(hurt_flash_timer, 0.14)
+		hurt_flash_timer = maxf(hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
+		if packet.is_counterable():
+			# 開啟 40ms（Unscaled）晚按精準格擋寬容窗
+			_late_parry_grace_timer = CombatJuice.PARRY_LATE_TOLERANCE_SEC
+			_late_parry_damage_refund = hp_damage
+			_late_parry_attacker = packet.attacker
+		var dmg_dir: Vector3 = packet.compute_knockback_dir(global_position)
+		CombatJuice.trigger_directional_shake(dmg_dir, CombatJuice.SHAKE_LIGHT_AMP * 0.85, CombatJuice.SHAKE_LIGHT_DUR)
 		GameEvents.damage_number_requested.emit(hp_damage, global_position + Vector3(0.0, 1.8, 0.0), packet.hit_style)
 
 	if is_instance_valid(status_manager):

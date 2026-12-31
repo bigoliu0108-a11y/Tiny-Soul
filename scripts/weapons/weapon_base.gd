@@ -195,9 +195,14 @@ func reset_all_cooldowns() -> void:
 		skill_cooldowns_remaining[slot] = 0.0
 
 
-## 左鍵取消權限（企劃書 3.2 節：左鍵連段任意時刻皆可被右鍵 / Q / E / R / Space 取消後搖）
+## 判斷當前動作是否已進入後搖（Recovery）區間（對齊 CombatJuice.RECOVERY_CANCEL_RATIO）
+func is_in_recovery_window() -> bool:
+	return is_busy and action_duration > 0.0 and action_elapsed >= action_duration * CombatJuice.RECOVERY_CANCEL_RATIO
+
+
+## 左鍵與後搖取消權限（左鍵連段任意時刻或任意動作進入 Recovery 後搖幀皆可被閃避／格擋／技能無縫中斷）
 func can_cancel_for_skill_or_dodge() -> bool:
-	return (not is_busy) or is_light_combo_action
+	return (not is_busy) or is_light_combo_action or is_in_recovery_window()
 
 
 ## Space 閃避專屬取消權限（子類可覆寫額外允許如蓄力中、看破三段斬中閃避取消）
@@ -223,22 +228,39 @@ func cancel_current_action_for_override() -> void:
 	hit_targets.clear()
 
 
-## 統一讀取 v4 武器輸入狀態（左鍵 / 右鍵 / Q / E / R）
+## 統一讀取 v4 武器輸入狀態（左鍵 / 右鍵 / Q / E / R，整合 Unscaled 0.15s 輸入緩衝）
 func poll_skill_inputs() -> Dictionary:
+	var allow_buf: bool = can_cancel_for_skill_or_dodge() and is_instance_valid(hero) and hero.has_method("consume_buffered_input")
+	var light_just: bool = Input.is_action_just_pressed("attack_light")
+	var rmb_just: bool = Input.is_action_just_pressed("attack_heavy")
+	var q_just: bool = Input.is_action_just_pressed("skill_1")
+	var e_just: bool = Input.is_action_just_pressed("skill_2")
+	var r_just: bool = Input.is_action_just_pressed("skill_3")
+	if allow_buf:
+		if not rmb_just and bool(hero.call("has_buffered_input", "attack_heavy")):
+			rmb_just = bool(hero.call("consume_buffered_input", "attack_heavy"))
+		elif not q_just and bool(hero.call("has_buffered_input", "skill_1")):
+			q_just = bool(hero.call("consume_buffered_input", "skill_1"))
+		elif not e_just and bool(hero.call("has_buffered_input", "skill_2")):
+			e_just = bool(hero.call("consume_buffered_input", "skill_2"))
+		elif not r_just and bool(hero.call("has_buffered_input", "skill_3")):
+			r_just = bool(hero.call("consume_buffered_input", "skill_3"))
+		elif not light_just and bool(hero.call("has_buffered_input", "attack_light")):
+			light_just = bool(hero.call("consume_buffered_input", "attack_light"))
 	return {
-		"light_just": Input.is_action_just_pressed("attack_light"),
+		"light_just": light_just,
 		"light_held": Input.is_action_pressed("attack_light"),
 		"light_rel": Input.is_action_just_released("attack_light"),
-		"rmb_just": Input.is_action_just_pressed("attack_heavy"),
+		"rmb_just": rmb_just,
 		"rmb_held": Input.is_action_pressed("attack_heavy"),
 		"rmb_rel": Input.is_action_just_released("attack_heavy"),
-		"q_just": Input.is_action_just_pressed("skill_1"),
+		"q_just": q_just,
 		"q_held": Input.is_action_pressed("skill_1"),
 		"q_rel": Input.is_action_just_released("skill_1"),
-		"e_just": Input.is_action_just_pressed("skill_2"),
+		"e_just": e_just,
 		"e_held": Input.is_action_pressed("skill_2"),
 		"e_rel": Input.is_action_just_released("skill_2"),
-		"r_just": Input.is_action_just_pressed("skill_3"),
+		"r_just": r_just,
 		"r_held": Input.is_action_pressed("skill_3"),
 		"r_rel": Input.is_action_just_released("skill_3"),
 	}
@@ -345,6 +367,8 @@ func start_action(
 	ignore_unit_bodies_during_action = ignore_units
 	if is_instance_valid(hero) and hero.has_method("play_weapon_animation"):
 		hero.call("play_weapon_animation", anim_name)
+	# 揮砍破風音效（輕攻擊／重技自動分流，不受 time_scale 變形）
+	CombatJuice.play_sfx_slot("sfx_swing_whoosh" if is_light_combo_action else "sfx_swing_whoosh_heavy")
 
 
 func finish_action() -> void:
@@ -543,7 +567,7 @@ func query_enemies_in_sector(
 	return hits
 
 
-## 結算命中並記錄去重
+## 結算命中並記錄去重（同步觸發 Unscaled Hitstop、方向性微震與命中火花插槽）
 func deliver_hit(target: Variant, packet: DamagePacket, extra_label: String = "") -> float:
 	if target == null or not is_instance_valid(target) or hit_targets.has(target):
 		return 0.0
@@ -552,16 +576,32 @@ func deliver_hit(target: Variant, packet: DamagePacket, extra_label: String = ""
 		var dealt: float = float(target.call("receive_damage", packet))
 		if not extra_label.is_empty() and target.has_method("set_last_hit_note"):
 			target.call("set_last_hit_note", extra_label)
+		if dealt > 0.0 and is_instance_valid(hero) and target is Node3D:
+			var t3: Node3D = target as Node3D
+			var hit_dir: Vector3 = t3.global_position - hero.global_position
+			hit_dir.y = 0.0
+			var is_heavy: bool = (packet.hit_style == "crit") or (not is_light_combo_action) or (packet.stun_multiplier >= 1.4)
+			var hit_pos: Vector3 = hero.global_position.lerp(t3.global_position, 0.72) + Vector3(0.0, 1.15, 0.0)
+			CombatJuice.play_hit_juice(hero, t3, hit_pos, hit_dir, is_heavy)
 		return dealt
 	return 0.0
 
 
-## 強制中斷攻擊者（看破／精準格擋／精準招架成功時使用，含首領）
+## 強制中斷攻擊者（統一導向 CombatJuice.trigger_perfect_mechanic，依招式自動對應 PARRY / DEFLECT / FORESIGHT）
 func interrupt_attacker(attacker: Variant, counter_label: String) -> void:
-	if attacker != null and is_instance_valid(attacker) and attacker.has_method("on_counter_interrupted"):
-		attacker.call("on_counter_interrupted", counter_label)
 	if is_instance_valid(hero):
-		GameEvents.counter_triggered.emit(counter_label, hero.global_position + Vector3(0.0, 2.1, 0.0))
+		var fwd: Vector3 = get_hero_aim_dir()
+		var spark_pos: Vector3 = hero.global_position + fwd * 0.95 + Vector3(0.0, 1.15, 0.0)
+		var mech_type: String = "PARRY"
+		if counter_label == "FORESIGHT":
+			mech_type = "FORESIGHT"
+		elif counter_label == "PARRY" or counter_label == "DEFLECT":
+			mech_type = "DEFLECT"
+		elif counter_label == "PERFECT GUARD":
+			mech_type = "PARRY"
+		CombatJuice.trigger_perfect_mechanic(mech_type, spark_pos, hero, attacker)
+	if attacker != null and is_instance_valid(attacker) and attacker.has_method("on_counter_interrupted"):
+		attacker.call("on_counter_interrupted", counter_label, CombatJuice.PARRY_STAGGER_SEC)
 
 
 ## 產生短暫 3D 扇形視覺回饋（供橫掃、斬擊與霰彈槍錐形擴散使用）
