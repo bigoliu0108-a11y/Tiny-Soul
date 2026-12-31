@@ -1,6 +1,6 @@
 # Tiny Soul — 開發進度存檔（STATUS）
 
-> 最後更新：2026-12-31（完成 Grok `docs/FIX_PLACEMENT.md` 全部 14 項競技場空間／視覺／物理規範修正：隱藏舊綠草地 `GroundVisual`、修復沙地／石圈／牆腳 AO 頂點繞序＋`CULL_DISABLED`、改用雙排牆頂動態歡呼觀眾 `anim_crowd_cheer(_b)_1x6.png` 取代浮空看板、14 件實體道具精準定位＋`StaticBody3D`／`NavigationObstacle3D`、3 座城門／4 面牆旗／6 支火把與光源上限、7 張貼花與前景 `CanvasLayer layer=0`、主角／AI `MOTION_MODE_FLOATING`＋`ALPHA_CUT_DISCARD`＋`TEXTURE_FILTER_NEAREST`；**`arena_validator.gd` 實測 `ERROR=0 WARN=0` 且無頭啟動零報錯，待 F5 實機驗收**）
+> 最後更新：2026-12-31（**引擎統一鎖定 Godot 4.3**；F5 主角寬幅 `512×320` 動畫驗證 OK［82 組含 24 條第九章 alias、`check_hero_anims.gd` `missing=0`］；新首領石怪／黏液巨人 `P12-11` 技能邏輯與機制驗證通過，待補建模修正與專屬 VFX；完成 `DESIGN.md`／`Tiny_Soul企畫書v1.txt`／`docs/vfx_todo.md`／`docs/ANTIGRAVITY_RULES.md` 全面同步）
 
 ## 進度看板（給我看的）
 
@@ -9,7 +9,7 @@
 | **Phase 1+2** | 雙模式輸入管線與五大武器技能化重構（`P12-01`～`P12-07`） | ✅完成 | 無（全 5 把武器 F5 實測結案） |
 | **Phase 1+2** | 三測試模式＋獨立浮動測試閥＋MOBA 50/50 與 v3/第五輪平衡（`P12-09`） | ✅完成 | 已修正腐化刺兵背後 4 發骨刺散射；已匯出 `docs/balance_snapshot_for_grok.md` |
 | **Phase 1+2** | 戰鬥手感、37 條逐格判定表（`hit_frame_pack`）、五大完美機制與 22 軌 SFX | ✅完成 | 37 條 `ATTACK_FRAME_TABLE` 已套用＋王的跳砸第 2 格起跳／第 4 格傷害分離＋專用技能動畫接線，**待 F5 0.25x 驗收** |
-| **Phase 1+2** | 新首領《雙階段石怪／黏液巨人》（`P12-11`：6 招＋可破壞石頭＋5 層獨立計時） | 🔄進行中 | 已完成機制、13 條動作＋石頭 3 態、4.0x 巨人防遮擋、CD × 2.0 與斬殺衝擊幀，**待 F5 實機驗收** |
+| **Phase 1+2** | 新首領《雙階段石怪／黏液巨人》（`P12-11`：6 招＋可破壞石頭＋5 層獨立計時） | 🔄進行中 | **F5 技能邏輯與機制驗證通過**；待修：**建模／外觀異常**＋**缺少專屬特效素材**（已列管於 `docs/vfx_todo.md`） |
 | **Phase 2+** | Grok 自主迭代平衡壓測（對標《魔物獵人：世界》＋《黑帝斯》） | 🔄進行中 | 外部壓測執行中（含玩家單挑大軍／單挑首領／帶兵打首領） |
 | **Phase 3** | RTS 指揮實戰化（`P12-08`：0.1x 慢動作、`F` 共鳴、`C` 絕對命令、集火敲石） | ⏳待辦 | 待 `P12-11` 新首領與平衡回饋後開工 |
 | **Phase 3** | 手把控制（Gamepad）＋鍵鼠／手把動態無縫切換＋RTS 虛擬游標磁吸 | ⏳待辦 | 輪盤已支援搖桿 `deadzone=0.20`，其餘併入 `P12-08` |
@@ -17,16 +17,19 @@
 | **Phase 4** | 11 隻單位 LoL 級多幀動作集替換（我方／隨從 5 ＋ 腐化怪 6，含 `enemy_wolf_2`） | ✅完成 | 44 條已匯入並修復聖盾近衛／祈光教士舊路徑；已套用全單位體型階級表 |
 | **Phase 4** | 雙階段石怪／黏液巨人＋石頭 3 態正式美術（見 `docs/grok_boss_stone_slime_brief.md`） | ✅完成 | 13 條首領動作＋2 條石頭 3 態已匯入 `assets/units/boss_stone_slime/` 並對接 |
 | **Phase 4** | 武器切換輪盤、5 武器專屬 HUD 與 15 技能圖示（`batch1_wheel` / `batch2_hud` / `batch3_skills`） | ✅完成 | 33 張全數去背實裝完成（`RadialWeaponWheel` 旋轉高亮＋`BattleUI` 5 武器 14 張動態 HUD） |
-| **Phase 4** | 主角 LoL 級寬幅 `512×320` 動作集＋五大武器「視覺延伸 vs. Hitbox 距離」校準 | ✅完成 | 9 條寬幅動作已匯入（`x=160` 偏左 Pivot 防瞬移、`1.58x` 體型、長矛光帶＋十字弓槍口對齊） |
+| **Phase 4** | 主角 LoL 級寬幅 `512×320` 動作集＋五大武器「視覺延伸 vs. Hitbox 距離」校準 | ✅完成 | **F5 實測驗證 OK**；共載入 **82 組**動畫（含 24 條第九章 alias、`check_hero_anims.gd` `missing=0`、`x=160` 偏左 Pivot、`1.58x` 體型）；待補幀需求見 `docs/hero_wide_frame_request.md` |
 | **Phase 4** | 橢圓皇家競技場場景（`TinySoul_Environment_Kit` 126 張＋`FIX_PLACEMENT.md` 14 項全修正） | ✅完成 | `arena_validator.gd` 實測 **`ERROR=0 WARN=0`**（舊草地隱藏、沙地繞序、雙排牆頂動態觀眾、14 道具剛體/導航障礙、3 門/4 旗/6 火把/7 貼花/前景 `layer=0`），**待 F5 跑圈驗收** |
 | **Phase 5** | 五位武器大師重製（赤鬼／金獅／銀狼／紫荊棘／紅蓮：機制＋高流暢動作集） | ⏳待辦 | 依賴 Phase 4 動作集標準定型 |
 | **Phase 5** | 中篇主線劇情補完（世界觀、武器大師與首領背景連結） | ⏳待辦 | 等你提供關鍵字後一起腦力激盪共創 |
 | **Phase 5** | 完整關卡迴圈、音效打擊感、存檔／教學／Boss Rush／結算（M-A～M-D）與總驗收（`P12-10`） | ⏳待辦 | 依賴 Phase 3～4 完成 |
 
 ### 本次進度變更紀錄（2026-12-30 ～ 2026-12-31）
-- **✅ 12/31 下午整理（接手盤點後）**：
-  - 主角寬幅圖組補齊第九章正式名稱 alias（`HERO_CH9_ALIASES`，共 24 條，含 `rts_command`／`magic_1~3` 預留），缺名改為 `push_warning` 不再無聲退回 `<武器>_attack`／`idle`；硬檢查 `tools/check_hero_anims.gd` 實測 `missing=0`；待補幀需求單 [docs/hero_wide_frame_request.md](docs/hero_wide_frame_request.md)（P0 4 條／P1 8 條／預留 3 條）。
-  - 4 包新素材資料夾加 `.gdignore`；**統一使用 Godot 4.8**（混用 4.3／4.7 會使 `global_script_class_cache.cfg` 失效，造成所有 `class_name` 找不到）。
+- **✅ 12/31 下午整理（接手盤點與 F5 驗收收尾）**：
+  - **引擎版本定案為 Godot 4.3**（取代 4.7.2／4.8，寫入企劃書與 `docs/ANTIGRAVITY_RULES.md`，嚴禁再混用版本造成類別快取失效）；已清除 37 個 4.8 殘留 `.uid` 檔。
+  - **根目錄原始素材歸檔**：建立 `_assets_used/`（10 項已匯入原始素材包與 `.zip`）與 `_assets_unused/`（`角色立繪_小人圖/`、`立繪範例.png`），兩資料夾皆置入 `.gdignore`，`res://assets/` 維持原位不動，並同步更新 `.gitignore`、`tools/import_master_pack.py` 與企劃書路徑。
+  - **主角動畫 F5 驗證 OK**：寬幅 `512×320` 圖組補齊第九章正式名稱 alias（`HERO_CH9_ALIASES`，共 24 條，含 `rts_command`／`magic_1~3` 預留），總載入 **82 組**、缺名改為 `push_warning`；硬檢查 `tools/check_hero_anims.gd` 實測 `required=59, missing=0`；待補幀需求單 [docs/hero_wide_frame_request.md](docs/hero_wide_frame_request.md)（P0 4 條／P1 8 條／預留 3 條）。
+  - **石頭巨人首領（`P12-11`）F5 機制驗收通過**：6 招技能邏輯、可破壞石頭雙向結算與 5 層獨立計時均正常；已將**建模／外觀異常**與**缺少特效素材清單**列管至本檔與 [docs/vfx_todo.md](docs/vfx_todo.md)。
+  - **文件全面同步**：同步 `DESIGN.md`、`Tiny_Soul企畫書v1.txt`、`docs/ANTIGRAVITY_RULES.md`、`docs/vfx_todo.md`、`tasks.json`（含數值調整閥現行規格：**15 列［主角＋14 種 AI 單位］、`25%～300%`、每格 `5%`**）。
 - **✅ 美術匯入與管線**：
   - 11 隻單位（我方 5＋腐化怪 6，含新版狼 `enemy_wolf_2`）44 條 LoL 級多幀動作集去背匯入；修復聖盾近衛／祈光教士誤讀舊 `*_frames.tres` 路徑改載入新版像素動作集。
   - 雙階段石怪／黏液巨人 13 條動作＋可破壞石頭 3 態 2 條去背匯入並對接階段轉換與技能動畫。
@@ -85,7 +88,7 @@
      - **三種測試模式**：木頭人模式（原地站樁不移不反擊、HP 歸零或 3.5s 回滿、無限耐力／0 CD／滿資源開關）、MOBA 模式（每 `20.0s` 我方 `5 槍 + 1 弓` vs 敵方 `8 腐化村民 + 1 腐化植物`，單邊常規兵上限 `50` 隻，特種空投 `is_special_unit = true` 豁免上限）、陣列配置模式（保留 14 單位三列配置與單點放置）。
      - **獨立浮動 Debug Window（`ui/debug_valve_window.gd`）**：
        - **全域預設時間閥 `0.70`（70%）**，範圍 `10%～200%`、**所有滑桿統一改為 `5%` 一格（`0.05` 步進）**，退出 RTS 還原至此值且不影響 Unscaled 真實時間招架／看破／UI 操作。
-       - **14 單位獨立 HP / ATK / SPD 調整閥**（`25%～300%`，`step 5%`，精確整數 `5%` 顯示防浮點誤差，含全部重置與陣營批量調幅）。
+       - **15 單位（英雄主角＋14 種 AI 單位）獨立 HP / ATK / SPD 調整閥**（`25%～300%`，`step 5%`，精確整數 `5%` 顯示防浮點誤差，含全部重置與陣營批量調幅）。
        - **特種兵空投（7 種）與一鍵清場／重置波次**：我方（藍甲重盾衛 / 精銳長槍兵 / 治療牧師 / **聖焰法師**）、敵方（腐化重斧兵 / 腐化投手 / 腐化巨獸首領）。
      - **基礎小兵收尾修正**：
        - **徹底關閉基礎小兵受擊暈眩與硬直**：`StunComponent.enabled = false`、`StatusManager.immune_to_stun = true`，基礎小兵受擊不再累積暈眩、不進 `0.20s` 硬直、不套用 `"stun"`，且頭頂不再建立黃色暈眩條。

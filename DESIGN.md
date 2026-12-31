@@ -1,7 +1,7 @@
 # 《Tiny Soul》專案企劃書（DESIGN.md）
 
 > **文件定位**：本文件承接既有權威企畫書 [Tiny_Soul企畫書v1.txt](Tiny_Soul企畫書v1.txt)（Phase 1～2 核心系統與 v3 平衡定案），作為**新首領規格、Phase 3～5 開發藍圖、美術重製標準與中篇劇情共創**的持續維護總綱。
-> **引擎基準**：Godot 4（純 3D 物理與座標系，`1.0 unit = 1.0 m`，`40m × 40m` 競技場；嚴禁混入任何 2D 物理／節點；所有非真實時間計時器與 DoT/HoT 週期均須乘算 `Engine.time_scale`）。
+> **引擎基準**：**Godot 4.3（GL Compatibility）**（統一鎖定版本，嚴禁混用 Godot 4.4／4.7／4.8 以免類別快取失效；純 3D 物理與座標系，`1.0 unit = 1.0 m`，`40m × 40m` 橢圓皇家競技場；嚴禁混入任何 2D 物理／節點；所有非真實時間計時器與 DoT/HoT 週期均須乘算 `Engine.time_scale`）。
 
 ---
 
@@ -18,15 +18,20 @@
   - `#3 十字弓`（貫穿彈 5 發 / 霰彈 2 發、長按瞄準引爆 7 種鍊金反應、火/毒/冰獨立 4.0s CD 藥瓶、翻滾補彈 `+2/+1` 並賦予下發貫穿彈 `+20%` 傷害）。
   - `#4 細劍+盾槍`（6 層弱點穿刺＋滿層溢出縮 `E` CD、左鍵無段數單點即停／長按穿身無敵、右鍵 0 耐招架落點迷你黑煙、`Q` 2 層煙霧彈、`E` 響指單體增傷＋3 層以上 0.08s 骨牌連鎖、`R` 暗影圓舞曲單體連斬 3 次）。
 - **MOBA 50/50 推線、特種兵剪刀石頭布與獨立測試閥（`P12-09`＋v3/第五輪定案）**：
-  - 三種測試模式切換（`F1`：木頭人 / MOBA 每 20s 我方 5 槍 1 弓 vs 敵方 8 村 1 植且單邊常規兵上限 50 / 陣列配置）＋獨立浮動 `DebugValveWindow`（`F2`，全滑桿 `5%` 步進，全域預設時間閥 `0.70`）。
+  - 三種測試模式切換（`F1`：木頭人 / MOBA 每 20s 我方 5 槍 1 弓 vs 敵方 8 村 1 植且單邊常規兵上限 50 / 陣列配置）＋獨立浮動 `DebugValveWindow`（`F2`，**15 單位列［英雄主角＋14 種 AI 單位］、`25%～300%`、全滑桿 `5%` 步進**，全域預設時間閥 `0.70`）。
   - 基礎小兵徹底關閉受擊暈眩與頭頂暈眩條；盾兵／腐化盾兵具「反圍毆被動」（每 1 名敵方近戰貼身減免基礎小兵非 DoT 傷害 `10%`，上限 `40%`）。
   - 全單位數值基準鎖定並匯出於 `tools/tiny_soul_balance_export.json`。
+- **競技場環境、音效、逐格判定與主角寬幅動畫（Phase 4 基礎到位）**：
+  - **橢圓皇家競技場**：匯入 `TinySoul_Environment_Kit`（128 張 PNG → `assets/arena/`），完成 `docs/FIX_PLACEMENT.md` 14 項空間／物理修正，`docs/tools/arena_validator.gd` 實測 `ERROR=0 WARN=0`。
+  - **音效與逐格打擊感**：匯入 `TinySoul_SFX_Pack`（22/23 軌實戰 SFX → `assets/sfx/`，僅排除試聽檔 `sfx_preview_demo`）；套用 `hit_frame_pack` 37 條逐格判定表至 `CombatJuice.ATTACK_FRAME_TABLE`。
+  - **主角 `512×320` 寬幅動作集（F5 驗證 OK）**：由 `TinySwordsSpriteFactory.get_hero_wide_sprite_frames()` 載入（`x=160` 偏左 Pivot、`1.58x` 體型），並透過 `HERO_CH9_ALIASES` 補齊 19 個第九章正式名稱（含 `scepter_holy_sweep`/`spear_waltz_retreat`/`rts_command`/`magic_1~3` 預留共 24 條 alias），實際已載入 **82 組**動畫（硬檢查 `tools/check_hero_anims.gd`：`required=59, missing=0`）；待補幀需求見 [docs/hero_wide_frame_request.md](docs/hero_wide_frame_request.md)。
 
 ---
 
 ### 1.2 新首領定案規格：雙階段石怪／黏液巨人（`boss_stone_slime`）
 
 > **核心戰略設計**：透過場上「可破壞石頭」建立雙向資源拉扯——**主動敲碎＝附近我方 HoT 回復**；**放著不管被吼叫引爆＝紅圈爆傷＋全場我方 DoT 扣血**。
+> **實作與驗收狀態（2026-12-31）**：6 招技能邏輯、可破壞石頭雙向結算與 5 層獨立計時已實裝且 **F5 機制驗證通過**；待修項目：**本體建模／外觀異常**與 **9 項專屬特效素材缺件（`BOSS-VFX-01～09`）**，已統一列管於 [STATUS.md](STATUS.md) 與 [docs/vfx_todo.md](docs/vfx_todo.md)。
 
 #### A. 雙階段轉換與外觀定義（暫代 3D 幾何體／材質）
 | 階段 | 血量條件 | 外觀與材質區分（暫代期） | 可用技能 |
@@ -109,8 +114,8 @@
 - **新首領《雙階段石怪／黏液巨人》正式美術**：依第 1.2 節製作 P1 灰石巨人、P2 白絲黏液巨人、小石頭／4 倍大巨石 3 態與白絲黏液連線貼圖。
 - **第三批 UI 與正式 VFX**：補齊武器輪盤圖示、技能圖示、Buff/Debuff 狀態圖示，並逐項實裝 [docs/vfx_todo.md](docs/vfx_todo.md) 7 項正式粒子特效（燃燒、中毒、冰緩、冰凍、暈眩星環、恢復光環、加速光環）。
 
-### 3.2 主角美術 LoL 級升級與「攻擊視覺 vs. 實際 Hitbox 距離」校準表（高優先）
-- **升級目標**：現行主角（`320×320 px`，`pixel_size = 0.007`，畫布總寬 `2.24 m`、中心至畫布邊緣最大僅 **`1.12 m`**）流暢度與精緻度尚未達 LoL 級標準，且近戰攻擊貼圖延伸距離明顯短於實際判定半徑，須納入 Phase 4 排程重製：
+### 3.2 主角美術 LoL 級升級與「攻擊視覺 vs. 實際 Hitbox 距離」校準表（已完成初版升級並通過 F5 驗證）
+- **現況進度（2026-12-31）**：已將主角由舊版 `320×320` 升級至 **寬幅 `512×320` 高流暢動作集**（`res://assets/protagonist/wide/`，`x=160` 偏左 Pivot 動態鏡像防瞬移、`1.58x` 體型），並透過 `HERO_CH9_ALIASES` 補齊 19 個第九章正式動畫名稱與 `rts_command`／`magic_1~3` 預留，實際共載入 **82 組**動畫（`tools/check_hero_anims.gd` 實測 `missing=0`，F5 驗證 OK）；待補專屬動作見 [docs/hero_wide_frame_request.md](docs/hero_wide_frame_request.md)。下表保留為五大武器「視覺延伸 vs. 實際 Hitbox 距離」校準基準：
 
 | 武器 | 現行貼圖視覺延伸（估） | 實際 Hitbox 淨距（現行 `.tres`） | 落差診斷 | 校準與重製對齊方案 |
 | :--- | :---: | :---: | :--- | :--- |

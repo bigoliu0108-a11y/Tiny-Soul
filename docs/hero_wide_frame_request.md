@@ -7,7 +7,7 @@
 主角啟動時以寬幅圖組 `res://assets/protagonist/wide/` 取代 `protagonist_frames.tres`。第九章 9.2 有部分正式動畫名稱在寬幅圖組沒有專屬動作，原本會**無聲退回成 `<武器>_attack` 或 `idle`**。
 現在這些名稱都改成**以正式名稱明確 alias 到語意最接近的寬幅橫條（或其中幾格）**，缺名時也會 `push_warning`。下表列出的動作，日後補上專屬圖後，只要把對應那一列改成新檔名即可。
 
-## 規格（沿用 `TinySoul_Master/02_hero/hero_skills/README.txt`）
+## 規格（沿用 `_assets_used/TinySoul_Master/02_hero/hero_skills/README.txt`）
 - 單格 `512×320`，身體中心 `x=160`，腳底基準線 `y=288`，面向 `+X`，`1×N` 橫條，背景 `#FFFFFF`（或透明）
 - 檔名：`hero_<武器>_<動作>_1xN.png`，放到 `assets/protagonist/wide/`
 - 用到的格號一律是 1-based（跟 `skill_vfx_pairing.json` 一致）

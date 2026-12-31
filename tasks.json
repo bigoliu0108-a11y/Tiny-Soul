@@ -249,17 +249,22 @@
     },
     {
       "id": "ENV-01",
-      "description": "12/31 新素材包 TinySoul_Master / TinySoul_Environment_Kit / hit_frame_pack / TinySoul_SFX_Pack 加 .gdignore 防重複匯入；統一使用 Godot 4.8（Downloads/Godot_v4.8-stable_win64.exe）",
+      "description": "引擎版本統一鎖定 Godot 4.3（取代 4.7.2/4.8，清除 37 個殘留 .uid 檔）；根目錄原始素材歸檔至 _assets_used/ 與 _assets_unused/（皆加 .gdignore，res://assets/ 不動）並同步 .gitignore、tools/import_master_pack.py 與企劃書路徑",
       "passes": true
     },
     {
       "id": "ANIM-01",
-      "description": "紅線一：主角寬幅 512x320 圖組補齊第九章正式名稱 alias（19 條＋scepter_holy_sweep/spear_waltz_retreat＋rts_command＋magic_1/2/3 預留），缺名改 push_warning 不再無聲退回；硬檢查 tools/check_hero_anims.gd missing=0",
+      "description": "紅線一：主角寬幅 512x320 圖組補齊第九章正式名稱 alias（19 條＋scepter_holy_sweep/spear_waltz_retreat＋rts_command＋magic_1/2/3 預留），缺名改 push_warning 不再無聲退回；硬檢查 tools/check_hero_anims.gd missing=0，F5 驗證 OK",
       "passes": true
     },
     {
       "id": "ANIM-02",
       "description": "依 docs/hero_wide_frame_request.md 補齊 P0(4)/P1(8)/預留(3) 寬幅專屬動作並替換 HERO_CH9_ALIASES 對應列",
+      "passes": false
+    },
+    {
+      "id": "BOSS-ART-01",
+      "description": "石頭巨人首領（P12-11，技能邏輯 F5 已通過）待修：本體建模／外觀異常修正，並依 docs/vfx_todo.md 補齊／接線 BOSS-VFX-01~09 專屬特效素材",
       "passes": false
     }
   ],

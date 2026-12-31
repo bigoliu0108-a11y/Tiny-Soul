@@ -31,7 +31,7 @@ import numpy as np
 from PIL import Image
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-MASTER_ROOT = PROJECT_ROOT / "TinySoul_Master"
+MASTER_ROOT = PROJECT_ROOT / "_assets_used" / "TinySoul_Master"
 ASSETS_ROOT = PROJECT_ROOT / "assets"
 
 GRID_RE = re.compile(r"_(\d+)x(\d+)$", re.IGNORECASE)

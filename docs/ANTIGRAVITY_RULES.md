@@ -1,6 +1,8 @@
 # ANTIGRAVITY_RULES — 給 antigravity 的永久規則
 
-版本 1.0.0（2026-12-31）。這份文件是自足的：不需要讀 README 或 DESIGN.md 就能照做。
+版本 1.1.0（2026-12-31）。這份文件是自足的：不需要讀 README 或 DESIGN.md 就能照做。
+
+> **引擎版本鎖定**：本專案統一使用 **Godot 4.3（GL Compatibility）**，嚴禁以 Godot 4.4／4.7／4.8 等其他版本開啟或 `--import`（混用會導致 `.godot/global_script_class_cache.cfg` 失效與額外 `.gd.uid` 雜訊）。
 
 ## 1. 必讀檔案（都在本 repo）
 

@@ -1,7 +1,8 @@
 # Tiny Soul 遊戲企劃書（v4 整合定案：Phase 1+2 競技場實戰與三大測試調校介面）
 
 > 【文件說明】
-> 本企劃書已以《Tiny_Soul企畫書v4.txt》為最新權威基準合併更新（並完整保留 v1 第九章三包美術素材與 12 種 AI 單位視覺對照規範），正式將 **Phase 1（ARPG 五大武器技能化戰鬥）** 與 **Phase 2（RTS 子彈時間指揮與共鳴策略）** 整合於 **`40m × 40m` 競技場** 中實戰驗證，並新增 **木頭人模式、自走棋（單波／週期出兵）模式、以及可展開之 13 單位數值調整閥面板（`25%～300%`，每格 `25%`）** 三大測試調校介面。
+> 本企劃書已以《Tiny_Soul企畫書v4.txt》為最新權威基準合併更新（並完整保留 v1 第九章三包美術素材與 AI 單位視覺對照規範），正式將 **Phase 1（ARPG 五大武器技能化戰鬥）** 與 **Phase 2（RTS 子彈時間指揮與共鳴策略）** 整合於 **`40m × 40m` 橢圓皇家競技場** 中實戰驗證，並整合 **木頭人模式、MOBA／陣列配置（單波／週期出兵）模式、以及獨立浮動 15 單位列（英雄主角＋14 種 AI 單位）數值調整閥視窗（`25%～300%`，每格 `5%`）** 三大測試調校介面。
+> - **引擎版本定案**：統一鎖定 **Godot 4.3（GL Compatibility）**，嚴禁混用 Godot 4.4／4.7／4.8。
 > - **RTS 主動魔法（`Q / E / R`）**：依開發定案採 **獨立冷卻（CD）制**，本版僅預留 UI 格位、按鍵映射與動畫接口，**暫不實裝具體魔法效果**。
 > - **五大武器規格**：武士刀、權杖+盾、長矛、十字弓、細劍+盾槍之 `左鍵 + 右鍵 + Q/E/R` 技能化數值與防呆規範已完全定案。
 
@@ -12,8 +13,8 @@
 * **遊戲名稱**：Tiny Soul（暫定）
 * **遊戲類型**：類魂 ARPG + 即時戰略（RTS）
 * **核心構想**：玩家直接操作一名英雄進行近距離動作戰鬥；小兵與特種兵由 AI 控制。玩家可在「ARPG 個人戰鬥」與「RTS 戰場指揮」兩種模式間即時切換，兼顧操作手感與戰場調度。
-* **開發引擎與技術方向**：Godot 4 引擎；2.5D 表現（真 3D 場景搭配俯視斜角鏡頭）。
-* **美術風格與正式素材包**：參考 Tiny Swords 風格；工作區已備妥三包 Godot 4 素材——主角（`Tiny_Soul_Protagonist_Godot4`）、五大武器大師（`Tiny_Soul_WeaponMasters_Godot4`）及小兵／特種兵與基礎場景特效（`godot_tiny_swords_25d`）。主角與武器大師必須直接載入正式精靈圖；12 種 AI 單位與首領優先沿用 `godot_tiny_swords_25d` 可用素材，尚未具備專屬外觀之單位依 Placeholder 標準實作（詳見第九章）。
+* **開發引擎與技術方向**：**Godot 4.3（GL Compatibility）**引擎（版本統一鎖定，禁止混用其他版本）；2.5D 表現（真 3D 場景搭配俯視斜角鏡頭）。
+* **美術風格與正式素材包**：參考 Tiny Swords 風格；原三包基礎素材（`Tiny_Soul_Protagonist_Godot4`、`Tiny_Soul_WeaponMasters_Godot4`、`godot_tiny_swords_25d`）已匯入 `res://assets/`，並於 2026-12-31 進一步升級匯入新版 `512×320` 主角寬幅動作集（`assets/protagonist/wide/`，共載入 82 組動畫）、11 單位 LoL 級多幀動作集、競技場環境套件（128 張 → `assets/arena/`）、22/23 軌音效（`assets/sfx/`）與 37 條逐格判定表（`CombatJuice.ATTACK_FRAME_TABLE`）。主角與武器大師必須直接載入正式精靈圖（詳見第九章）。
 * **操作平台**：目前以鍵盤與滑鼠為主；未來考慮支援手把。
 
 ---
@@ -36,7 +37,7 @@
 
 ### 2.3 競技場整合開發路線圖
 * **單一舞台驗證（`40m × 40m` 競技場）**：
-  * 背景僅使用 `40m × 40m` 平坦競技場，於同一個可玩版本內整合 **ARPG 五大武器實戰 ＋ RTS 子彈時間指揮（`Shift` / `F` 共鳴 / `C` 命令）＋ 統一狀態與控場管線 ＋ 三大測試調校介面（木頭人模式 / 自走棋單波與週期出兵 / 可展開 13 單位 `25%～300%` 調整閥）**。
+  * 背景使用 `40m × 40m` 橢圓皇家競技場（已接入 `TinySoul_Environment_Kit` 128 張環境素材並通過 `arena_validator.gd` `ERROR=0 WARN=0`），於同一個可玩版本內整合 **ARPG 五大武器實戰 ＋ RTS 子彈時間指揮（`Shift` / `F` 共鳴 / `C` 命令）＋ 統一狀態與控場管線 ＋ 三大測試調校介面（木頭人模式 / MOBA 週期出兵與陣列配置 / 獨立浮動 15 單位列［主角＋14 AI 單位］`25%～300%` 每格 `5%` 調整閥）＋ 新首領《雙階段石怪／黏液巨人》**。
   * 不製作完整戰役、被動技能樹或額外關卡場景（保留至後續正式版擴充）。
 
 ---
@@ -79,7 +80,7 @@
 
 ### 4.2 英雄（玩家單位）基礎屬性與耐力規則
 * **碰撞體尺規**：半徑 `0.45m` / 高度 `1.8m`。
-* **基礎生命值**：`900 HP`（實測定案 300% 基準；暈眩累積門檻 `180` 點，即 `20%` Max HP；耐力維持 `100`；可透過 13 單位調整閥進行 `25%～300%` 縮放）。
+* **基礎生命值**：`900 HP`（實測定案 300% 基準；暈眩累積門檻 `180` 點，即 `20%` Max HP；耐力維持 `100`；可透過數值調整閥進行 `25%～300%`、每格 `5%` 縮放）。
 * **基礎移動速度**：`4.8 m/s`（舉盾移動或十字弓換彈等特殊狀態依武器規則套用 `50%` 倍率）。
 * **基礎攻擊基準值**：`25`（相當於傷害等級 4，乘算各武器招式倍率與調整閥百分比）。
 * **耐力系統與負債出招**：
@@ -295,11 +296,11 @@
 
 ---
 
-## 八、Godot 4 專案架構、UI 與三大測試調校介面規格
+## 八、Godot 4.3 專案架構、UI 與三大測試調校介面規格
 
 ### 8.1 專案結構、勝負邊界與 Placeholder 標準
-* **目錄與核心腳本**：`hero_controller.gd`（管理 `Plane(Vector3.UP, 0.9)` 瞄準、耐力負債、`C` 喝藥／命令轉盤、`F` 武器／共鳴輪盤、`Shift` ARPG/RTS 雙模式切換與鏡頭縮放、共鳴槽與技能 CD）、`weapon_base.gd` 及 5 份獨立武器腳本；共用戰鬥管線（`damage_packet.gd`、`status_manager.gd`、`stun_component.gd`）。
-* **Autoload 單例**：`GameEvents`（事件匯流排）與 `ArenaManager`（管理木頭人模式、自走棋單波／週期出兵、13 單位數值調整閥套用、以及勝負判定）。
+* **目錄與核心腳本**：`hero_controller.gd`（管理 `Plane(Vector3.UP, 0.9)` 瞄準、耐力負債、`C` 喝藥／命令轉盤、`F` 武器／共鳴輪盤、`Shift` ARPG/RTS 雙模式切換與鏡頭縮放、共鳴槽與技能 CD）、`weapon_base.gd` 及 5 份獨立武器腳本；共用戰鬥管線（`damage_packet.gd`、`status_manager.gd`、`stun_component.gd`）；新首領模組（`stone_slime_boss_behavior.gd`、`destructible_stone.gd`、`slime_pool.gd`，技能邏輯 F5 驗證通過，待修建模異常與補齊專屬特效）。
+* **Autoload 單例**：`GameEvents`（事件匯流排）、`ArenaManager`（管理木頭人／MOBA／陣列配置三模式、15 單位列［主角＋14 AI 單位］數值調整閥套用與勝負判定）、`CombatJuice`（統一管理打擊感、37 條逐格判定表 `ATTACK_FRAME_TABLE` 與 22 軌 SFX 播放）。
 * **各測試模式勝負邊界**：
   * **木頭人模式**：關閉勝負判定與敵方 AI 主動追擊，純練招測數值。
   * **自走棋（單波模式）**：**敗北**＝英雄 HP 歸零；**勝利**＝開戰時敵方配置總數 `> 0` 且場上敵軍全滅（權杖+盾兩名無敵隨從不計入單位統計與勝負）。
@@ -328,13 +329,13 @@
      * **週期性出兵**：可設定 **出兵間隔（例如 `10s / 15s / 20s`）** 與 **場上最大單位上限（防大量單位卡頓）**，時間到自動於東西兩側補充下一波已勾選的兵種組合；底部提供「一鍵開始 / 暫停出兵 / 一鍵清除」。
 3. **介面三：可展開「全單位數值調整閥」獨立面板（Unit Balance Valve Panel）**
    * 透過左上測試面板之 **「展開／收合 數值調整閥」** 按鈕開啟獨立抽屜／視窗，不干擾主戰場視野。
-   * **13 單位獨立雙調整閥**：完整列出 **英雄（1）＋ 我方（5）＋ 敵方（6）＋ 首領（1）＝ 共 13 個獨立單位列**；每一列各自擁有 **「生命值（HP）」** 與 **「傷害（ATK）」** 兩條獨立調整閥。
-   * **統一百分比規格**：調整閥範圍為 **`25% ～ 300%`**、**每格 `step = 25%`**、**預設 `100%`**（支援滑桿與快速增減按鈕），即時等比縮放該單位之 Max HP、當前 HP、20% 暈眩門檻、首領 50% 狂暴線與基礎攻擊力。
+   * **15 單位列（英雄主角＋14 種 AI 單位）獨立三調整閥**：完整列出 **英雄（1）＋ 我方（6，含聖焰法師）＋ 敵方（6）＋ 首領（2：腐化守將、石怪巨人）＝ 共 15 個獨立單位列（14 種 AI 單位）**；每一列各自擁有 **「生命值（HP）」**、**「傷害（ATK）」** 與 **「移速（SPD）」** 調整閥（視窗按 `F2` 開關）。
+   * **統一百分比規格**：調整閥範圍為 **`25% ～ 300%`**、**每格 `step = 5%`**、**預設 `100%`**（支援滑桿與快速增減按鈕），即時等比縮放該單位之 Max HP、當前 HP、20% 暈眩門檻、首領 50% 狂暴線與基礎攻擊力。
    * **批量調整輔助**：面板頂部提供 **「全部重置為 100%」**、**「我方全體一鍵調幅 / 敵方全體一鍵調幅」**、以及 **「即時套用至場上現有單位」** 按鈕，方便一次大量調整對戰平衡。
 
 ### 8.3 整合實機驗收檢查表
 1. **雙模式與 RTS 驗收**：`Shift` 順暢切換 ARPG（`1.0x`、寬 `22m～26m`）與 RTS（`0.1x`、寬 `42m～46m`）；`Q/E/R` 於 RTS 下顯示為獨立 CD 預留空位；`F` 共鳴輪盤（`40/60`，不足上限仍可由現存單位響應）與 `C` 絕對命令輪盤（`8.0s`）在 `0.1x` 慢動作下操作無延遲。
-2. **三大測試介面驗收**：木頭人模式（沙包／`3.0s` 反擊木樁／資源開關）、自走棋模式（勾選兵種＋「只出一波」／「週期性出兵」與單位上限）、以及可展開之 13 單位獨立 HP/ATK 調整閥（`25%～300%`、`step = 25%`、批量重置與即時套用）運作無誤且 `MOUSE_FILTER_STOP` 不穿透攻擊。
+2. **三大測試介面驗收**：木頭人模式（沙包／`3.0s` 反擊木樁／資源開關）、MOBA／陣列配置模式（勾選兵種＋「只出一波」／「週期性出兵」與單位上限）、以及可獨立拖曳之 `F2` 數值調整閥（15 單位列［主角＋14 AI 單位］、`25%～300%`、`step = 5%`、批量重置與即時套用）運作無誤且 `MOUSE_FILTER_STOP` 不穿透攻擊。
 3. **五大武器驗收**：武士刀（劍切 `1.0s` 無敵霸體與氣刃、`E` 單目標上限 `3` 刀、`R` 歸鞘斬）、權杖+盾（雙隨從不擋玩家、`0s` 舉盾、`10.0s` 聖光化身、聖光懲戒、`E` 孤軍聖域）、長矛（5 拍隨機循環與雙層醒目 UI、強拍回耐／補刺、`E` 多段不重推拍）、十字弓（`Q/E` 雙彈匣、`2.0s` Reload 與 `5.0s` 背景補彈、翻滾裝填、右鍵瞬發拋瓶）、細劍+盾槍（向量分離、閃步招架裝高壓特彈、`E` 先傷後粉防自爆、`R` 全彈齊發與無敵滑退）。
 4. **底層系統與美術**：`stamina > 0` 負債出招、非首領紅圈可反制、三層防連控、`aoe_dodge_chance`、第九章正式精靈圖載入無誤。
 
@@ -346,11 +347,12 @@
 
 ### 9.1 三包素材來源、匯入路徑與規格基準
 
-| 素材包資料夾（工作區根目錄） | 對應用途 | 匯入主專案 `res://` 目標路徑 | 單幀規格與備註 |
+| 素材包資料夾（歸檔於 `_assets_used/`） | 對應用途 | 匯入主專案 `res://` 目標路徑 | 單幀規格與備註 |
 | :--- | :--- | :--- | :--- |
-| `Tiny_Soul_Protagonist_Godot4/` | 玩家主角（全 5 武器 + RTS 預留） | `res://assets/protagonist/`、`res://scenes/protagonist_preview.tscn` | `320×320` RGBA PNG，80 幀 / 39 組動畫（`SpriteFrames`） |
-| `Tiny_Soul_WeaponMasters_Godot4/` | 五大武器大師（立繪／招式展示／後續角色） | `res://assets/masters/<master_id>/`、`res://scenes/weapon_master_preview.tscn` | `320×320` RGBA PNG，每位 8 幀（`SpriteFrames` + `stats.json`） |
-| `godot_tiny_swords_25d/` | 小兵與特種兵基礎圖、箭矢、地形、特效 | `res://assets/units/`、`terrain/`、`fx/`、`deco/`、`trees/` | 單位橫條圖單幀 `192×192`（原為 2D Demo，僅取用貼圖至 3D 場景） |
+| `_assets_used/Tiny_Soul_Protagonist_Godot4/` | 玩家主角（全 5 武器 + RTS 預留） | `res://assets/protagonist/`、`res://scenes/protagonist_preview.tscn` | `320×320` RGBA PNG，80 幀 / 39 組動畫（`SpriteFrames`） |
+| `_assets_used/Tiny_Soul_WeaponMasters_Godot4/` | 五大武器大師（立繪／招式展示／後續角色） | `res://assets/masters/<master_id>/`、`res://scenes/weapon_master_preview.tscn` | `320×320` RGBA PNG，每位 8 幀（`SpriteFrames` + `stats.json`） |
+| `_assets_used/godot_tiny_swords_25d/` | 小兵與特種兵基礎圖、箭矢、地形、特效 | `res://assets/units/`、`terrain/`、`fx/`、`deco/`、`trees/` | 單位橫條圖單幀 `192×192`（原為 2D Demo，僅取用貼圖至 3D 場景） |
+| `_assets_used/TinySoul_Master/`、`TinySoul_Environment_Kit/`、`TinySoul_SFX_Pack/`、`hit_frame_pack/` | 寬幅主角動作、11 單位、首領、UI、128 張環境、22/23 軌 SFX、37 條判定表 | `res://assets/{protagonist/wide,units,arena,sfx,ui,vfx}/` | 原始歸檔包（已設 `.gdignore` 防重複匯入；未使用參考圖歸檔於 `_assets_unused/`） |
 
 #### A. 主角與五大武器大師規格（`320×320` 2.5D 精靈圖）
 * **單幀規格**：統一 `320 × 320 px` 透明 RGBA PNG；所有角色皆已對齊**腳底基準線（`y = 302 px`，bottom-center pivot）**，切換動作嚴禁額外寫入硬編碼 `offset` 修正抖動。
@@ -360,11 +362,9 @@
   * `pixel_size = 0.007`（對應英雄約 `1.8m` 碰撞體高度）
   * `billboard = BaseMaterial3D.BILLBOARD_FIXED_Y`（確保角色與景觀垂直站立，不隨鏡頭位置歪斜）
   * `texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR`（保留手繪漫畫線條清晰度，勿設 Nearest）
-* **主角資源目錄**：`res://assets/protagonist/`
-  * 整合動畫資源：`res://assets/protagonist/protagonist_frames.tres`（`SpriteFrames`，共 39 組動畫）
-  * 獨立影格（80 幀：56 核心姿態 + 1 冰凍 + 23 補幀）：`res://assets/protagonist/frames/*.png`
-  * 分類 `4×2` 圖集（7 張，`1280×640`）：`res://assets/protagonist/sheets/{common,status_phase2,katana,scepter,spear,crossbow,rapier}_sheet_4x2.png`
-  * 預覽場景：`res://scenes/protagonist_preview.tscn`
+* **主角資源目錄（現行主戰採用 `512×320` 寬幅圖組＋alias 機制，F5 驗證 OK）**：
+  * **現行主戰寬幅圖組**：`res://assets/protagonist/wide/*.png`（單格 `512×320`，`x=160` 偏左 Pivot、`y=288` 腳底基準、`1.58x` 體型、`TEXTURE_FILTER_NEAREST`、`ALPHA_CUT_DISCARD`），由 `TinySwordsSpriteFactory.get_hero_wide_sprite_frames()` 動態組裝，並透過 `HERO_CH9_ALIASES` 補齊 19 個第九章正式名稱（另含 `scepter_holy_sweep`、`spear_waltz_retreat`、`rts_command` 與 `magic_1/2/3` 預留，共 24 條 alias），**實際已載入 82 組動畫**（硬檢查 `tools/check_hero_anims.gd`：`required=59, missing=0`；缺名改為 `push_warning` 不再無聲退回）。待補專屬寬幅幀清單見 `docs/hero_wide_frame_request.md`。
+  * **舊版基礎整合資源（保留作預覽與名稱基準）**：`res://assets/protagonist/protagonist_frames.tres`（`SpriteFrames`，已由 39 組擴充至 45 組動畫）、獨立影格 `frames/*.png`、`sheets/*_sheet_4x2.png`、預覽場景 `res://scenes/protagonist_preview.tscn`。
 * **五大武器大師資源目錄**：`res://assets/masters/<master_id>/`
   * 對應 ID：`0: katana_master`、`1: scepter_shield_master`、`2: spear_master`、`3: crossbow_master`、`4: rapier_buckler_master`
   * 每位大師固定包含：`frames/*.png`（8 張）、`<id>_sheet_4x2.png`（`1280×640`）、`<id>_strip_8x1.png`（`2560×320`，`hframes = 8`）、`<id>_frames.tres`（`SpriteFrames`）、`<id>_stats.json`（招式倍率參考）
@@ -393,7 +393,7 @@
 
 ### 9.2 主角 `SpriteFrames` 動畫名稱映射表（嚴禁自行編造新名稱）
 
-Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確動畫名稱（已與 `protagonist_frames.tres` 全 39 組動畫校對一致）：
+Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確動畫名稱（已與 `protagonist_frames.tres` 全 45 組及新版 `512×320` 寬幅圖組 82 組［含 `HERO_CH9_ALIASES` 24 條］校對一致，並由 `tools/check_hero_anims.gd` 驗證 `missing=0`）：
 
 * **通用與狀態**：`idle`（待機循環）、`run`（8 幀奔跑循環）、`dodge`（閃避翻滾，總長 `0.55s`、前 `0.30s` 無敵）、`use_potion`（`C` 喝藥 `0.5s` 短僵直）、`hurt`（受擊 `0.2s`）、`stunned`（暈眩 `2.0s` 循環）、`frozen`（冰凍靜止幀）、`death`（死亡倒地）。
 * **RTS 預留與介面**：`magic_1`、`magic_2`、`magic_3`（RTS `Q/E/R` 獨立 CD 預留接口，暫不綁定實戰魔法效果）、`rts_command`（RTS `F`/`C` 指令施放）。
