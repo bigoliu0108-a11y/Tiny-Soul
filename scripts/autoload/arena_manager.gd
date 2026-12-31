@@ -15,6 +15,7 @@ enum TestMode {
 	FORMATION,  # 陣列配置模式（保留原有 12 兵種三列配置 + 自走棋單點放置）
 	DUMMY,      # 木頭人模式（敵方原地站樁不移動、不反擊，血量歸零自動回滿）
 	MOBA,       # MOBA 模式（每 20s 雙方自動出兵推進交戰，單邊常規兵上限 50 隻，特種空投豁免）
+	BOSS,       # 首領模式（WL6-1：開場石怪首領，僅我方定時刷兵，敵方不出小兵）
 }
 
 signal placement_mode_changed(unit_id: String)
@@ -23,6 +24,9 @@ signal unit_multipliers_changed()
 signal test_mode_changed(mode: int)
 signal debug_time_scale_changed(scale: float)
 signal moba_wave_updated(wave_num: int, countdown: float, ally_reg: int, ally_spec: int, enemy_reg: int, enemy_spec: int)
+signal boss_mode_wave_updated(wave_num: int, countdown: float, ally_alive: int, alive_cap: int)
+signal boss_mode_summary_ready(summary_text: String, csv_path: String)
+signal boss_mode_config_changed()
 
 const MINION_UNIT_IDS: Array[String] = ["ally_spearman", "ally_archer", "enemy_villager", "enemy_plant"]
 const SPECIAL_UNIT_IDS: Array[String] = ["ally_shield", "ally_cavalry", "ally_assassin", "ally_holy_mage", "enemy_shield", "enemy_lancer", "enemy_mage", "enemy_wolf"]
@@ -187,6 +191,42 @@ const SPECIAL_DROP_PRESETS: Dictionary = {
 @export var moba_wave_interval: float = 20.0
 @export var max_moba_units_per_team: int = 50
 
+## === WL6 首領模式可開關／可調參數（全部 @export，不影響 MOBA 模式）===
+@export_group("Boss Mode (WL6-1~WL6-5)")
+@export var boss_wave_enabled: bool = true
+@export var boss_wave_interval: float = 25.0
+@export var boss_wave_composition: Dictionary = {"ally_spearman": 3, "ally_archer": 2}
+@export var boss_wave_first_delay: float = 0.0
+@export var boss_wave_alive_cap: int = 10
+@export var boss_wave_on_phase_change: bool = true
+
+@export var boss_hero_focus: bool = true
+@export var boss_swarm_radius: float = 4.0
+@export var boss_swarm_threshold: int = 4
+@export var boss_swarm_switch_min_duration: float = 3.0
+
+@export var ally_target_stones: bool = true
+@export var ally_archer_stone_range: float = 9.5
+@export var ally_spearman_stone_range: float = 2.5
+
+@export var ally_spread_vs_boss: bool = true
+@export var ally_boss_aoe_dodge: float = 0.5  # < 0 代表使用各單位原始 aoe_dodge_chance
+
+@export var ally_ooc_regen: bool = false
+@export var ally_ooc_regen_delay: float = 3.0
+@export var ally_ooc_regen_rate: float = 0.015
+@export var boss_aoe_vs_minion_mult: float = 1.0
+
+var boss_wave_timer: float = 0.0
+var boss_wave_number: int = 0
+var boss_wave_first_spawned: bool = false
+var boss_mode_paused: bool = false
+var current_boss_scenario: String = "S4"
+var boss_telemetry: BossModeTelemetry = BossModeTelemetry.new()
+var last_boss_summary_text: String = ""
+var last_boss_csv_path: String = ""
+var _boss_hud_emit_accum: float = 0.0
+
 var state: ArenaState = ArenaState.IDLE
 var test_mode: TestMode = TestMode.FORMATION
 var arena_root: Node3D = null
@@ -253,19 +293,55 @@ func _preload_unit_catalog() -> void:
 
 
 func _process(delta: float) -> void:
-	if test_mode != TestMode.MOBA or state != ArenaState.IN_BATTLE:
+	if state != ArenaState.IN_BATTLE:
 		return
-	# MOBA 波次間隔乘算 Engine.time_scale（Godot _process 的 delta 已乘算 time_scale）
-	if not moba_paused:
-		moba_wave_timer -= delta
-		if moba_wave_timer <= 0.0:
-			_spawn_moba_wave()
-			moba_wave_timer = moba_wave_interval
+	if test_mode == TestMode.MOBA:
+		# MOBA 波次間隔乘算 Engine.time_scale（Godot _process 的 delta 已乘算 time_scale）
+		if not moba_paused:
+			moba_wave_timer -= delta
+			if moba_wave_timer <= 0.0:
+				_spawn_moba_wave()
+				moba_wave_timer = moba_wave_interval
 
-	_moba_hud_emit_accum += delta
-	if _moba_hud_emit_accum >= 0.10 or moba_paused:
-		_moba_hud_emit_accum = 0.0
-		_emit_moba_status()
+		_moba_hud_emit_accum += delta
+		if _moba_hud_emit_accum >= 0.10 or moba_paused:
+			_moba_hud_emit_accum = 0.0
+			_emit_moba_status()
+	elif test_mode == TestMode.BOSS:
+		_process_boss_mode(delta)
+
+
+func _process_boss_mode(delta: float) -> void:
+	# 記錄首領目標佔比（WL6-6）
+	var boss_has_tgt: bool = false
+	var boss_tgt_hero: bool = false
+	if active_boss != null and is_instance_valid(active_boss) and not active_boss.get("is_dead"):
+		var bt: Variant = active_boss.get("current_target")
+		if bt != null and is_instance_valid(bt):
+			boss_has_tgt = true
+			boss_tgt_hero = (bt == hero)
+	boss_telemetry.tick(delta, boss_tgt_hero, boss_has_tgt)
+
+	# 僅在首領與主角皆存活且啟用定時刷兵時推進波次計時
+	var boss_alive: bool = active_boss != null and is_instance_valid(active_boss) and not active_boss.get("is_dead")
+	var hero_alive: bool = is_instance_valid(hero) and int(hero.get("current_state")) != 8
+	if boss_alive and hero_alive and not boss_mode_paused and boss_wave_enabled:
+		if not boss_wave_first_spawned:
+			boss_wave_timer -= delta
+			if boss_wave_timer <= 0.0:
+				boss_wave_first_spawned = true
+				_spawn_boss_mode_wave(false)
+				boss_wave_timer = boss_wave_interval
+		else:
+			boss_wave_timer -= delta
+			if boss_wave_timer <= 0.0:
+				_spawn_boss_mode_wave(false)
+				boss_wave_timer = boss_wave_interval
+
+	_boss_hud_emit_accum += delta
+	if _boss_hud_emit_accum >= 0.10 or boss_mode_paused:
+		_boss_hud_emit_accum = 0.0
+		_emit_boss_mode_status()
 
 
 func register_arena(root: Node3D) -> void:
@@ -347,14 +423,19 @@ func set_debug_time_scale(scale: float) -> void:
 	debug_time_scale_changed.emit(debug_time_scale)
 
 
-## 三種測試模式切換（乾淨重置所有單位、暫態特效、波次與英雄狀態避免殘留）
+## 四種測試模式切換（乾淨重置所有單位、暫態特效、波次與英雄狀態避免殘留）
 func set_test_mode(mode: int) -> void:
 	clear_placement_mode()
 	_clear_units_and_fx()
-	test_mode = clampi(mode, 0, 2) as TestMode
+	test_mode = clampi(mode, 0, 3) as TestMode
 	moba_wave_number = 0
 	moba_wave_timer = 0.0
 	moba_paused = false
+	boss_wave_number = 0
+	boss_wave_timer = 0.0
+	boss_wave_first_spawned = false
+	boss_mode_paused = false
+	boss_telemetry.active = false
 
 	if is_instance_valid(hero):
 		if test_mode != TestMode.DUMMY:
@@ -376,6 +457,8 @@ func set_test_mode(mode: int) -> void:
 			moba_wave_timer = moba_wave_interval
 			_emit_moba_status()
 			GameEvents.battle_started.emit(0)
+		TestMode.BOSS:
+			_start_boss_mode_battle()
 		TestMode.FORMATION:
 			state = ArenaState.IDLE
 
@@ -389,6 +472,8 @@ func get_test_mode_name(mode: int = -1) -> String:
 			return "木頭人模式"
 		TestMode.MOBA:
 			return "MOBA 模式"
+		TestMode.BOSS:
+			return "首領模式 (%s)" % current_boss_scenario
 		_:
 			return "陣列配置"
 
@@ -576,6 +661,235 @@ func _emit_moba_status() -> void:
 		get_moba_regular_count("enemy"),
 		get_special_drop_count("enemy")
 	)
+
+
+## === WL6-1 首領模式：啟動、場景預設、我方定時刷兵、P2 援軍與 Telemetry ===
+func apply_boss_scenario(scenario_id: String, restart_if_in_boss_mode: bool = false) -> void:
+	current_boss_scenario = scenario_id
+	boss_wave_interval = 25.0
+	boss_wave_composition = {"ally_spearman": 3, "ally_archer": 2}
+	boss_wave_first_delay = 0.0
+	boss_wave_alive_cap = 10
+	boss_swarm_radius = 4.0
+	boss_swarm_threshold = 4
+	boss_swarm_switch_min_duration = 3.0
+	ally_ooc_regen = false
+	boss_aoe_vs_minion_mult = 1.0
+
+	match scenario_id:
+		"S0":
+			boss_wave_enabled = false
+			boss_wave_on_phase_change = false
+			boss_hero_focus = false
+			ally_target_stones = false
+			ally_spread_vs_boss = false
+			ally_boss_aoe_dodge = -1.0
+		"S1":
+			boss_wave_enabled = true
+			boss_wave_on_phase_change = true
+			boss_hero_focus = false
+			ally_target_stones = false
+			ally_spread_vs_boss = false
+			ally_boss_aoe_dodge = -1.0
+		"S2":
+			boss_wave_enabled = true
+			boss_wave_on_phase_change = true
+			boss_hero_focus = true
+			ally_target_stones = false
+			ally_spread_vs_boss = false
+			ally_boss_aoe_dodge = -1.0
+		"S3":
+			boss_wave_enabled = true
+			boss_wave_on_phase_change = true
+			boss_hero_focus = true
+			ally_target_stones = true
+			ally_spread_vs_boss = false
+			ally_boss_aoe_dodge = -1.0
+		"S5":
+			boss_wave_enabled = true
+			boss_wave_on_phase_change = true
+			boss_hero_focus = true
+			ally_target_stones = true
+			ally_spread_vs_boss = true
+			ally_boss_aoe_dodge = 0.5
+			ally_ooc_regen = true
+		"S6":
+			boss_wave_enabled = true
+			boss_wave_on_phase_change = true
+			boss_hero_focus = true
+			ally_target_stones = true
+			ally_spread_vs_boss = true
+			ally_boss_aoe_dodge = 0.5
+			boss_aoe_vs_minion_mult = 0.5
+		"S7_20s":
+			boss_wave_enabled = true
+			boss_wave_on_phase_change = true
+			boss_hero_focus = true
+			ally_target_stones = true
+			ally_spread_vs_boss = true
+			ally_boss_aoe_dodge = 0.5
+			boss_wave_interval = 20.0
+		"S7_30s":
+			boss_wave_enabled = true
+			boss_wave_on_phase_change = true
+			boss_hero_focus = true
+			ally_target_stones = true
+			ally_spread_vs_boss = true
+			ally_boss_aoe_dodge = 0.5
+			boss_wave_interval = 30.0
+		_:
+			current_boss_scenario = "S4"
+			boss_wave_enabled = true
+			boss_wave_on_phase_change = true
+			boss_hero_focus = true
+			ally_target_stones = true
+			ally_spread_vs_boss = true
+			ally_boss_aoe_dodge = 0.5
+
+	boss_mode_config_changed.emit()
+	if restart_if_in_boss_mode and test_mode == TestMode.BOSS:
+		set_test_mode(TestMode.BOSS)
+
+
+func get_boss_mode_config_snapshot() -> Dictionary:
+	return {
+		"boss_wave_enabled": boss_wave_enabled,
+		"boss_wave_interval": boss_wave_interval,
+		"boss_wave_first_delay": boss_wave_first_delay,
+		"boss_wave_alive_cap": boss_wave_alive_cap,
+		"boss_wave_on_phase_change": boss_wave_on_phase_change,
+		"boss_hero_focus": boss_hero_focus,
+		"boss_swarm_radius": boss_swarm_radius,
+		"boss_swarm_threshold": boss_swarm_threshold,
+		"ally_target_stones": ally_target_stones,
+		"ally_spread_vs_boss": ally_spread_vs_boss,
+		"ally_boss_aoe_dodge": ally_boss_aoe_dodge,
+		"ally_ooc_regen": ally_ooc_regen,
+		"boss_aoe_vs_minion_mult": boss_aoe_vs_minion_mult,
+	}
+
+
+func _start_boss_mode_battle() -> void:
+	if arena_root == null or _unit_scene == null:
+		return
+	state = ArenaState.IN_BATTLE
+	boss_wave_number = 0
+	boss_wave_first_spawned = false
+	boss_mode_paused = false
+	initial_enemy_count = 1
+
+	var wname: String = "unknown"
+	if is_instance_valid(hero):
+		var aw: Variant = hero.get("active_weapon")
+		if aw != null and aw.get("data") != null:
+			wname = str(aw.get("data").get("weapon_name"))
+	boss_telemetry.reset(current_boss_scenario, wname, get_boss_mode_config_snapshot())
+
+	# 1. 開場在 BOSS_GATE_SPAWN 生成 boss_stone_slime
+	var boss_ud: UnitData = get_unit_data("boss_stone_slime")
+	if boss_ud != null:
+		_spawn_single_unit(boss_ud, clamp_to_arena_oval(BOSS_GATE_SPAWN, 1.8))
+
+	# 2. 我方初始波次：S0 對照組為開場 5 槍 + 1 弓（不刷新）；其餘場景依 boss_wave_first_delay 刷第一波
+	if not boss_wave_enabled:
+		_spawn_boss_mode_wave_custom({"ally_spearman": 5, "ally_archer": 1}, false)
+		boss_wave_first_spawned = true
+		boss_wave_timer = 0.0
+	elif boss_wave_first_delay <= 0.0:
+		boss_wave_first_spawned = true
+		_spawn_boss_mode_wave(false)
+		boss_wave_timer = boss_wave_interval
+	else:
+		boss_wave_timer = boss_wave_first_delay
+
+	_emit_boss_mode_status()
+	GameEvents.battle_started.emit(1)
+
+
+func _spawn_boss_mode_wave(is_p2_reinforce: bool = false) -> void:
+	_spawn_boss_mode_wave_custom(boss_wave_composition, is_p2_reinforce)
+
+
+func _spawn_boss_mode_wave_custom(comp: Dictionary, is_p2_reinforce: bool = false) -> void:
+	if arena_root == null or _unit_scene == null:
+		return
+	var ally_reg: int = get_moba_regular_count("ally")
+	var budget: int = maxi(0, boss_wave_alive_cap - ally_reg)
+	if not is_p2_reinforce and budget <= 0:
+		_emit_boss_mode_status()
+		return
+
+	var queue: Array[String] = []
+	for uid_k in comp.keys():
+		var uid: String = str(uid_k)
+		var cnt: int = int(comp[uid_k])
+		for _i in range(maxi(0, cnt)):
+			queue.append(uid)
+	if queue.is_empty():
+		return
+
+	var to_spawn: int = queue.size() if is_p2_reinforce else mini(budget, queue.size())
+	if to_spawn <= 0:
+		_emit_boss_mode_status()
+		return
+
+	boss_wave_number += 1
+	var spawned_count: int = 0
+	var melee_idx: int = 0
+	var ranged_idx: int = 0
+	for i in range(to_spawn):
+		var uid: String = queue[i]
+		var ud: UnitData = get_unit_data(uid)
+		if ud == null:
+			continue
+		var is_back: bool = ud.is_ranged
+		var sx: float = ALLY_GATE_SPAWN.x - 0.8 if is_back else (ALLY_GATE_SPAWN.x + 1.0)
+		var sz: float = (-1.2 + float(ranged_idx) * 2.4) if is_back else (-2.0 + float(melee_idx) * 1.4)
+		if is_back:
+			ranged_idx += 1
+		else:
+			melee_idx += 1
+		var inst: Node3D = _spawn_single_unit_returning(ud, clamp_to_arena_oval(Vector3(sx, 0.0, sz), 1.1))
+		if inst != null:
+			inst.set("boss_wave_id", boss_wave_number)
+			spawned_count += 1
+
+	boss_telemetry.register_wave(boss_wave_number, spawned_count, is_p2_reinforce)
+	_emit_boss_mode_status()
+
+
+func notify_boss_phase2_entered() -> void:
+	if test_mode != TestMode.BOSS or state != ArenaState.IN_BATTLE:
+		return
+	var alive_before: int = get_moba_regular_count("ally")
+	boss_telemetry.record_boss_phase2(alive_before)
+	# WL6-1：首領轉階段時立刻額外刷一波 P2 援軍，不重置原本 boss_wave_timer
+	if boss_wave_on_phase_change:
+		_spawn_boss_mode_wave(true)
+
+
+func set_boss_mode_paused(paused: bool) -> void:
+	boss_mode_paused = paused
+	_emit_boss_mode_status()
+
+
+func _emit_boss_mode_status() -> void:
+	boss_mode_wave_updated.emit(
+		boss_wave_number,
+		maxf(0.0, boss_wave_timer) if boss_wave_enabled else -1.0,
+		get_moba_regular_count("ally"),
+		boss_wave_alive_cap
+	)
+
+
+func finalize_boss_mode_telemetry(p_outcome: String) -> Dictionary:
+	if test_mode != TestMode.BOSS or not boss_telemetry.active:
+		return {}
+	var res: Dictionary = boss_telemetry.finalize_and_export(p_outcome)
+	last_boss_summary_text = str(res.get("summary", ""))
+	last_boss_csv_path = str(res.get("csv_path", ""))
+	boss_mode_summary_ready.emit(last_boss_summary_text, last_boss_csv_path)
+	return res
 
 
 ## 手動空投特種兵（標記 is_special_unit = true，嚴格不計入 MOBA 50 隻上限）
@@ -1079,9 +1393,13 @@ func _spawn_faction_formation(faction: String, counts: Dictionary) -> void:
 
 
 func _spawn_single_unit(ud: UnitData, pos: Vector3) -> void:
+	_spawn_single_unit_returning(ud, pos)
+
+
+func _spawn_single_unit_returning(ud: UnitData, pos: Vector3) -> Node3D:
 	var inst: Node3D = _unit_scene.instantiate() as Node3D
 	if inst == null:
-		return
+		return null
 	if inst.has_method("setup"):
 		inst.call("setup", ud)
 	arena_root.add_child(inst)
@@ -1089,6 +1407,7 @@ func _spawn_single_unit(ud: UnitData, pos: Vector3) -> void:
 	register_unit(inst, ud.faction, ud.unit_id)
 	if ud.is_boss:
 		active_boss = inst
+	return inst
 
 
 func register_unit(unit: Node3D, faction: String, unit_id: String) -> void:
@@ -1104,6 +1423,10 @@ func register_unit(unit: Node3D, faction: String, unit_id: String) -> void:
 func notify_unit_died(unit: Node3D, faction: String, unit_id: String) -> void:
 	if faction == "ally":
 		active_allies.erase(unit)
+		if test_mode == TestMode.BOSS and boss_telemetry.active:
+			var wid: int = int(unit.get("boss_wave_id")) if unit.get("boss_wave_id") != null else 0
+			var cause: String = str(unit.get("last_damage_cause")) if unit.get("last_damage_cause") != null else "other"
+			boss_telemetry.record_ally_minion_died(wid, cause)
 	elif faction == "enemy":
 		active_enemies.erase(unit)
 	if unit == active_boss:
@@ -1111,6 +1434,8 @@ func notify_unit_died(unit: Node3D, faction: String, unit_id: String) -> void:
 	GameEvents.unit_died.emit(unit, faction, unit_id)
 	if test_mode == TestMode.MOBA:
 		_emit_moba_status()
+	elif test_mode == TestMode.BOSS:
+		_emit_boss_mode_status()
 	check_battle_outcome()
 
 
@@ -1118,6 +1443,8 @@ func notify_hero_died() -> void:
 	if state == ArenaState.DEFEAT or state == ArenaState.VICTORY:
 		return
 	state = ArenaState.DEFEAT
+	if test_mode == TestMode.BOSS:
+		finalize_boss_mode_telemetry("DEFEAT")
 	GameEvents.defeat_triggered.emit()
 
 
@@ -1126,6 +1453,12 @@ func check_battle_outcome() -> void:
 		return
 	# MOBA 與木頭人模式不因單波清空誤跳 VICTORY
 	if test_mode == TestMode.MOBA or test_mode == TestMode.DUMMY:
+		return
+	if test_mode == TestMode.BOSS:
+		if active_boss == null or not is_instance_valid(active_boss):
+			state = ArenaState.VICTORY
+			finalize_boss_mode_telemetry("VICTORY")
+			GameEvents.victory_triggered.emit()
 		return
 	if initial_enemy_count > 0 and get_alive_enemy_count() == 0:
 		state = ArenaState.VICTORY

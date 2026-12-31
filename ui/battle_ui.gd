@@ -127,10 +127,15 @@ var _debug_window_btn: Button = null
 var _mode_buttons: Dictionary = {}
 var _dummy_section: Control = null
 var _moba_section: Control = null
+var _boss_section: Control = null
 var _formation_section: Control = null
 var _moba_wave_label: Label = null
 var _moba_cap_label: Label = null
 var _moba_pause_btn: Button = null
+var _boss_wave_label: Label = null
+var _boss_cap_label: Label = null
+var _boss_pause_btn: Button = null
+var _boss_summary_label: Label = null
 var _dummy_passive_chk: CheckBox = null
 var _dummy_inf_stam_chk: CheckBox = null
 var _dummy_no_cd_chk: CheckBox = null
@@ -153,7 +158,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_update_debug_window_btn_text()
 				get_viewport().set_input_as_handled()
 			elif kev.keycode == KEY_F1:
-				var next_mode: int = (int(ArenaManager.test_mode) + 1) % 3
+				var next_mode: int = (int(ArenaManager.test_mode) + 1) % 4
 				ArenaManager.set_test_mode(next_mode)
 				get_viewport().set_input_as_handled()
 			elif kev.keycode == KEY_TAB:
@@ -203,6 +208,8 @@ func _connect_signals() -> void:
 	ArenaManager.test_mode_changed.connect(_refresh_test_mode_ui)
 	ArenaManager.debug_time_scale_changed.connect(func(_ts: float) -> void: _update_mode_badge())
 	ArenaManager.moba_wave_updated.connect(_on_moba_wave_updated)
+	ArenaManager.boss_mode_wave_updated.connect(_on_boss_mode_wave_updated)
+	ArenaManager.boss_mode_summary_ready.connect(_on_boss_mode_summary_ready)
 
 
 func _sync_from_hero_if_ready() -> void:
@@ -817,6 +824,7 @@ func _build_top_left_sandbox_panel() -> void:
 	var mode_defs: Array[Dictionary] = [
 		{"mode": int(ArenaManager.TestMode.DUMMY),     "label": "木頭人"},
 		{"mode": int(ArenaManager.TestMode.MOBA),      "label": "MOBA"},
+		{"mode": int(ArenaManager.TestMode.BOSS),      "label": "首領"},
 		{"mode": int(ArenaManager.TestMode.FORMATION), "label": "陣列配置"},
 	]
 	for md in mode_defs:
@@ -851,6 +859,10 @@ func _build_top_left_sandbox_panel() -> void:
 	# --- 模式 2：MOBA 模式控制區 ---
 	_moba_section = _build_moba_mode_section()
 	body.add_child(_moba_section)
+
+	# --- 模式 3：首領模式（WL6）控制區 ---
+	_boss_section = _build_boss_mode_section()
+	body.add_child(_boss_section)
 
 	# --- 模式 3：陣列配置模式控制區（保留原有自走棋單點放置 + 12 兵種三列配置） ---
 	var formation_box := VBoxContainer.new()
@@ -1155,11 +1167,68 @@ func _build_moba_mode_section() -> Control:
 	return box
 
 
+func _build_boss_mode_section() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var hdr := Label.new()
+	hdr.text = "【首領模式（WL6：僅我方定時刷兵）】"
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.modulate = Color(1.0, 0.72, 0.45, 1.0)
+	box.add_child(hdr)
+
+	_boss_wave_label = Label.new()
+	_boss_wave_label.text = "第 0 波  |  下波倒數：25.0s"
+	_boss_wave_label.add_theme_font_size_override("font_size", 12)
+	_boss_wave_label.modulate = Color(1.0, 0.92, 0.52, 1.0)
+	box.add_child(_boss_wave_label)
+
+	_boss_cap_label = Label.new()
+	_boss_cap_label.text = "我方存活：0 / 10  |  場景：S4"
+	_boss_cap_label.add_theme_font_size_override("font_size", 11)
+	_boss_cap_label.modulate = Color(0.75, 0.96, 0.80, 1.0)
+	box.add_child(_boss_cap_label)
+
+	var row1 := HBoxContainer.new()
+	row1.add_theme_constant_override("separation", 6)
+	box.add_child(row1)
+
+	_boss_pause_btn = Button.new()
+	_boss_pause_btn.text = "暫停刷兵"
+	_boss_pause_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_boss_pause_btn.focus_mode = Control.FOCUS_NONE
+	_boss_pause_btn.pressed.connect(func() -> void:
+		ArenaManager.set_boss_mode_paused(not ArenaManager.boss_mode_paused)
+		_boss_pause_btn.text = "繼續刷兵" if ArenaManager.boss_mode_paused else "暫停刷兵"
+	)
+	row1.add_child(_boss_pause_btn)
+
+	var restart_btn := Button.new()
+	restart_btn.text = "重開本場"
+	restart_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	restart_btn.focus_mode = Control.FOCUS_NONE
+	restart_btn.modulate = Color(0.65, 0.92, 1.0, 1.0)
+	restart_btn.pressed.connect(func() -> void: ArenaManager.set_test_mode(ArenaManager.TestMode.BOSS))
+	row1.add_child(restart_btn)
+
+	_boss_summary_label = Label.new()
+	_boss_summary_label.text = "（結束後自動輸出 CSV 至 user://boss_mode_logs/ 並顯示摘要）"
+	_boss_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_boss_summary_label.add_theme_font_size_override("font_size", 10)
+	_boss_summary_label.modulate = Color(0.84, 0.92, 1.0, 0.92)
+	box.add_child(_boss_summary_label)
+
+	return box
+
+
 func _refresh_test_mode_ui(mode: int) -> void:
 	if _dummy_section != null:
 		_dummy_section.visible = (mode == int(ArenaManager.TestMode.DUMMY))
 	if _moba_section != null:
 		_moba_section.visible = (mode == int(ArenaManager.TestMode.MOBA))
+	if _boss_section != null:
+		_boss_section.visible = (mode == int(ArenaManager.TestMode.BOSS))
 	if _formation_section != null:
 		_formation_section.visible = (mode == int(ArenaManager.TestMode.FORMATION))
 	for m_key in _mode_buttons.keys():
@@ -1183,6 +1252,22 @@ func _on_moba_wave_updated(wave_num: int, countdown: float, ally_reg: int, ally_
 	if _moba_cap_label != null:
 		var cap: int = ArenaManager.max_moba_units_per_team
 		_moba_cap_label.text = "我方 %d/%d (+特種%d)  vs  敵方 %d/%d (+特種%d)" % [ally_reg, cap, ally_spec, enemy_reg, cap, enemy_spec]
+
+
+func _on_boss_mode_wave_updated(wave_num: int, countdown: float, ally_alive: int, alive_cap: int) -> void:
+	if _boss_wave_label != null:
+		var pause_tag: String = " [已暫停]" if ArenaManager.boss_mode_paused else ""
+		var cd_txt: String = "不刷新" if countdown < 0.0 else ("%.1fs" % countdown)
+		_boss_wave_label.text = "第 %d 波  |  下波倒數：%s%s" % [wave_num, cd_txt, pause_tag]
+	if _boss_cap_label != null:
+		_boss_cap_label.text = "我方存活：%d / %d  |  場景：%s" % [ally_alive, alive_cap, ArenaManager.current_boss_scenario]
+	if _boss_pause_btn != null:
+		_boss_pause_btn.text = "繼續刷兵" if ArenaManager.boss_mode_paused else "暫停刷兵"
+
+
+func _on_boss_mode_summary_ready(summary_text: String, csv_path: String) -> void:
+	if _boss_summary_label != null:
+		_boss_summary_label.text = "%s\nCSV: %s" % [summary_text, csv_path]
 
 
 func _update_debug_window_btn_text() -> void:

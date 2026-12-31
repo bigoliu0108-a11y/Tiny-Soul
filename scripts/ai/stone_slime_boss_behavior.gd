@@ -59,6 +59,7 @@ func check_phase_transition() -> void:
 		boss.switch_stone_slime_to_phase2_visual()
 		_spawn_burst_ring(boss.global_position, 4.5, Color(0.95, 0.98, 1.0, 0.92), 0.55)
 		GameEvents.counter_triggered.emit("外殼崩解！黏液巨人覺醒", boss.global_position + Vector3(0.0, 3.0, 0.0))
+		ArenaManager.notify_boss_phase2_entered()
 
 
 ## 被暈眩、冰凍或玩家反制打斷時呼叫（中斷技能 6 導引並清理白絲連線與預警）
@@ -100,17 +101,24 @@ func try_cast_skill(target: Node3D, net_dist: float) -> bool:
 		_start_stone_slam_spray(target)
 		return true
 
-	# P1 技能 2：巨石投擲（鎖定遠距離單位投擲 4 倍大巨石）
+	# P1 技能 2：巨石投擲（WL6-2：首領模式且 boss_hero_focus 開啟時永遠瞄準主角，主角死亡才例外）
 	if boss._skill_ready("boulder_throw"):
-		var far_tgt: Node3D = _find_farthest_ally(18.5)
-		if far_tgt != null:
-			_start_boulder_throw(far_tgt)
+		var throw_tgt: Node3D = _get_hero_focus_target_or_null()
+		if throw_tgt == null:
+			throw_tgt = _find_farthest_ally(18.5)
+		if throw_tgt != null:
+			_start_boulder_throw(throw_tgt)
 			return true
 
-	# P1 技能 3：跳躍重壓（中遠距朝敵方臉上跳躍並落地擊退）
-	if boss._skill_ready("leap_crush") and net_dist >= 2.2 and net_dist <= 11.5:
-		_start_leap_crush(target)
-		return true
+	# P1 技能 3：跳躍重壓（WL6-2：首領模式且 boss_hero_focus 開啟時永遠瞄準主角，主角死亡才例外）
+	if boss._skill_ready("leap_crush"):
+		var leap_tgt: Node3D = _get_hero_focus_target_or_null()
+		if leap_tgt == null:
+			leap_tgt = target
+		var leap_dist: float = boss._compute_net_distance(leap_tgt) if leap_tgt != null else net_dist
+		if leap_tgt != null and leap_dist >= 2.2 and leap_dist <= 15.0:
+			_start_leap_crush(leap_tgt)
+			return true
 
 	return false
 
@@ -319,6 +327,7 @@ func _start_stone_slam_spray(target: Node3D) -> void:
 	var rad: float = boss.data.get_skill_float("stone_slam_spray", "radius", 5.5)
 	# 🟡 黃色扇形預警：可精準格擋／招架／看破的近戰重砸
 	_spawn_sector_telegraph(boss.global_position, _locked_dir, rad, 135.0, Color(1.0, 0.88, 0.20, 0.14))
+	_emit_boss_aoe_warning(boss.global_position + _locked_dir * (rad * 0.45), rad * 0.65)
 
 
 func _execute_stone_slam_spray() -> void:
@@ -345,6 +354,7 @@ func _execute_stone_slam_spray() -> void:
 		var pkt := DamagePacket.create(boss, "enemy", DamagePacket.AttackType.MELEE, dmg, 1.4, true, 2.0)
 		pkt.set_source_position(boss.global_position)
 		pkt.is_boss_aoe = false
+		pkt.damage_cause = "boss_melee"
 		if t3.has_method("receive_damage"):
 			t3.call("receive_damage", pkt)
 
@@ -377,6 +387,7 @@ func _start_boulder_throw(target: Node3D) -> void:
 	var rad: float = boss.data.get_skill_float("boulder_throw", "radius", 2.6)
 	# 🔴 紅色預警圈（細外框＋低透明填充）：不可格擋重型砸石
 	_spawn_circle_telegraph(_locked_pos, rad, Color(1.0, 0.20, 0.16, 0.11))
+	_emit_boss_aoe_warning(_locked_pos, rad)
 
 
 func _execute_boulder_throw() -> void:
@@ -415,6 +426,7 @@ func _start_leap_crush(target: Node3D) -> void:
 	var rad: float = boss.data.get_skill_float("leap_crush", "radius", 3.2)
 	# 🔴 紅色預警圈（細外框＋低透明填充）：不可格擋震地跳砸
 	_spawn_circle_telegraph(_leap_end_pos, rad, Color(1.0, 0.20, 0.16, 0.11))
+	_emit_boss_aoe_warning(_leap_end_pos, rad)
 
 
 func _execute_leap_crush_landing() -> void:
@@ -436,11 +448,30 @@ func _execute_leap_crush_landing() -> void:
 			var pkt := DamagePacket.create(boss, "enemy", DamagePacket.AttackType.GROUND_AOE, dmg, 1.5, true, kb)
 			pkt.set_source_position(boss.global_position)
 			pkt.is_boss_aoe = true
-			pkt.is_boss_aoe = true
+			pkt.damage_cause = "leap_crush"
 			if t3.has_method("receive_damage"):
 				t3.call("receive_damage", pkt)
 
 	_spawn_burst_ring(boss.global_position, rad, Color(1.0, 0.30, 0.18, 0.85), 0.36)
+
+
+func _get_hero_focus_target_or_null() -> Node3D:
+	if ArenaManager.test_mode != ArenaManager.TestMode.BOSS or not ArenaManager.boss_hero_focus:
+		return null
+	var h: Node3D = ArenaManager.hero
+	if h == null or not is_instance_valid(h) or h.is_queued_for_deletion():
+		return null
+	if int(h.get("current_state")) == 8:
+		return null
+	return h
+
+
+var _boss_aoe_seq: int = 700000
+
+
+func _emit_boss_aoe_warning(center: Vector3, radius: float) -> void:
+	_boss_aoe_seq += 1
+	GameEvents.ground_aoe_spawned.emit(_boss_aoe_seq, center, radius, "enemy")
 
 
 # === 技能 4：吼叫引爆（純狀態觸發無直接傷害；半徑 18.0m 內存活石頭啟動 3.0s 引爆）===

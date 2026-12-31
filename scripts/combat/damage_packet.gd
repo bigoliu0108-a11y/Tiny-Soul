@@ -28,6 +28,7 @@ var aoe_id: int = -1                            # GROUND_AOE 唯一識別碼（A
 var is_boss_aoe: bool = false                   # 僅首領「腐化守將」的 GROUND_AOE 不可反制；一般小兵／特種兵紅圈可反制
 var causes_hitstun: bool = true                 # 長矛內圈懲罰設為 false
 var hit_style: String = "normal"                # "normal" / "crit" / "weak" / "dot" / "heal"
+var damage_cause: String = ""                   # 死因／來源標籤（boss_melee / leap_crush / boulder_throw / stone_explode / slime_pool / dot / other）
 var statuses_to_apply: Array[Dictionary] = []   # 命中附帶狀態清單
 
 

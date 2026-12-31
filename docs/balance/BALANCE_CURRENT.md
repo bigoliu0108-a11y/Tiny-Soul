@@ -72,9 +72,11 @@
 - **反圍毆被動（盾兵／腐化盾兵）**：每貼身 1 名敵方近戰，受到基礎小兵非 DoT 傷害減免 `10%`，上限 `40%`
 - **暈眩系統（`stun_component.gd`）**：門檻 `20% Max HP`、衰減 `2% Max HP / s`、暈後免疫 `4.0s`；基礎小兵（Tier 1）關閉受擊暈眩與硬直
 - **全域預設時間閥（`ArenaManager`）**：ARPG 預設 `0.70`（70%）、RTS 子彈時間 `0.10`（10%）；數值閥範圍 `25%～300%`、步進 `5%`、除錯倍率預設 `1.0`
+- **首領模式預設參數（`TestMode.BOSS`，`ArenaManager` `@export` 預設為 S4）**：`boss_wave_enabled = true`、`boss_wave_interval = 25.0s`、`boss_wave_composition = {ally_spearman: 3, ally_archer: 2}`、`boss_wave_first_delay = 0.0s`、`boss_wave_alive_cap = 10`、`boss_wave_on_phase_change = true`、`boss_hero_focus = true`（`boss_swarm_radius = 4.0m`、`boss_swarm_threshold = 4`、`boss_swarm_switch_min_duration = 3.0s`）、`ally_target_stones = true`（弓 `9.5m`／槍 `2.5m`）、`ally_spread_vs_boss = true`、`ally_boss_aoe_dodge = 0.5`、`ally_ooc_regen = false`（`3.0s` 後 `1.5%/s`）、`boss_aoe_vs_minion_mult = 1.0`
 
 ## 6. 變更紀錄（新的在上面）
 | 日期 | commit | 改了什麼 | 依據 |
 | :--- | :--- | :--- | :--- |
-| 2026-12-31 | `balance(v5)` | 非首領 12 單位（我方 6＋敵方 6）`max_hp` 全面調整至 v5 定案值（槍 180 / 弓 97.5 / 盾 690 / 騎 232.5 / 刺 270 / 聖焰 210 / 村 115.5 / 植 97.5 / 腐盾 720 / 腐刺 480 / 腐術 150 / 腐狼 135）；首領與主角不變；確認錯峰 `0.35s` 與停頓 `0.32s` 無覆寫 | `archive/worklists/WORKLIST_2026-12-31_v5.md` |
+| 2026-12-31 | `feat(boss-mode)` | 新增 `TestMode.BOSS` 首領模式（WL6-1～WL6-6，全部 19 個 `@export` 可調、預設 S4、S0～S7 場景選單、CSV telemetry）；MOBA 模式未更動 | `WORKLIST_2026-12-31_v6.md` |
+| 2026-12-31 | `3869319` | 非首領 12 單位（我方 6＋敵方 6）`max_hp` 全面調整至 v5 定案值（槍 180 / 弓 97.5 / 盾 690 / 騎 232.5 / 刺 270 / 聖焰 210 / 村 115.5 / 植 97.5 / 腐盾 720 / 腐刺 480 / 腐術 150 / 腐狼 135）；首領與主角不變；確認錯峰 `0.35s` 與停頓 `0.32s` 無覆寫 | `archive/worklists/WORKLIST_2026-12-31_v5.md` |
 | 2026-12-31 | `ace9852` | 建立 `docs/balance/` 結構與現行數值基準表（未更動遊戲數值） | `docs/balance/README.md` |

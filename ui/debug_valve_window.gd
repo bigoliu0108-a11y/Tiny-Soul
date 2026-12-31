@@ -182,6 +182,54 @@ func _build_contents() -> void:
 	time_default_btn.pressed.connect(func() -> void: ArenaManager.set_debug_time_scale(ArenaManager.DEFAULT_TIME_SCALE))
 	time_row.add_child(time_default_btn)
 
+	# WL6 首領模式場景快速選單（S0～S7 一鍵套用）
+	var boss_row := HBoxContainer.new()
+	boss_row.add_theme_constant_override("separation", 6)
+	time_vbox.add_child(boss_row)
+
+	var boss_lbl := Label.new()
+	boss_lbl.text = "首領模式場景："
+	boss_lbl.add_theme_font_size_override("font_size", 11)
+	boss_lbl.modulate = Color(1.0, 0.78, 0.45, 1.0)
+	boss_row.add_child(boss_lbl)
+
+	var scenario_opt := OptionButton.new()
+	scenario_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scenario_opt.focus_mode = Control.FOCUS_NONE
+	scenario_opt.add_theme_font_size_override("font_size", 11)
+	var scenario_defs: Array[Array] = [
+		["S0", "S0 對照組（開場6兵不刷新）"],
+		["S1", "S1 只有刷兵＋P2援軍"],
+		["S2", "S2 刷兵＋仇恨偏向玩家"],
+		["S3", "S3 刷兵＋仇恨＋打石頭"],
+		["S4", "S4 推薦組合（＋散開與躲紅圈）"],
+		["S5", "S5 推薦＋脫戰回復"],
+		["S6", "S6 推薦＋首領AOE對小兵×0.5"],
+		["S7_20s", "S7 刷兵間隔 20s"],
+		["S7_30s", "S7 刷兵間隔 30s"],
+	]
+	for idx in range(scenario_defs.size()):
+		scenario_opt.add_item(str(scenario_defs[idx][1]), idx)
+		scenario_opt.set_item_metadata(idx, str(scenario_defs[idx][0]))
+	scenario_opt.select(4) # 預設 S4
+	scenario_opt.item_selected.connect(func(idx: int) -> void:
+		var sid: String = str(scenario_opt.get_item_metadata(idx))
+		ArenaManager.apply_boss_scenario(sid, true)
+	)
+	boss_row.add_child(scenario_opt)
+
+	var boss_go_btn := Button.new()
+	boss_go_btn.text = "套用並開戰"
+	boss_go_btn.focus_mode = Control.FOCUS_NONE
+	boss_go_btn.add_theme_font_size_override("font_size", 10)
+	boss_go_btn.modulate = Color(1.0, 0.85, 0.45, 1.0)
+	boss_go_btn.pressed.connect(func() -> void:
+		var sid: String = str(scenario_opt.get_item_metadata(scenario_opt.selected))
+		ArenaManager.apply_boss_scenario(sid, false)
+		ArenaManager.set_test_mode(ArenaManager.TestMode.BOSS)
+	)
+	boss_row.add_child(boss_go_btn)
+
 	var time_reset_btn := Button.new()
 	time_reset_btn.text = "1.00x"
 	time_reset_btn.focus_mode = Control.FOCUS_NONE

@@ -980,6 +980,8 @@ func try_use_potion() -> bool:
 	GameEvents.hero_potion_changed.emit(current_potions, max_potions)
 
 	heal(max_hp * POTION_INSTANT_HEAL_RATIO)
+	if ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+		ArenaManager.boss_telemetry.record_hero_potion()
 	if is_instance_valid(status_manager):
 		# 4.0s 共 8 跳合計回復 30% Max HP（隨英雄血量調整閥動態換算，L7）
 		var tick_heal: float = (max_hp * 0.30) / 8.0
@@ -1072,6 +1074,8 @@ func receive_damage(packet: DamagePacket) -> float:
 	# 吸收護盾優先承傷（如聖光化身 30% Max HP 護盾）
 	var hp_damage: float = _consume_absorb_shield(actual_damage)
 	current_hp = maxf(0.0, current_hp - hp_damage)
+	if hp_damage > 0.0 and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+		ArenaManager.boss_telemetry.record_hero_damage(hp_damage)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
 	if hp_damage > 0.0:
 		hurt_flash_timer = maxf(hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)

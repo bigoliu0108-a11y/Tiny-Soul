@@ -41,6 +41,11 @@ var effective_atk_mult: float = 1.0
 var effective_spd_mult: float = 1.0
 var current_hp: float = 100.0
 var is_dead: bool = false
+var boss_wave_id: int = 0
+var last_damage_cause: String = "other"
+var _ooc_timer: float = 0.0
+var _boss_swarm_target: Node3D = null
+var _boss_swarm_lock_timer: float = 0.0
 var current_state: AIState = AIState.AUTO_ENGAGE
 
 ## 木頭人測試模式（原地站樁不移動、不反擊，血量歸零或脫戰 3.5s 自動回滿）
@@ -517,6 +522,12 @@ func _physics_process(delta: float) -> void:
 func _tick_timers(delta: float) -> void:
 	if _basic_cd_timer > 0.0:
 		_basic_cd_timer = maxf(0.0, _basic_cd_timer - delta)
+	if _boss_swarm_lock_timer > 0.0:
+		_boss_swarm_lock_timer = maxf(0.0, _boss_swarm_lock_timer - delta)
+	if data != null and data.faction == "ally" and not is_dead and ArenaManager.test_mode == ArenaManager.TestMode.BOSS and ArenaManager.ally_ooc_regen:
+		_ooc_timer += delta
+		if _ooc_timer >= ArenaManager.ally_ooc_regen_delay and current_hp < effective_max_hp:
+			current_hp = minf(effective_max_hp, current_hp + effective_max_hp * ArenaManager.ally_ooc_regen_rate * delta)
 	if _post_attack_pause_timer > 0.0:
 		_post_attack_pause_timer = maxf(0.0, _post_attack_pause_timer - delta)
 	for sk in _skill_cooldowns.keys():
@@ -654,6 +665,8 @@ func _evaluate_ground_aoe_evasion(aoe_id: int, center: Vector3, radius: float, s
 	rolled_aoe_ids[aoe_id] = true
 
 	var eff_chance: float = data.aoe_dodge_chance
+	if data.faction == "ally" and ArenaManager.test_mode == ArenaManager.TestMode.BOSS and ArenaManager.ally_boss_aoe_dodge >= 0.0:
+		eff_chance = ArenaManager.ally_boss_aoe_dodge
 	if rts_command_timer > 0.0:
 		if rts_command_type == "EVADE_PRIORITY":
 			eff_chance = 1.0
@@ -821,7 +834,10 @@ func _tick_auto_engage(_delta: float) -> void:
 		# 遠距衝鋒／撲擊／穿梭斬類技能可在稍遠距離主動起手
 		if _try_gap_closer_skill(tgt, net_dist):
 			return
-		_navigate_toward(tgt.global_position, 1.0)
+		var nav_dest: Vector3 = tgt.global_position
+		if is_non_boss_melee and data.faction == "ally" and ArenaManager.test_mode == ArenaManager.TestMode.BOSS and ArenaManager.ally_spread_vs_boss and tgt == ArenaManager.active_boss:
+			nav_dest = _compute_boss_spread_slot(tgt)
+		_navigate_toward(nav_dest, 1.0)
 
 
 func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
@@ -2425,7 +2441,31 @@ func receive_damage(packet: DamagePacket) -> float:
 	var anti_swarm_mult: float = _compute_shield_anti_swarm_multiplier(packet)
 
 	var dmg_mult: float = status_manager.get_damage_taken_multiplier(packet.ignore_damage_reduction) if is_instance_valid(status_manager) else 1.0
-	var actual: float = maxf(0.0, packet.base_damage * dmg_mult * guard_mult * anti_swarm_mult)
+	var boss_aoe_mult: float = 1.0
+	if data != null and data.faction == "ally" and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+		if packet.attack_type == DamagePacket.AttackType.GROUND_AOE and packet.is_boss_aoe:
+			boss_aoe_mult = ArenaManager.boss_aoe_vs_minion_mult
+	var actual: float = maxf(0.0, packet.base_damage * dmg_mult * guard_mult * anti_swarm_mult * boss_aoe_mult)
+
+	if actual > 0.0:
+		_ooc_timer = 0.0
+		if data != null and data.faction == "ally":
+			if not packet.damage_cause.is_empty():
+				last_damage_cause = packet.damage_cause
+			elif packet.hit_style == "dot":
+				last_damage_cause = "dot"
+			elif packet.attacker != null and is_instance_valid(packet.attacker) and packet.attacker == ArenaManager.active_boss:
+				last_damage_cause = "boss_melee"
+			else:
+				last_damage_cause = "other"
+		if data != null and data.is_boss and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+			var from_hero: bool = (packet.attacker == ArenaManager.hero) or (packet.source_faction == "player")
+			var wid: int = 0
+			if not from_hero and packet.attacker != null and is_instance_valid(packet.attacker):
+				var wv: Variant = packet.attacker.get("boss_wave_id")
+				if wv != null:
+					wid = int(wv)
+			ArenaManager.boss_telemetry.record_boss_damage(actual, from_hero, wid)
 
 	current_hp = maxf(0.0, current_hp - actual)
 	_hurt_flash_timer = maxf(_hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
@@ -2587,6 +2627,19 @@ func _acquire_target() -> Node3D:
 		var tt: Node3D = forced_taunt_target as Node3D
 		if not tt.is_queued_for_deletion():
 			return tt
+
+	# WL6-2：首領模式仇恨偏向玩家（僅在周圍 boss_swarm_radius 內我方小兵 >= boss_swarm_threshold 才改打最近小兵並維持 3 秒）
+	if data.is_boss and ArenaManager.test_mode == ArenaManager.TestMode.BOSS and ArenaManager.boss_hero_focus:
+		var focus_tgt: Node3D = _acquire_boss_mode_focus_target()
+		if focus_tgt != null:
+			return focus_tgt
+
+	# WL6-3：首領模式下我方小兵優先打「非巨石且非倒數引爆」的小石頭
+	if data.faction == "ally" and ArenaManager.test_mode == ArenaManager.TestMode.BOSS and ArenaManager.ally_target_stones:
+		var stone_tgt: Node3D = _acquire_boss_mode_stone_target()
+		if stone_tgt != null:
+			return stone_tgt
+
 	var enemy_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
 	var best: Node3D = null
 	var best_rank: int = 999
@@ -2605,6 +2658,11 @@ func _acquire_target() -> Node3D:
 			continue
 		if node.has_method("is_alive") and not bool(node.call("is_alive")):
 			continue
+		# WL6-3：首領模式開啟 ally_target_stones 時，巨石與咆哮引爆倒數中的石頭留給玩家，小兵不主動處理
+		if data.faction == "ally" and ArenaManager.test_mode == ArenaManager.TestMode.BOSS and ArenaManager.ally_target_stones:
+			if node.get("is_destructible_stone") == true:
+				if node.get("is_giant") == true or node.get("is_detonating") == true:
+					continue
 		# 英雄死亡時不列為有效目標
 		if node == ArenaManager.hero and int(node.get("current_state")) == 8:
 			continue
@@ -2772,6 +2830,99 @@ func _count_closer_melee_peers(target: Node3D, my_net_dist: float) -> int:
 		if other_dist <= close_cap and (other_dist < my_net_dist - 0.05 or (absf(other_dist - my_net_dist) <= 0.05 and other.get_instance_id() < get_instance_id())):
 			count += 1
 	return count
+
+
+func _acquire_boss_mode_focus_target() -> Node3D:
+	# 1. 若處於小兵圍攻切換鎖定期（3.0s）且目標仍存活，持續打該小兵
+	if _boss_swarm_lock_timer > 0.0 and _boss_swarm_target != null and is_instance_valid(_boss_swarm_target) and not _boss_swarm_target.is_queued_for_deletion():
+		if not _boss_swarm_target.has_method("is_alive") or bool(_boss_swarm_target.call("is_alive")):
+			return _boss_swarm_target
+		_boss_swarm_target = null
+		_boss_swarm_lock_timer = 0.0
+
+	# 2. 統計 boss_swarm_radius (4.0m) 內的我方小兵數量
+	var swarm_r: float = ArenaManager.boss_swarm_radius
+	var swarm_cnt: int = 0
+	var closest_minion: Node3D = null
+	var closest_dist: float = INF
+	for node in get_tree().get_nodes_in_group("ally_units"):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node == ArenaManager.hero or node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var t3: Node3D = node as Node3D
+		var d: float = global_position.distance_to(t3.global_position)
+		if d <= swarm_r + collision_radius:
+			swarm_cnt += 1
+			if d < closest_dist:
+				closest_dist = d
+				closest_minion = t3
+
+	if swarm_cnt >= ArenaManager.boss_swarm_threshold and closest_minion != null:
+		_boss_swarm_target = closest_minion
+		_boss_swarm_lock_timer = ArenaManager.boss_swarm_switch_min_duration
+		return closest_minion
+
+	# 3. 預設鎖定主角（若主角存活）
+	var h: Node3D = ArenaManager.hero
+	if h != null and is_instance_valid(h) and not h.is_queued_for_deletion() and int(h.get("current_state")) != 8:
+		return h
+	return null
+
+
+func _acquire_boss_mode_stone_target() -> Node3D:
+	var max_r: float = 0.0
+	if data.unit_id == "ally_archer":
+		max_r = ArenaManager.ally_archer_stone_range
+	elif data.unit_id == "ally_spearman":
+		# 槍兵若正與首領近身交戰，不轉火石頭
+		var boss_n: Variant = ArenaManager.active_boss
+		if boss_n != null and is_instance_valid(boss_n) and boss_n is Node3D:
+			if _compute_net_distance(boss_n as Node3D) <= data.attack_range + 0.8:
+				return null
+		max_r = ArenaManager.ally_spearman_stone_range
+	else:
+		return null
+
+	var best_stone: Node3D = null
+	var best_d: float = max_r
+	for node in get_tree().get_nodes_in_group("destructible_stones"):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_untargetable") and bool(node.call("is_untargetable")):
+			continue
+		if node.get("is_giant") == true or node.get("is_detonating") == true:
+			continue
+		var s3: Node3D = node as Node3D
+		var d: float = global_position.distance_to(s3.global_position)
+		if d <= best_d:
+			best_d = d
+			best_stone = s3
+	return best_stone
+
+
+func _compute_boss_spread_slot(boss_node: Node3D) -> Vector3:
+	var peers: Array[int] = []
+	for node in get_tree().get_nodes_in_group("ally_units"):
+		if not (node is AIUnit) or not is_instance_valid(node):
+			continue
+		var au: AIUnit = node as AIUnit
+		if au.is_dead or au.data == null or au.data.is_ranged or au.data.is_boss:
+			continue
+		peers.append(au.get_instance_id())
+	peers.sort()
+	var idx: int = peers.find(get_instance_id())
+	var total: int = maxi(1, peers.size())
+	if idx < 0:
+		idx = 0
+	var b_rad_v: Variant = boss_node.get("collision_radius")
+	var b_rad: float = float(b_rad_v) if b_rad_v != null else 1.45
+	var ring_r: float = b_rad + collision_radius + maxf(0.45, data.attack_range * 0.72)
+	var angle: float = (float(idx) / float(total)) * TAU
+	var slot := boss_node.global_position + Vector3(cos(angle) * ring_r, 0.0, sin(angle) * ring_r)
+	return ArenaManager.clamp_to_arena_oval(slot, collision_radius + 0.4)
 
 
 func _navigate_toward(dest: Vector3, speed_factor: float) -> void:

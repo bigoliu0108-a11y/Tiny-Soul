@@ -34,6 +34,9 @@ var is_slime_coated: bool = false
 var is_detonating: bool = false
 var detonate_timer: float = 0.0
 var detonate_duration: float = 3.0
+var _last_hit_by_hero: bool = false
+var _last_hit_wave_id: int = 0
+static var _stone_aoe_seq: int = 800000
 
 ## 拋物線落地狀態（受 Layer 1 空氣牆限制）
 var _in_flight: bool = false
@@ -100,6 +103,8 @@ func _ready() -> void:
 	add_to_group("enemy_units")
 	add_to_group("destructible_stones")
 	add_to_group("arena_transient_fx")
+	if not is_giant and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+		ArenaManager.boss_telemetry.record_small_stone_spawned()
 
 	_build_collision_and_hurtbox()
 	_build_visuals()
@@ -348,6 +353,8 @@ func start_roar_detonation(countdown: float = 3.0) -> void:
 		_warn_root.visible = true
 	if is_instance_valid(_warn_fill):
 		_warn_fill.scale = Vector3(0.08, 1.0, 0.08)
+	_stone_aoe_seq += 1
+	GameEvents.ground_aoe_spawned.emit(_stone_aoe_seq, global_position, get_explosion_radius(), "enemy")
 
 
 func cancel_detonation() -> void:
@@ -421,6 +428,7 @@ func _on_landed() -> void:
 				)
 				pkt.set_source_position(global_position)
 				pkt.is_boss_aoe = true
+				pkt.damage_cause = "boulder_throw"
 				if _landing_slow_duration > 0.0:
 					pkt.statuses_to_apply.append({"id": "slow_40", "duration": _landing_slow_duration, "intensity": 1.0})
 				if t3.has_method("receive_damage"):
@@ -463,6 +471,12 @@ func receive_damage(packet: DamagePacket) -> float:
 	var actual: float = maxf(0.0, packet.base_damage)
 	if actual <= 0.0:
 		return 0.0
+	_last_hit_by_hero = (packet.attacker == ArenaManager.hero) or (packet.source_faction == "player")
+	_last_hit_wave_id = 0
+	if not _last_hit_by_hero and packet.attacker != null and is_instance_valid(packet.attacker):
+		var wid_v: Variant = packet.attacker.get("boss_wave_id")
+		if wid_v != null:
+			_last_hit_wave_id = int(wid_v)
 	current_hp = maxf(0.0, current_hp - actual)
 	_hurt_flash_timer = 0.10
 	GameEvents.damage_number_requested.emit(actual, global_position + Vector3(0.0, 1.35 if is_giant else 0.90, 0.0), packet.hit_style)
@@ -481,6 +495,8 @@ func _break_by_allies() -> void:
 	var was_detonating: bool = is_detonating
 	cancel_detonation()
 	_mark_dead_and_disable()
+	if ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+		ArenaManager.boss_telemetry.record_stone_broken(_last_hit_by_hero, _last_hit_wave_id)
 
 	if get_tree() != null:
 		for node in get_tree().get_nodes_in_group("ally_units"):
@@ -541,6 +557,7 @@ func _explode_from_roar() -> void:
 				)
 				pkt.set_source_position(exp_pos)
 				pkt.is_boss_aoe = true
+				pkt.damage_cause = "stone_explode"
 				if n3.has_method("receive_damage"):
 					n3.call("receive_damage", pkt)
 

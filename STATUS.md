@@ -25,6 +25,7 @@
 
 ### 本次進度變更紀錄（2026-12-30 ～ 2026-12-31）
 - **✅ 12/31 下午整理（接手盤點與 F5 驗收收尾）**：
+  - **首領模式（`WORKLIST_2026-12-31_v6`）實作與自動測試完成**：新增 `TestMode.BOSS`（僅我方定時刷兵＋P2 援軍、首領仇恨偏向玩家、小兵優先打小石頭、圍王扇形散開與紅圈躲避、脫戰回復／AOE 減傷微調開關、S0～S7 場景下拉選單與 `user://boss_mode_logs/` CSV telemetry），已完成 S0～S7 共 41 場 Godot 4.3 無頭自動測試，待大歐手動測試 S0／S4／S6。
   - **引擎版本定案為 Godot 4.3**（取代 4.7.2／4.8，寫入企劃書與 `docs/ANTIGRAVITY_RULES.md`，嚴禁再混用版本造成類別快取失效）；已清除 37 個 4.8 殘留 `.uid` 檔。
   - **根目錄原始素材歸檔**：建立 `_assets_used/`（10 項已匯入原始素材包與 `.zip`）與 `_assets_unused/`（`角色立繪_小人圖/`、`立繪範例.png`），兩資料夾皆置入 `.gdignore`，`res://assets/` 維持原位不動，並同步更新 `.gitignore`、`tools/import_master_pack.py` 與企劃書路徑。
   - **主角動畫 F5 驗證 OK**：寬幅 `512×320` 圖組補齊第九章正式名稱 alias（`HERO_CH9_ALIASES`，共 24 條，含 `rts_command`／`magic_1~3` 預留），總載入 **82 組**、缺名改為 `push_warning`；硬檢查 `tools/check_hero_anims.gd` 實測 `required=59, missing=0`；待補幀需求單 [docs/hero_wide_frame_request.md](docs/hero_wide_frame_request.md)（P0 4 條／P1 8 條／預留 3 條）。
