@@ -34,6 +34,7 @@ var is_slime_coated: bool = false
 var is_detonating: bool = false
 var detonate_timer: float = 0.0
 var detonate_duration: float = 3.0
+var time_stasis_timer: float = 0.0
 var _last_hit_by_hero: bool = false
 var _last_hit_wave_id: int = 0
 static var _stone_aoe_seq: int = 800000
@@ -158,6 +159,9 @@ func _build_visuals() -> void:
 			_stone_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 			_stone_sprite.pixel_size = 0.0068 if is_giant else 0.0038
 			_stone_sprite.position = Vector3(0.0, 0.72 if is_giant else 0.40, 0.0)
+			# 空中落石排序高於小兵單位（render_priority=20 + sorting_offset），落地後恢復；陰影維持地面層
+			_stone_sprite.render_priority = 20 if _in_flight else 0
+			_stone_sprite.sorting_offset = 4.0 if _in_flight else 0.0
 			_visual_root.add_child(_stone_sprite)
 
 	if _stone_sprite == null:
@@ -365,8 +369,17 @@ func start_roar_detonation(countdown: float = 3.0) -> void:
 func cancel_detonation() -> void:
 	is_detonating = false
 	detonate_timer = 0.0
+	time_stasis_timer = 0.0
 	if is_instance_valid(_warn_root):
 		_warn_root.visible = false
+
+
+## RTS 主動魔法 R「時間凝滯」：僅對正在 3.0s 閃光倒數中之石頭生效，暫停倒數 3.0s（重複施放刷新）
+func apply_time_stasis(duration: float = 3.0) -> bool:
+	if is_dead or not is_detonating:
+		return false
+	time_stasis_timer = maxf(time_stasis_timer, duration)
+	return true
 
 
 func _process(delta: float) -> void:
@@ -389,8 +402,13 @@ func _process(delta: float) -> void:
 			_on_landed()
 		return
 
-	# 2. 技能 4 吼叫 3.0s 閃光倒數（乘算 Engine.time_scale，RTS 0.1x 完全同步）
+	# 2. 技能 4 吼叫 3.0s 閃光倒數（乘算 Engine.time_scale，時間凝滯期間暫停倒數）
 	if is_detonating:
+		if time_stasis_timer > 0.0:
+			time_stasis_timer = maxf(0.0, time_stasis_timer - delta)
+			var prog_st: float = clampf(1.0 - (detonate_timer / maxf(0.1, detonate_duration)), 0.0, 1.0)
+			_update_rock_tint(true, prog_st)
+			return
 		detonate_timer -= delta
 		var prog: float = clampf(1.0 - (detonate_timer / maxf(0.1, detonate_duration)), 0.0, 1.0)
 		if is_instance_valid(_warn_fill):
@@ -409,6 +427,9 @@ func _on_landed() -> void:
 	global_position = _flight_end
 	if is_instance_valid(_visual_root):
 		_visual_root.position.y = 0.0
+	if is_instance_valid(_stone_sprite):
+		_stone_sprite.render_priority = 0
+		_stone_sprite.sorting_offset = 0.0
 	CombatJuice.spawn_sprite_vfx(
 		"res://assets/vfx/gapfill/vfx_dust_landing_1x6.png",
 		global_position + Vector3(0.0, 0.12, 0.0),
@@ -503,8 +524,11 @@ func _break_by_allies() -> void:
 	if is_dead:
 		return
 	var was_detonating: bool = is_detonating
+	time_stasis_timer = 0.0
 	cancel_detonation()
 	_mark_dead_and_disable()
+	if ArenaManager.battle_stats != null:
+		ArenaManager.battle_stats.call("record_stone_broken")
 	if ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
 		ArenaManager.boss_telemetry.record_stone_broken(_last_hit_by_hero, _last_hit_wave_id)
 

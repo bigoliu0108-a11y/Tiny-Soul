@@ -16,6 +16,7 @@ enum TestMode {
 	DUMMY,      # 木頭人模式（敵方原地站樁不移動、不反擊，血量歸零自動回滿）
 	MOBA,       # MOBA 模式（每 20s 雙方自動出兵推進交戰，單邊常規兵上限 50 隻，特種空投豁免）
 	BOSS,       # 首領模式（WL6-1：開場石怪首領，僅我方定時刷兵，敵方不出小兵）
+	GAUNTLET,   # Demo 10 關測試闖關模式（1～10 關＋敵方人類軍＋CSV Telemetry v1.1）
 }
 
 signal placement_mode_changed(unit_id: String)
@@ -29,6 +30,77 @@ signal boss_mode_summary_ready(summary_text: String, csv_path: String)
 signal boss_mode_config_changed()
 signal csv_battle_log_toggled(enabled: bool)
 signal csv_battle_log_written(path: String)
+signal gauntlet_stage_updated(stage_num: int, status_text: String)
+signal gauntlet_csv_written(csv_path: String)
+
+## 10 關測試闖關模式點數規則：槍／弓 1 點；盾／騎／刺／聖焰法師 3 點
+const GAUNTLET_UNIT_POINTS: Dictionary = {
+	"ally_spearman": 1,
+	"ally_archer": 1,
+	"ally_shield": 3,
+	"ally_cavalry": 3,
+	"ally_assassin": 3,
+	"ally_holy_mage": 3,
+}
+
+## 10 關預設配置（嚴格對齊 Demo 10 關定案表）
+const GAUNTLET_STAGES: Array[Dictionary] = [
+	{
+		"stage": 1, "title": "第 1 關｜孤身熱身", "enemy_is_human": false,
+		"enemy_waves": [{"enemy_villager": 6, "enemy_plant": 2}], "enemy_wave_interval": 0.0,
+		"ally": {}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 2, "title": "第 2 關｜基礎協同", "enemy_is_human": false,
+		"enemy_waves": [{"enemy_villager": 8, "enemy_plant": 2}], "enemy_wave_interval": 0.0,
+		"ally": {"ally_spearman": 4, "ally_archer": 2}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 3, "title": "第 3 關｜破盾初試", "enemy_is_human": false,
+		"enemy_waves": [{"enemy_villager": 6, "enemy_shield": 1}], "enemy_wave_interval": 0.0,
+		"ally": {"ally_spearman": 4, "ally_archer": 2}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 4, "title": "第 4 關｜人類鏡像", "enemy_is_human": true,
+		"enemy_waves": [{"ally_spearman": 4, "ally_archer": 2, "ally_cavalry": 1}], "enemy_wave_interval": 0.0,
+		"ally": {"ally_spearman": 4, "ally_archer": 2, "ally_cavalry": 1}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 5, "title": "第 5 關｜貫穿與破坦", "enemy_is_human": false,
+		"enemy_waves": [{"enemy_villager": 6, "enemy_lancer": 1, "enemy_mage": 1}], "enemy_wave_interval": 0.0,
+		"ally": {"ally_spearman": 3, "ally_archer": 2, "ally_shield": 1, "ally_assassin": 1}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 6, "title": "第 6 關｜狼群突襲", "enemy_is_human": false,
+		"enemy_waves": [{"enemy_villager": 8, "enemy_plant": 3, "enemy_wolf": 2, "enemy_mage": 1}], "enemy_wave_interval": 0.0,
+		"ally": {"ally_spearman": 5, "ally_archer": 3, "ally_shield": 1}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 7, "title": "第 7 關｜人類精銳陣", "enemy_is_human": true,
+		"enemy_waves": [{"ally_shield": 1, "ally_holy_mage": 1, "ally_assassin": 1, "ally_archer": 4}], "enemy_wave_interval": 0.0,
+		"ally": {"ally_spearman": 4, "ally_archer": 2, "ally_shield": 1, "ally_cavalry": 1}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 8, "title": "第 8 關｜腐化守將", "enemy_is_human": false,
+		"enemy_waves": [{"boss_warden": 1, "enemy_villager": 6}], "enemy_wave_interval": 0.0,
+		"ally": {"ally_spearman": 6, "ally_archer": 2, "ally_shield": 1, "ally_holy_mage": 1}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 9, "title": "第 9 關｜人類三波攻堅", "enemy_is_human": true,
+		"enemy_waves": [
+			{"ally_spearman": 6, "ally_archer": 2, "ally_shield": 1},
+			{"ally_spearman": 6, "ally_archer": 2, "ally_cavalry": 1},
+			{"ally_spearman": 6, "ally_archer": 2, "ally_holy_mage": 1},
+		],
+		"enemy_wave_interval": 30.0,
+		"ally": {"ally_spearman": 3, "ally_archer": 2, "ally_shield": 1}, "ally_wave_interval": 0.0, "ally_unit_cap": 0,
+	},
+	{
+		"stage": 10, "title": "第 10 關｜石泥巨人決戰", "enemy_is_human": false,
+		"enemy_waves": [{"boss_stone_slime": 1}], "enemy_wave_interval": 0.0,
+		"ally": {"ally_spearman": 3, "ally_archer": 2}, "ally_wave_interval": 25.0, "ally_unit_cap": 10,
+	},
+]
 
 const MINION_UNIT_IDS: Array[String] = ["ally_spearman", "ally_archer", "enemy_villager", "enemy_plant"]
 const SPECIAL_UNIT_IDS: Array[String] = ["ally_shield", "ally_cavalry", "ally_assassin", "ally_holy_mage", "enemy_shield", "enemy_lancer", "enemy_mage", "enemy_wolf"]
@@ -273,6 +345,27 @@ var player_hp_mult: float = 1.0
 ## 自走棋式單點放置模式（非空字串代表正處於點擊草地生成單隻單位模式）
 var placement_unit_id: String = ""
 
+## Demo 10 關測試闖關模式設定與運行狀態
+@export var p2_reinforce_delay_sec: float = 0.0
+var ignore_hero_death: bool = false
+var current_gauntlet_stage: int = 1
+var gauntlet_custom_ally_counts: Dictionary = {}
+var gauntlet_is_custom_lineup: bool = false
+const STAGE_TELEMETRY_SCRIPT: Script = preload("res://scripts/combat/arena_stage_telemetry.gd")
+var stage_telemetry = STAGE_TELEMETRY_SCRIPT.new()
+var last_gauntlet_csv_path: String = ""
+var _gauntlet_enemy_waves_spawned: int = 0
+var _gauntlet_enemy_wave_timer: float = 0.0
+var _gauntlet_ally_wave_num: int = 0
+var _gauntlet_ally_wave_timer: float = 0.0
+var _gauntlet_p2_triggered: bool = false
+var _gauntlet_p2_pending: bool = false
+var _gauntlet_p2_delay_timer: float = 0.0
+var _gauntlet_hero_dead: bool = false
+var _gauntlet_hud_accum: float = 0.0
+
+const BATTLE_STATS_SCRIPT: Script = preload("res://scripts/combat/battle_stats_collector.gd")
+var battle_stats: Node = null
 var _unit_scene: PackedScene = null
 var _unit_data_cache: Dictionary = {}
 var _moba_hud_emit_accum: float = 0.0
@@ -281,6 +374,9 @@ var _moba_hud_emit_accum: float = 0.0
 func _ready() -> void:
 	_init_unit_multipliers()
 	_preload_unit_catalog()
+	battle_stats = BATTLE_STATS_SCRIPT.new() as Node
+	battle_stats.name = "BattleStatsCollector"
+	add_child(battle_stats)
 	Engine.time_scale = debug_time_scale
 	GameEvents.damage_number_requested.connect(_on_general_damage_number)
 	GameEvents.hero_hp_changed.connect(_on_general_hero_hp_changed)
@@ -324,18 +420,29 @@ func _process(delta: float) -> void:
 			_emit_moba_status()
 	elif test_mode == TestMode.BOSS:
 		_process_boss_mode(delta)
+	elif test_mode == TestMode.GAUNTLET:
+		_process_gauntlet_mode(delta)
 
 
 func _process_boss_mode(delta: float) -> void:
-	# 記錄首領目標佔比（WL6-6）
+	# 記錄首領目標佔比與主角在首領 3m 內之輸出時間比（WL6-6 / WL6-7）
 	var boss_has_tgt: bool = false
 	var boss_tgt_hero: bool = false
+	var hero_within_3m: bool = false
 	if active_boss != null and is_instance_valid(active_boss) and not active_boss.get("is_dead"):
+		boss_telemetry.update_boss_current_hp(float(active_boss.get("current_hp")))
 		var bt: Variant = active_boss.get("current_target")
 		if bt != null and is_instance_valid(bt):
 			boss_has_tgt = true
 			boss_tgt_hero = (bt == hero)
-	boss_telemetry.tick(delta, boss_tgt_hero, boss_has_tgt)
+		if is_instance_valid(hero) and int(hero.get("current_state")) != 8:
+			var bpos: Vector3 = (active_boss as Node3D).global_position
+			var hpos: Vector3 = hero.global_position
+			var br: float = float(active_boss.get("collision_radius")) if active_boss.get("collision_radius") != null else 1.45
+			var hr: float = float(hero.get("collision_radius")) if hero.get("collision_radius") != null else 0.45
+			var net_d: float = maxf(0.0, Vector2(hpos.x - bpos.x, hpos.z - bpos.z).length() - br - hr)
+			hero_within_3m = net_d <= 3.0
+	boss_telemetry.tick(delta, boss_tgt_hero, boss_has_tgt, hero_within_3m)
 
 	# 僅在首領與主角皆存活且啟用定時刷兵時推進波次計時
 	var boss_alive: bool = active_boss != null and is_instance_valid(active_boss) and not active_boss.get("is_dead")
@@ -438,11 +545,14 @@ func set_debug_time_scale(scale: float) -> void:
 	debug_time_scale_changed.emit(debug_time_scale)
 
 
-## 四種測試模式切換（乾淨重置所有單位、暫態特效、波次與英雄狀態避免殘留）
+## 五種測試模式切換（乾淨重置所有單位、暫態特效、波次與英雄狀態避免殘留）
 func set_test_mode(mode: int) -> void:
+	if test_mode == TestMode.GAUNTLET and state == ArenaState.IN_BATTLE and stage_telemetry.active:
+		_finalize_gauntlet_telemetry("ABORT")
+	_cancel_gauntlet_p2_pending()
 	clear_placement_mode()
 	_clear_units_and_fx()
-	test_mode = clampi(mode, 0, 3) as TestMode
+	test_mode = clampi(mode, 0, 4) as TestMode
 	moba_wave_number = 0
 	moba_wave_timer = 0.0
 	moba_paused = false
@@ -474,6 +584,8 @@ func set_test_mode(mode: int) -> void:
 			GameEvents.battle_started.emit(0)
 		TestMode.BOSS:
 			_start_boss_mode_battle()
+		TestMode.GAUNTLET:
+			start_gauntlet_stage(current_gauntlet_stage, gauntlet_custom_ally_counts, gauntlet_is_custom_lineup)
 		TestMode.FORMATION:
 			state = ArenaState.IDLE
 
@@ -489,6 +601,8 @@ func get_test_mode_name(mode: int = -1) -> String:
 			return "MOBA 模式"
 		TestMode.BOSS:
 			return "首領模式 (%s)" % current_boss_scenario
+		TestMode.GAUNTLET:
+			return "Demo 闖關 (第 %d 關)" % current_gauntlet_stage
 		_:
 			return "陣列配置"
 
@@ -804,6 +918,8 @@ func _start_boss_mode_battle() -> void:
 	var boss_ud: UnitData = get_unit_data("boss_stone_slime")
 	if boss_ud != null:
 		_spawn_single_unit(boss_ud, clamp_to_arena_oval(BOSS_GATE_SPAWN, 1.8))
+		if active_boss != null and is_instance_valid(active_boss):
+			boss_telemetry.set_boss_max_hp(float(active_boss.get("effective_max_hp")))
 
 	# 2. 我方初始波次：S0 對照組為開場 5 槍 + 1 弓（不刷新）；其餘場景依 boss_wave_first_delay 刷第一波
 	if not boss_wave_enabled:
@@ -874,7 +990,19 @@ func _spawn_boss_mode_wave_custom(comp: Dictionary, is_p2_reinforce: bool = fals
 
 
 func notify_boss_phase2_entered() -> void:
-	if test_mode != TestMode.BOSS or state != ArenaState.IN_BATTLE:
+	if state != ArenaState.IN_BATTLE:
+		return
+	if test_mode == TestMode.GAUNTLET and current_gauntlet_stage == 10:
+		if _gauntlet_p2_triggered:
+			return
+		_gauntlet_p2_triggered = true
+		if p2_reinforce_delay_sec <= 0.0:
+			_spawn_gauntlet_stage10_p2_reinforce()
+		else:
+			_gauntlet_p2_pending = true
+			_gauntlet_p2_delay_timer = p2_reinforce_delay_sec
+		return
+	if test_mode != TestMode.BOSS:
 		return
 	var alive_before: int = get_moba_regular_count("ally")
 	boss_telemetry.record_boss_phase2(alive_before)
@@ -1335,6 +1463,8 @@ func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}) -
 ## 一鍵重開競技場（供 ESC 暫停選單呼叫；依目前測試模式乾淨重置，不改動戰鬥邏輯）
 func restart_current_arena() -> void:
 	match test_mode:
+		TestMode.GAUNTLET:
+			retry_gauntlet_stage()
 		TestMode.BOSS:
 			apply_boss_scenario(current_boss_scenario, true)
 		TestMode.MOBA:
@@ -1446,6 +1576,15 @@ func _clear_units_and_fx() -> void:
 	initial_enemy_count = 0
 
 	if arena_root != null and arena_root.get_tree() != null:
+		# 額外清掃任何未登錄在 active_allies/active_enemies 之孤兒 AI 單位（嚴格排除主角與權杖雙隨從）
+		for grp in ["ally_units", "enemy_units"]:
+			for node in arena_root.get_tree().get_nodes_in_group(grp):
+				if node == hero or not is_instance_valid(node) or node.is_in_group("weapon_minions"):
+					continue
+				if node.get("is_destructible_stone") == true:
+					node.queue_free()
+				elif node is CharacterBody3D:
+					node.queue_free()
 		for fx in arena_root.get_tree().get_nodes_in_group("arena_transient_fx"):
 			if is_instance_valid(fx):
 				fx.queue_free()
@@ -1536,16 +1675,34 @@ func notify_unit_died(unit: Node3D, faction: String, unit_id: String) -> void:
 		active_enemies.erase(unit)
 	if unit == active_boss:
 		active_boss = null
+	if test_mode == TestMode.GAUNTLET and stage_telemetry.active:
+		var k_id: String = str(unit.get("last_killer_id")) if unit.get("last_killer_id") != null else "other"
+		var k_side: String = str(unit.get("last_killer_side")) if unit.get("last_killer_side") != null else ""
+		stage_telemetry.record_unit_died(unit, faction, unit_id, k_id, k_side)
 	GameEvents.unit_died.emit(unit, faction, unit_id)
 	if test_mode == TestMode.MOBA:
 		_emit_moba_status()
 	elif test_mode == TestMode.BOSS:
 		_emit_boss_mode_status()
+	elif test_mode == TestMode.GAUNTLET:
+		_emit_gauntlet_status()
 	check_battle_outcome()
 
 
 func notify_hero_died() -> void:
 	if state == ArenaState.DEFEAT or state == ArenaState.VICTORY:
+		return
+	if test_mode == TestMode.GAUNTLET:
+		_gauntlet_hero_dead = true
+		stage_telemetry.record_hero_died()
+		# 預設立刻判敗；開啟 ignore_hero_death 時繼續直到一方全滅（但第 1 關 0 隻兵直接判 DEFEAT）
+		if ignore_hero_death and get_alive_ally_count() > 0:
+			_emit_gauntlet_status()
+			return
+		_cancel_gauntlet_p2_pending()
+		state = ArenaState.DEFEAT
+		_finalize_gauntlet_telemetry("DEFEAT")
+		GameEvents.defeat_triggered.emit()
 		return
 	state = ArenaState.DEFEAT
 	_finalize_general_battle_log("DEFEAT")
@@ -1559,6 +1716,21 @@ func check_battle_outcome() -> void:
 		return
 	# MOBA 與木頭人模式不因單波清空誤跳 VICTORY
 	if test_mode == TestMode.MOBA or test_mode == TestMode.DUMMY:
+		return
+	if test_mode == TestMode.GAUNTLET:
+		var st_def: Dictionary = get_gauntlet_stage_def(current_gauntlet_stage)
+		var total_ew: int = (st_def.get("enemy_waves", []) as Array).size()
+		if _gauntlet_enemy_waves_spawned >= total_ew and get_alive_enemy_count() == 0:
+			_cancel_gauntlet_p2_pending()
+			state = ArenaState.VICTORY
+			_finalize_gauntlet_telemetry("VICTORY")
+			GameEvents.victory_triggered.emit()
+			return
+		if ignore_hero_death and _gauntlet_hero_dead and get_alive_ally_count() == 0:
+			_cancel_gauntlet_p2_pending()
+			state = ArenaState.DEFEAT
+			_finalize_gauntlet_telemetry("DEFEAT")
+			GameEvents.defeat_triggered.emit()
 		return
 	if test_mode == TestMode.BOSS:
 		if active_boss == null or not is_instance_valid(active_boss):
@@ -1601,8 +1773,408 @@ func apply_rts_command_to_allies(
 func _count_alive(units: Array) -> int:
 	var count: int = 0
 	for unit in units:
-		if unit != null and is_instance_valid(unit) and not unit.is_queued_for_deletion():
-			if unit.has_method("is_alive") and unit.call("is_alive") != true:
-				continue
-			count += 1
+		if unit == null or not is_instance_valid(unit) or unit.is_queued_for_deletion():
+			continue
+		if unit == hero or unit.is_in_group("weapon_minions"):
+			continue
+		if unit.has_method("is_alive") and unit.call("is_alive") != true:
+			continue
+		count += 1
 	return count
+
+
+# ==============================================================================
+# Demo 10 關測試闖關模式（GAUNTLET）＋ CSV Telemetry v1.1
+# ==============================================================================
+
+func get_gauntlet_stage_def(stage_num: int) -> Dictionary:
+	var idx: int = clampi(stage_num - 1, 0, GAUNTLET_STAGES.size() - 1)
+	return GAUNTLET_STAGES[idx]
+
+
+func compute_gauntlet_points(ally_counts: Dictionary) -> int:
+	var pts: int = 0
+	for uid in ally_counts.keys():
+		var cnt: int = maxi(0, int(ally_counts[uid]))
+		pts += cnt * int(GAUNTLET_UNIT_POINTS.get(uid, 0))
+	return pts
+
+
+func set_ignore_hero_death(enabled: bool) -> void:
+	ignore_hero_death = enabled
+	if stage_telemetry.active:
+		stage_telemetry.ignore_hero_death = enabled
+
+
+func set_p2_reinforce_delay(sec: float) -> void:
+	p2_reinforce_delay_sec = clampf(sec, 0.0, 30.0)
+	if stage_telemetry.active:
+		stage_telemetry.p2_reinforce_delay_sec = p2_reinforce_delay_sec
+
+
+func set_gauntlet_custom_ally_counts(counts: Dictionary) -> void:
+	gauntlet_custom_ally_counts = counts.duplicate()
+	var def_ally: Dictionary = get_gauntlet_stage_def(current_gauntlet_stage).get("ally", {}) as Dictionary
+	gauntlet_is_custom_lineup = not _dict_counts_equal(gauntlet_custom_ally_counts, def_ally)
+
+
+func reset_gauntlet_default_lineup() -> void:
+	var def_ally: Dictionary = get_gauntlet_stage_def(current_gauntlet_stage).get("ally", {}) as Dictionary
+	gauntlet_custom_ally_counts = def_ally.duplicate()
+	gauntlet_is_custom_lineup = false
+
+
+func _dict_counts_equal(a: Dictionary, b: Dictionary) -> bool:
+	for k in GAUNTLET_UNIT_POINTS.keys():
+		if maxi(0, int(a.get(k, 0))) != maxi(0, int(b.get(k, 0))):
+			return false
+	return true
+
+
+func _format_counts_str(counts: Dictionary) -> String:
+	var keys: Array = counts.keys()
+	keys.sort()
+	var parts: Array[String] = []
+	for k in keys:
+		var n: int = int(counts[k])
+		if n > 0:
+			parts.append("%s:%d" % [str(k), n])
+	return ";".join(parts) if not parts.is_empty() else "none"
+
+
+func _format_enemy_waves_str(waves_arr: Array) -> String:
+	if waves_arr.size() <= 1:
+		return _format_counts_str(waves_arr[0] as Dictionary) if not waves_arr.is_empty() else "none"
+	var wparts: Array[String] = []
+	for i in range(waves_arr.size()):
+		wparts.append("wave%d:%s" % [i + 1, _format_counts_str(waves_arr[i] as Dictionary)])
+	return "|".join(wparts)
+
+
+func _cancel_gauntlet_p2_pending() -> void:
+	_gauntlet_p2_pending = false
+	_gauntlet_p2_delay_timer = 0.0
+
+
+func retry_gauntlet_stage() -> void:
+	start_gauntlet_stage(current_gauntlet_stage, gauntlet_custom_ally_counts, gauntlet_is_custom_lineup)
+
+
+func start_gauntlet_stage(stage_num: int, custom_ally: Dictionary = {}, is_custom: bool = false) -> void:
+	# 若上一場仍在進行，先結算為 ABORT 並取消任何殘留的 P2 延遲援軍計時器
+	if test_mode == TestMode.GAUNTLET and state == ArenaState.IN_BATTLE and stage_telemetry.active:
+		_finalize_gauntlet_telemetry("ABORT")
+	_cancel_gauntlet_p2_pending()
+	clear_placement_mode()
+	_clear_units_and_fx()
+
+	test_mode = TestMode.GAUNTLET
+	current_gauntlet_stage = clampi(stage_num, 1, GAUNTLET_STAGES.size())
+	var st_def: Dictionary = get_gauntlet_stage_def(current_gauntlet_stage)
+	var def_ally: Dictionary = st_def.get("ally", {}) as Dictionary
+	var use_ally: Dictionary = custom_ally.duplicate() if (is_custom and not custom_ally.is_empty()) else (custom_ally.duplicate() if is_custom else def_ally.duplicate())
+	gauntlet_custom_ally_counts = use_ally.duplicate()
+	gauntlet_is_custom_lineup = is_custom and (not _dict_counts_equal(use_ally, def_ally))
+
+	_gauntlet_enemy_waves_spawned = 0
+	_gauntlet_enemy_wave_timer = float(st_def.get("enemy_wave_interval", 0.0))
+	_gauntlet_ally_wave_num = 0
+	_gauntlet_ally_wave_timer = float(st_def.get("ally_wave_interval", 0.0))
+	_gauntlet_p2_triggered = false
+	_gauntlet_p2_pending = false
+	_gauntlet_p2_delay_timer = 0.0
+	_gauntlet_hero_dead = false
+	_gauntlet_hud_accum = 0.0
+
+	if is_instance_valid(hero):
+		if hero.get("is_rts_mode") == true and hero.has_method("set_rts_mode"):
+			hero.call("set_rts_mode", false)
+		hero.set("debug_infinite_stamina", false)
+		hero.set("debug_no_cooldown", false)
+		hero.global_position = get_hero_spawn_position()
+		if hero.has_method("reset_for_battle"):
+			hero.call("reset_for_battle")
+		var rts_ctrl: Variant = hero.get("_rts_controller")
+		if rts_ctrl != null and is_instance_valid(rts_ctrl) and rts_ctrl.has_method("_clear_persistent_resonance_fx"):
+			rts_ctrl.call("_clear_persistent_resonance_fx")
+
+	var wid_str: String = "katana"
+	if is_instance_valid(hero):
+		var aw: Variant = hero.get("active_weapon")
+		if aw != null and aw.get("data") != null:
+			# CSV 檔名需全 ASCII：優先取武器 .tres 檔名（katana / spear ...），避免寫成數字 id 或中文名
+			var wres: Resource = aw.get("data") as Resource
+			wid_str = wres.resource_path.get_file().get_basename() if wres != null and not wres.resource_path.is_empty() else ""
+			if wid_str.is_empty():
+				wid_str = str(aw.get("data").get("weapon_id"))
+
+	var enemy_waves: Array = st_def.get("enemy_waves", []) as Array
+	stage_telemetry.start_stage({
+		"stage": current_gauntlet_stage,
+		"weapon": wid_str,
+		"ally_lineup": _format_counts_str(use_ally),
+		"ally_points": compute_gauntlet_points(use_ally),
+		"enemy_lineup": _format_enemy_waves_str(enemy_waves),
+		"enemy_wave_interval": float(st_def.get("enemy_wave_interval", 0.0)),
+		"ally_wave_interval": float(st_def.get("ally_wave_interval", 0.0)),
+		"ally_unit_cap": int(st_def.get("ally_unit_cap", 0)),
+		"is_custom_lineup": gauntlet_is_custom_lineup,
+		"ignore_hero_death": ignore_hero_death,
+		"p2_reinforce_delay_sec": p2_reinforce_delay_sec,
+	})
+
+	state = ArenaState.IN_BATTLE
+	GameEvents.battle_cleared.emit()
+
+	# 部署我方初始陣容（從我方大門出場：近戰在前、遠程在後、盾兵前排中央、騎/刺側翼、聖焰法師後排）
+	if not use_ally.is_empty():
+		_gauntlet_ally_wave_num = 1
+		var spawned_a: int = _spawn_gauntlet_ally_gate_formation(use_ally, "1")
+		if spawned_a > 0:
+			stage_telemetry.record_wave_spawned("ally", "1", spawned_a)
+
+	# 部署敵方第 1 波
+	if not enemy_waves.is_empty():
+		_spawn_gauntlet_enemy_wave(0, bool(st_def.get("enemy_is_human", false)))
+
+	initial_enemy_count = active_enemies.size()
+	GameEvents.battle_started.emit(initial_enemy_count)
+	_emit_gauntlet_status()
+
+
+func _spawn_gauntlet_ally_gate_formation(counts: Dictionary, wave_label: String) -> int:
+	if arena_root == null or _unit_scene == null:
+		return 0
+	var positions: Array[Dictionary] = []
+	var shields: int = maxi(0, int(counts.get("ally_shield", 0)))
+	var spears: int = maxi(0, int(counts.get("ally_spearman", 0)))
+	var cavs: int = maxi(0, int(counts.get("ally_cavalry", 0)))
+	var assns: int = maxi(0, int(counts.get("ally_assassin", 0)))
+	var archers: int = maxi(0, int(counts.get("ally_archer", 0)))
+	var mages: int = maxi(0, int(counts.get("ally_holy_mage", 0)))
+
+	# 前排中央：盾兵；前排兩翼：槍兵
+	for i in range(shields):
+		var z: float = (float(i) - float(shields - 1) * 0.5) * 1.4
+		positions.append({"uid": "ally_shield", "pos": Vector3(-11.2, 0.0, z)})
+	var spear_z_off: float = float(shields) * 0.8 + 1.1
+	for i in range(spears):
+		var side_s: float = -1.0 if (i % 2 == 0) else 1.0
+		var ring: int = i / 2
+		var z: float = side_s * (spear_z_off + float(ring) * 1.35)
+		positions.append({"uid": "ally_spearman", "pos": Vector3(-12.0, 0.0, z)})
+	# 側翼：騎兵與刺客
+	var flank_idx: int = 0
+	for _i in range(cavs):
+		var sgn: float = -1.0 if (flank_idx % 2 == 0) else 1.0
+		positions.append({"uid": "ally_cavalry", "pos": Vector3(-12.6, 0.0, sgn * (4.8 + float(flank_idx / 2) * 1.5))})
+		flank_idx += 1
+	for _i in range(assns):
+		var sgn: float = -1.0 if (flank_idx % 2 == 0) else 1.0
+		positions.append({"uid": "ally_assassin", "pos": Vector3(-13.4, 0.0, sgn * (5.2 + float(flank_idx / 2) * 1.4))})
+		flank_idx += 1
+	# 後排：弓兵與聖焰法師
+	var back_list: Array[String] = []
+	for _i in range(mages):
+		back_list.append("ally_holy_mage")
+	for _i in range(archers):
+		back_list.append("ally_archer")
+	for i in range(back_list.size()):
+		var z: float = (float(i) - float(back_list.size() - 1) * 0.5) * 1.45
+		positions.append({"uid": back_list[i], "pos": Vector3(-14.4, 0.0, z)})
+
+	var spawned: int = 0
+	for item in positions:
+		var uid: String = str(item["uid"])
+		var ud: UnitData = get_unit_data(uid)
+		if ud == null:
+			continue
+		var pos: Vector3 = clamp_to_arena_oval(item["pos"] as Vector3, 1.1)
+		var inst: Node3D = _spawn_single_unit_returning(ud, pos)
+		if inst != null:
+			spawned += 1
+			stage_telemetry.record_unit_spawned(inst, "ally", uid, float(inst.get("effective_max_hp")), wave_label)
+	return spawned
+
+
+func _spawn_gauntlet_enemy_wave(wave_idx: int, is_human: bool) -> int:
+	if arena_root == null or _unit_scene == null:
+		return 0
+	var st_def: Dictionary = get_gauntlet_stage_def(current_gauntlet_stage)
+	var enemy_waves: Array = st_def.get("enemy_waves", []) as Array
+	if wave_idx < 0 or wave_idx >= enemy_waves.size():
+		return 0
+	var counts: Dictionary = enemy_waves[wave_idx] as Dictionary
+	var wave_label: String = str(wave_idx + 1)
+	var spawned: int = 0
+
+	var front_list: Array[String] = []
+	var back_list: Array[String] = []
+	var boss_list: Array[String] = []
+	for uid in counts.keys():
+		var n: int = maxi(0, int(counts[uid]))
+		var base_ud: UnitData = get_unit_data(str(uid))
+		if n <= 0 or base_ud == null:
+			continue
+		for _i in range(n):
+			if base_ud.is_boss:
+				boss_list.append(str(uid))
+			elif base_ud.is_ranged or base_ud.formation_row == "back":
+				back_list.append(str(uid))
+			else:
+				front_list.append(str(uid))
+
+	for b_uid in boss_list:
+		var bud: UnitData = get_unit_data(b_uid)
+		var b_inst: Node3D = _spawn_single_unit_returning(bud, clamp_to_arena_oval(BOSS_GATE_SPAWN, 1.8))
+		if b_inst != null:
+			spawned += 1
+			stage_telemetry.record_unit_spawned(b_inst, "enemy", b_uid, float(b_inst.get("effective_max_hp")), wave_label)
+
+	for i in range(front_list.size()):
+		var f_uid: String = front_list[i]
+		var z: float = (float(i) - float(front_list.size() - 1) * 0.5) * 1.45
+		var pos: Vector3 = clamp_to_arena_oval(Vector3(11.8, 0.0, z), 1.1)
+		var inst: Node3D = _spawn_gauntlet_enemy_unit(f_uid, pos, is_human)
+		if inst != null:
+			spawned += 1
+			stage_telemetry.record_unit_spawned(inst, "enemy", f_uid, float(inst.get("effective_max_hp")), wave_label)
+
+	for i in range(back_list.size()):
+		var r_uid: String = back_list[i]
+		var z: float = (float(i) - float(back_list.size() - 1) * 0.5) * 1.55
+		var pos: Vector3 = clamp_to_arena_oval(Vector3(14.5, 0.0, z), 1.1)
+		var inst: Node3D = _spawn_gauntlet_enemy_unit(r_uid, pos, is_human)
+		if inst != null:
+			spawned += 1
+			stage_telemetry.record_unit_spawned(inst, "enemy", r_uid, float(inst.get("effective_max_hp")), wave_label)
+
+	_gauntlet_enemy_waves_spawned = maxi(_gauntlet_enemy_waves_spawned, wave_idx + 1)
+	if spawned > 0:
+		stage_telemetry.record_wave_spawned("enemy", wave_label, spawned)
+	return spawned
+
+
+## 生成敵方單位（第 4/7/9 關敵方人類軍：複用 ally_* .tres 但反轉 faction="enemy"、碰撞層、尋敵群組＋暗紫紅視覺描邊）
+func _spawn_gauntlet_enemy_unit(unit_id: String, pos: Vector3, is_human: bool) -> Node3D:
+	var base_ud: UnitData = get_unit_data(unit_id)
+	if base_ud == null:
+		return null
+	var ud: UnitData = base_ud
+	var inst: Node3D = _unit_scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	if is_human and base_ud.faction == "ally":
+		ud = base_ud.duplicate() as UnitData
+		ud.faction = "enemy"
+		inst.set("is_enemy_human_override", true)
+	if inst.has_method("setup"):
+		inst.call("setup", ud)
+	arena_root.add_child(inst)
+	inst.global_position = pos
+	register_unit(inst, "enemy", ud.unit_id)
+	if ud.is_boss:
+		active_boss = inst
+	return inst
+
+
+## 第 10 關常規 25s 波次（3 槍 + 2 弓，遇快滿 10 隻截斷補滿至 10 隻：先槍後弓；滿則跳過）
+func _spawn_gauntlet_stage10_regular_wave() -> void:
+	var cap: int = 10
+	var cur_alive: int = get_alive_ally_count()
+	var room: int = cap - cur_alive
+	if room <= 0:
+		return
+	var sp_n: int = mini(3, room)
+	var ar_n: int = mini(2, maxi(0, room - sp_n))
+	if sp_n + ar_n <= 0:
+		return
+	_gauntlet_ally_wave_num += 1
+	var wlabel: String = str(_gauntlet_ally_wave_num)
+	var spawned: int = _spawn_gauntlet_ally_gate_formation({"ally_spearman": sp_n, "ally_archer": ar_n}, wlabel)
+	if spawned > 0:
+		stage_telemetry.record_wave_spawned("ally", wlabel, spawned)
+
+
+## 第 10 關 P2 援軍（僅觸發一次，固定 3 槍 + 2 弓，豁免 10 隻上限，不重置 25s 計時器）
+func _spawn_gauntlet_stage10_p2_reinforce() -> void:
+	if state != ArenaState.IN_BATTLE or test_mode != TestMode.GAUNTLET or current_gauntlet_stage != 10:
+		return
+	var spawned: int = _spawn_gauntlet_ally_gate_formation({"ally_spearman": 3, "ally_archer": 2}, "P2")
+	if spawned > 0:
+		stage_telemetry.record_wave_spawned("ally", "P2", spawned)
+		GameEvents.counter_triggered.emit("★ P2 援軍抵達（3槍+2弓）", ALLY_GATE_SPAWN + Vector3(2.0, 2.2, 0.0))
+
+
+func _process_gauntlet_mode(delta: float) -> void:
+	var hero_within_3m: bool = false
+	if is_instance_valid(hero) and int(hero.get("current_state")) != 8:
+		var hpos: Vector3 = hero.global_position
+		var hr: float = float(hero.get("collision_radius")) if hero.get("collision_radius") != null else 0.45
+		for e in active_enemies:
+			if e == null or not is_instance_valid(e) or not (e is Node3D):
+				continue
+			if e.has_method("is_alive") and e.call("is_alive") != true:
+				continue
+			var e3: Node3D = e as Node3D
+			var er: float = float(e3.get("collision_radius")) if e3.get("collision_radius") != null else 0.5
+			if maxf(0.0, Vector2(hpos.x - e3.global_position.x, hpos.z - e3.global_position.z).length() - hr - er) <= 3.0:
+				hero_within_3m = true
+				break
+	stage_telemetry.tick(delta, hero_within_3m)
+
+	var st_def: Dictionary = get_gauntlet_stage_def(current_gauntlet_stage)
+	var enemy_waves: Array = st_def.get("enemy_waves", []) as Array
+	var ew_interval: float = float(st_def.get("enemy_wave_interval", 0.0))
+	if ew_interval > 0.0 and _gauntlet_enemy_waves_spawned < enemy_waves.size():
+		_gauntlet_enemy_wave_timer -= delta
+		if _gauntlet_enemy_wave_timer <= 0.0:
+			_spawn_gauntlet_enemy_wave(_gauntlet_enemy_waves_spawned, bool(st_def.get("enemy_is_human", false)))
+			_gauntlet_enemy_wave_timer = ew_interval
+
+	# 第 10 關：25s 常規波次 ＋ P2 延遲援軍計時器（皆乘算 Engine.time_scale）
+	if current_gauntlet_stage == 10:
+		var aw_interval: float = float(st_def.get("ally_wave_interval", 25.0))
+		if aw_interval > 0.0:
+			_gauntlet_ally_wave_timer -= delta
+			if _gauntlet_ally_wave_timer <= 0.0:
+				_spawn_gauntlet_stage10_regular_wave()
+				_gauntlet_ally_wave_timer = aw_interval
+		if _gauntlet_p2_pending:
+			_gauntlet_p2_delay_timer -= delta
+			if _gauntlet_p2_delay_timer <= 0.0:
+				_gauntlet_p2_pending = false
+				_gauntlet_p2_delay_timer = 0.0
+				_spawn_gauntlet_stage10_p2_reinforce()
+
+	_gauntlet_hud_accum += delta
+	if _gauntlet_hud_accum >= 0.15:
+		_gauntlet_hud_accum = 0.0
+		_emit_gauntlet_status()
+
+
+func _finalize_gauntlet_telemetry(outcome: String) -> String:
+	if not stage_telemetry.active:
+		return ""
+	var csv_path: String = stage_telemetry.finalize_and_write(outcome, get_alive_ally_count(), get_alive_enemy_count())
+	if not csv_path.is_empty():
+		last_gauntlet_csv_path = csv_path
+		gauntlet_csv_written.emit(csv_path)
+	return csv_path
+
+
+func _emit_gauntlet_status() -> void:
+	var st_def: Dictionary = get_gauntlet_stage_def(current_gauntlet_stage)
+	var total_ew: int = (st_def.get("enemy_waves", []) as Array).size()
+	var txt: String = "%s | 敵:%d (波%d/%d) | 我:%d" % [
+		str(st_def.get("title", "第%d關" % current_gauntlet_stage)),
+		get_alive_enemy_count(),
+		_gauntlet_enemy_waves_spawned,
+		total_ew,
+		get_alive_ally_count(),
+	]
+	if current_gauntlet_stage == 10:
+		txt += " | 下波:%.1fs" % maxf(0.0, _gauntlet_ally_wave_timer)
+		if _gauntlet_p2_pending:
+			txt += " | P2援軍:%.1fs" % maxf(0.0, _gauntlet_p2_delay_timer)
+	gauntlet_stage_updated.emit(current_gauntlet_stage, txt)

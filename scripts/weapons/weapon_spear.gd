@@ -519,13 +519,8 @@ func _tick_weapon(delta: float, unscaled_dt: float) -> void:
 			if _segment_stage == 0:
 				_segment_stage = 1
 				hero.call("add_resonance", data.get_resonance_gain("skill", 5.0))
-				spawn_temp_vfx_beam(
-					hero.global_position + Vector3(0.0, 0.85, 0.0),
-					hero.global_position + _e_dash_dir * minf(dash_dist, 12.0) + Vector3(0.0, 0.85, 0.0),
-					0.52,
-					Color(1.0, 0.88, 0.30, 0.78) if _current_move_is_strong else Color(0.45, 0.92, 1.0, 0.72),
-					0.30
-				)
+				CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_dust_dash_1x6.png", hero.global_position - _e_dash_dir * 0.35 + Vector3(0.0, 0.35, 0.0), 6, 18.0, 0.0095, _e_dash_dir, hero.get_parent())
+				CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_spear_air_lance_1x6.png", hero.global_position + _e_dash_dir * 2.2 + Vector3(0.0, 0.90, 0.0), 6, 18.0, 0.014, _e_dash_dir, hero.get_parent(), Color(1.2, 1.05, 0.55, 0.95) if _current_move_is_strong else Color(0.75, 0.96, 1.0, 0.95))
 
 		"r_whirlwind":
 			var spin_dur: float = data.get_duration("r_whirlwind", 3.00)
@@ -568,20 +563,12 @@ func _fire_spear_thrust(
 	var outer_min: float = data.get_param("outer_min_ratio", 0.70)
 	var mid_min: float = data.get_param("mid_min_ratio", 0.35)
 
-	# 三圈明確分色視覺槍芒（暗灰內圈 / 青白中圈 / 亮金外圈）
-	var p0: Vector3 = hero.global_position + Vector3(0.0, 0.85, 0.0)
-	var p_mid: Vector3 = p0 + _move_dir_locked * (max_range * mid_min)
-	var p_out: Vector3 = p0 + _move_dir_locked * (max_range * outer_min)
-	var p_tip: Vector3 = p0 + _move_dir_locked * max_range
-
-	if force_outer:
-		spawn_temp_vfx_beam(p0, p_tip, 0.50, Color(1.0, 0.90, 0.28, 0.94), 0.22)
-		spawn_temp_vfx_disc(hero.global_position + _move_dir_locked * max_range, 0.90, Color(1.0, 0.92, 0.35, 0.80), 0.22)
+	# V023/V025 長矛突刺正式 Sprite 序列幀特效（取代純色 beam／disc）
+	var tip_world: Vector3 = hero.global_position + _move_dir_locked * (max_range * 0.85) + Vector3(0.0, 0.90, 0.0)
+	if force_outer or extra_dmg_mult > 1.05:
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_spear_air_lance_1x6.png", tip_world, 6, 20.0, 0.0135, _move_dir_locked, hero.get_parent(), Color(1.2, 1.08, 0.55, 1.0))
 	else:
-		spawn_temp_vfx_beam(p0, p_mid, 0.16, Color(0.56, 0.54, 0.58, 0.42), 0.14)
-		spawn_temp_vfx_beam(p_mid, p_out, 0.26, Color(0.62, 0.90, 1.0, 0.72), 0.17)
-		spawn_temp_vfx_beam(p_out, p_tip, 0.52 if extra_dmg_mult > 1.05 else 0.46, Color(1.0, 0.88, 0.24, 0.95), 0.24)
-		spawn_temp_vfx_disc(hero.global_position + _move_dir_locked * (max_range * 0.86), 0.65 if extra_dmg_mult > 1.05 else 0.50, Color(1.0, 0.90, 0.28, 0.65), 0.20)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_spear_beat_spark_1x4.png", tip_world, 4, 20.0, 0.011, _move_dir_locked, hero.get_parent())
 
 	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, max_range, 24.0, true)
 	var any_hit: bool = false
@@ -636,9 +623,8 @@ func _fire_beat2_crescent_sweep() -> Dictionary:
 	var inner_kb: float = data.get_param("beat2_inner_knockback", 2.8)
 	var base_mult: float = data.get_move_mult("light_2", 1.0)
 
-	# 180° 半月雙層弧光（外沿亮金＋中層青白）
-	spawn_temp_vfx_sector(hero.global_position, _move_dir_locked, sweep_range + HERO_COLLISION_RADIUS, 90.0, Color(1.0, 0.90, 0.34, 0.52), 0.22)
-	spawn_temp_vfx_sector(hero.global_position, _move_dir_locked, sweep_range * outer_min + HERO_COLLISION_RADIUS, 90.0, Color(0.58, 0.92, 1.0, 0.42), 0.18)
+	# V024 第 2 拍 180° 半月橫掃（正式金色揮砍弧 Sprite，取代純色扇形）
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_SMEAR_GOLD, hero.global_position + _move_dir_locked * (sweep_range * 0.55) + Vector3(0.0, 0.95, 0.0), _move_dir_locked, hero.get_parent())
 
 	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, sweep_range, 90.0, true)
 	var any_hit: bool = false
@@ -682,24 +668,18 @@ func _fire_beat2_crescent_sweep() -> Dictionary:
 	return {"any_hit": any_hit, "any_non_inner": any_non_inner}
 
 
-## 第 3 拍精準踩拍矛尖火花視覺特效
+## 第 3 拍精準踩拍矛尖火花視覺特效（V026 改用正式 vfx_spear_beat_spark_1x4 Sprite）
 func _spawn_beat3_perfect_sparks(range3: float) -> void:
 	if not is_instance_valid(hero):
 		return
-	var tip_pos: Vector3 = hero.global_position + _move_dir_locked * range3
-	spawn_temp_vfx_disc(tip_pos, 1.35, Color(1.0, 0.96, 0.45, 0.92), 0.28)
-	var right := Vector3(-_move_dir_locked.z, 0.0, _move_dir_locked.x).normalized()
-	for ang_deg in [-55.0, -25.0, 25.0, 55.0]:
-		var spark_dir: Vector3 = (_move_dir_locked * cos(deg_to_rad(ang_deg)) + right * sin(deg_to_rad(ang_deg))).normalized()
-		var p_a: Vector3 = tip_pos + Vector3(0.0, 0.85, 0.0)
-		var p_b: Vector3 = p_a + spark_dir * 1.35
-		spawn_temp_vfx_beam(p_a, p_b, 0.22, Color(1.0, 0.95, 0.35, 0.95), 0.22)
+	var tip_pos: Vector3 = hero.global_position + _move_dir_locked * range3 + Vector3(0.0, 0.90, 0.0)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_spear_beat_spark_1x4.png", tip_pos, 4, 18.0, 0.0155, _move_dir_locked, hero.get_parent(), Color(1.25, 1.12, 0.55, 1.0))
 
 
 ## 右鍵柄擊微撤＋「保齡球碰撞效應」（0.5s 擊飛撞擊同夥造成 0.3x 傷＋0.6s 硬直＋40% 緩速）
 func _fire_rmb_bowling_sweep() -> void:
 	var sweep_range: float = 3.2
-	spawn_temp_vfx_sector(hero.global_position, _move_dir_locked, sweep_range + HERO_COLLISION_RADIUS, 85.0, Color(1.0, 0.80, 0.32, 0.68), 0.24)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shield_bash_impact_1x6.png", hero.global_position + _move_dir_locked * 1.45 + Vector3(0.0, 0.90, 0.0), 6, 20.0, 0.013, _move_dir_locked, hero.get_parent())
 	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, sweep_range, 85.0, true)
 	var dmg: float = get_hero_base_attack() * data.get_move_mult("butt_sweep", 0.8)
 	var kb: float = data.get_param("rmb_knockback_dist", 3.6)
@@ -724,10 +704,7 @@ func _fire_rmb_bowling_sweep() -> void:
 ## Q 強拍裂空矛氣（貫穿直線，強制外圈矛尖 1.5x 傷害與 1.5x 暈眩）
 func _fire_q_wind_wave() -> void:
 	var wave_range: float = data.get_param("q_wave_range", 5.5)
-	var p0: Vector3 = hero.global_position + Vector3(0.0, 0.90, 0.0)
-	var p1: Vector3 = p0 + _move_dir_locked * wave_range
-	spawn_temp_vfx_beam(p0, p1, 0.68, Color(1.0, 0.92, 0.32, 0.92), 0.28)
-	spawn_temp_vfx_disc(hero.global_position + _move_dir_locked * wave_range, 1.15, Color(1.0, 0.94, 0.42, 0.70), 0.24)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_spear_air_lance_1x6.png", hero.global_position + _move_dir_locked * (wave_range * 0.55) + Vector3(0.0, 0.92, 0.0), 6, 18.0, 0.017, _move_dir_locked, hero.get_parent(), Color(1.2, 1.1, 0.55, 1.0))
 
 	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, wave_range, 20.0, true)
 	var dmg: float = get_hero_base_attack() * data.get_move_mult("q_wind_wave", 0.9) * data.get_param("outer_dmg_mult", 1.5)
@@ -764,9 +741,9 @@ func _fire_r_whirlwind_tick(is_first_tick: bool) -> void:
 	var tick_mult: float = data.get_move_mult("r_whirlwind_tick", 0.30)
 	var push_kb: float = data.get_param("r_whirlwind_push_kb", 2.6)
 
-	var ring_col: Color = Color(1.0, 0.90, 0.30, 0.62) if _r_is_strong else Color(0.55, 0.94, 1.0, 0.56)
-	spawn_temp_vfx_disc(hero.global_position, radius, ring_col, 0.16)
-	spawn_temp_vfx_disc(hero.global_position, radius * outer_min, Color(0.75, 0.95, 1.0, 0.28), 0.14)
+	if is_first_tick or (_r_hits_fired % 3 == 1):
+		var ww_col: Color = Color(1.2, 1.08, 0.55, 0.92) if _r_is_strong else Color(0.85, 0.98, 1.0, 0.88)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_spear_whirlwind_loop_1x6.png", Vector3(hero.global_position.x, 0.14, hero.global_position.z), 6, 18.0, 0.022, Vector3.RIGHT, hero.get_parent(), ww_col, true, 0.48)
 
 	if is_first_tick:
 		hero.call("add_resonance", data.get_resonance_gain("skill", 5.0))

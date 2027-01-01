@@ -370,6 +370,12 @@ func _play_alchemy_switch_feedback() -> void:
 			hero.call("play_weapon_animation", anim)
 	if is_instance_valid(hero):
 		GameEvents.counter_triggered.emit("藥瓶：%s" % ALCHEMY_NAMES[int(current_alchemy)], hero.global_position + Vector3(0.0, 2.15, 0.0))
+		var sw_tex: String = "res://assets/vfx/gapfill/vfx_potion_fly_fire_1x4.png"
+		if current_alchemy == AlchemyType.FROST:
+			sw_tex = "res://assets/vfx/gapfill/vfx_potion_fly_frost_1x4.png"
+		elif current_alchemy == AlchemyType.POISON:
+			sw_tex = "res://assets/vfx/gapfill/vfx_potion_fly_poison_1x4.png"
+		CombatJuice.spawn_sprite_vfx(sw_tex, hero.global_position + Vector3(0.0, 1.35, 0.0), 4, 16.0, 0.0065, Vector3.RIGHT, hero.get_parent())
 	emit_hud_telemetry()
 
 
@@ -669,16 +675,26 @@ func _spawn_thrown_flask(alchemy: AlchemyType) -> void:
 	end_pos.x = clampf(end_pos.x, -ArenaManager.ARENA_HALF_EXTENT + 0.5, ArenaManager.ARENA_HALF_EXTENT - 0.5)
 	end_pos.z = clampf(end_pos.z, -ArenaManager.ARENA_HALF_EXTENT + 0.5, ArenaManager.ARENA_HALF_EXTENT - 0.5)
 
-	var orb := MeshInstance3D.new()
+	var fly_tex_path: String = "res://assets/vfx/gapfill/vfx_potion_fly_fire_1x4.png"
+	if alchemy == AlchemyType.FROST:
+		fly_tex_path = "res://assets/vfx/gapfill/vfx_potion_fly_frost_1x4.png"
+	elif alchemy == AlchemyType.POISON:
+		fly_tex_path = "res://assets/vfx/gapfill/vfx_potion_fly_poison_1x4.png"
+	var orb := Sprite3D.new()
 	orb.add_to_group("arena_transient_fx")
-	var sph := SphereMesh.new()
-	sph.radius = 0.20
-	sph.height = 0.40
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = ALCHEMY_COLORS[int(alchemy)]
-	sph.material = mat
-	orb.mesh = sph
+	var ftex: Texture2D = load(fly_tex_path) as Texture2D
+	if ftex != null:
+		orb.texture = ftex
+		orb.hframes = 4
+		orb.vframes = 1
+		orb.frame = 0
+		orb.pixel_size = 0.0085
+		orb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		orb.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		orb.shaded = false
+		orb.transparent = true
+		orb.no_depth_test = true
+		orb.render_priority = 42
 	orb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hero.get_parent().add_child(orb)
 	orb.global_position = start_pos
@@ -700,9 +716,11 @@ func _tick_flasks(delta: float) -> void:
 		var t: float = clampf(float(f["elapsed"]) / maxf(0.05, float(f["duration"])), 0.0, 1.0)
 		var pos: Vector3 = (f["start"] as Vector3).lerp(f["end"] as Vector3, t)
 		pos.y += sin(t * PI) * 2.4
-		var node: MeshInstance3D = f["node"] as MeshInstance3D
+		var node: Node3D = f["node"] as Node3D
 		if is_instance_valid(node):
 			node.global_position = pos
+			if node is Sprite3D:
+				(node as Sprite3D).frame = int(float(f["elapsed"]) * 14.0) % 4
 		if t >= 1.0:
 			if is_instance_valid(node):
 				node.queue_free()
@@ -720,7 +738,12 @@ func _on_flask_landed(land_pos: Vector3, alchemy: AlchemyType) -> void:
 	var poison_dur: float = data.get_param("vial_poison_duration", 12.0)
 	var ice_dur: float = data.get_param("vial_ice_duration", 4.0)
 
-	spawn_temp_vfx_disc(land_pos, blast_r, ALCHEMY_COLORS[int(alchemy)], 0.34)
+	var burst_tex: String = "res://assets/vfx/gapfill/vfx_potion_burst_fire_1x6.png"
+	if alchemy == AlchemyType.FROST:
+		burst_tex = "res://assets/vfx/gapfill/vfx_potion_burst_frost_1x6.png"
+	elif alchemy == AlchemyType.POISON:
+		burst_tex = "res://assets/vfx/gapfill/vfx_potion_burst_poison_1x6.png"
+	CombatJuice.spawn_sprite_vfx(burst_tex, land_pos + Vector3(0.0, 0.75, 0.0), 6, 18.0, 0.014, Vector3.RIGHT, hero.get_parent())
 
 	# 1. 對敵軍：0.1x 輕傷＋火/毒 12.0s 或 冰 4.0s（不污染長矛 slow_40）
 	for e in get_enemy_targets():
@@ -738,12 +761,12 @@ func _on_flask_landed(land_pos: Vector3, alchemy: AlchemyType) -> void:
 		if sm != null:
 			match alchemy:
 				AlchemyType.POISON:
-					sm.apply_status("poison", poison_dur, 2.0)
+					sm.apply_status("poison", poison_dur, 2.0); sm.set_status_applier("poison", true, "ally", "")
 					sm.apply_status("poison_weaken", poison_dur)
 				AlchemyType.FROST:
 					sm.apply_status("chill", ice_dur, -1.0, 1.0)
 				AlchemyType.FLAME:
-					sm.apply_status("burn", fire_dur, 3.0)
+					sm.apply_status("burn", fire_dur, 3.0); sm.set_status_applier("burn", true, "ally", "")
 		if e.has_method("set_last_hit_note"):
 			e.call("set_last_hit_note", "瞬發%s" % ALCHEMY_NAMES[int(alchemy)])
 
@@ -778,8 +801,7 @@ func _fire_shotgun_hitscan() -> void:
 	var poison_dur: float = data.get_param("vial_poison_duration", 12.0)
 	var ice_dur: float = data.get_param("vial_ice_duration", 4.0)
 
-	spawn_temp_vfx_sector(hero.global_position, dir, sg_range + HERO_COLLISION_RADIUS, half_angle, Color(0.92, 0.94, 0.98, 0.42), 0.24)
-	spawn_temp_vfx_sector(hero.global_position, dir, close_max + HERO_COLLISION_RADIUS, half_angle, Color(1.0, 0.78, 0.30, 0.65), 0.20)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shotgun_blast_1x4.png", hero.global_position + dir * 1.85 + Vector3(0.0, 0.95, 0.0), 4, 20.0, 0.0155, dir, hero.get_parent())
 
 	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, dir, sg_range, half_angle, true)
 	if hits.is_empty():
@@ -847,7 +869,7 @@ func _fire_shotgun_hitscan() -> void:
 				var sid: String = str(sid_var)
 				match sid:
 					"poison":
-						sm.apply_status("poison", poison_dur, 2.0)
+						sm.apply_status("poison", poison_dur, 2.0); sm.set_status_applier("poison", true, "ally", "")
 						spread_applied = true
 					"poison_weaken":
 						sm.apply_status("poison_weaken", poison_dur)
@@ -856,7 +878,7 @@ func _fire_shotgun_hitscan() -> void:
 						sm.apply_status("chill", ice_dur, -1.0, 1.0)
 						spread_applied = true
 					"burn":
-						sm.apply_status("burn", fire_dur, 3.0)
+						sm.apply_status("burn", fire_dur, 3.0); sm.set_status_applier("burn", true, "ally", "")
 						spread_applied = true
 		if spread_applied and hits.size() >= 2:
 			GameEvents.counter_triggered.emit("霰彈擴散!", hero.global_position + dir * 2.4 + Vector3(0.0, 2.0, 0.0))
@@ -867,7 +889,7 @@ func _spawn_piercing_bolt(is_detonator: bool, allow_roll_empower: bool = true) -
 	var dir: Vector3 = get_hero_aim_dir()
 	# 對齊新版 512×320 寬幅十字弓槍口火光像素位置（距 Pivot x=160 約 1.35m、高 0.98m）
 	var start_pos: Vector3 = hero.global_position + Vector3(0.0, 0.98, 0.0) + dir * 1.35
-	spawn_temp_vfx_disc(hero.global_position + dir * 1.45, 0.36, Color(1.0, 0.92, 0.48, 0.85) if is_detonator else Color(0.85, 0.96, 1.0, 0.72), 0.09)
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_HIT_SPARK_LIGHT, start_pos, dir, hero.get_parent())
 
 	var is_empowered: bool = false
 	var dmg_mult: float = 1.0
@@ -876,22 +898,31 @@ func _spawn_piercing_bolt(is_detonator: bool, allow_roll_empower: bool = true) -
 		is_empowered = true
 		dmg_mult = 1.0 + data.get_param("roll_reload_next_pierce_bonus", 0.20)
 
-	var bolt_mesh := MeshInstance3D.new()
-	bolt_mesh.add_to_group("arena_transient_fx")
-	var box := BoxMesh.new()
-	box.size = Vector3(0.24, 0.24, 1.32) if (is_detonator or is_empowered) else Vector3(0.14, 0.14, 0.95)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	if is_detonator:
-		mat.albedo_color = Color(1.0, 0.98, 0.55, 1.0) if is_empowered else Color(1.0, 0.94, 0.35, 1.0)
-	else:
-		mat.albedo_color = Color(0.55, 1.0, 0.95, 1.0) if is_empowered else Color(0.95, 0.97, 1.0, 1.0)
-	box.material = mat
-	bolt_mesh.mesh = box
-	bolt_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hero.get_parent().add_child(bolt_mesh)
-	bolt_mesh.global_position = start_pos
-	bolt_mesh.look_at(start_pos + dir, Vector3.UP)
+	var bolt_sp := Sprite3D.new()
+	bolt_sp.add_to_group("arena_transient_fx")
+	var btex: Texture2D = load("res://assets/vfx/gapfill/vfx_proj_bolt_1x2.png") as Texture2D
+	if btex != null:
+		bolt_sp.texture = btex
+		bolt_sp.hframes = 2
+		bolt_sp.vframes = 1
+		bolt_sp.frame = 0
+		bolt_sp.pixel_size = 0.0115 if (is_detonator or is_empowered) else 0.0090
+		bolt_sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		bolt_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		bolt_sp.shaded = false
+		bolt_sp.transparent = true
+		bolt_sp.no_depth_test = true
+		bolt_sp.render_priority = 42
+		bolt_sp.flip_h = dir.x < -0.01
+		if is_detonator:
+			bolt_sp.modulate = Color(1.25, 1.15, 0.55, 1.0)
+		elif is_empowered:
+			bolt_sp.modulate = Color(0.65, 1.15, 1.05, 1.0)
+		else:
+			bolt_sp.modulate = Color.WHITE
+	bolt_sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hero.get_parent().add_child(bolt_sp)
+	bolt_sp.global_position = start_pos
 
 	var spd: float = (
 		data.get_param("detonator_bolt_speed", 34.0)
@@ -899,7 +930,7 @@ func _spawn_piercing_bolt(is_detonator: bool, allow_roll_empower: bool = true) -
 		else data.get_param("bolt_speed", 28.0)
 	)
 	_active_bolts.append({
-		"node": bolt_mesh,
+		"node": bolt_sp,
 		"pos": start_pos,
 		"dir": dir,
 		"traveled": 0.0,
@@ -910,6 +941,7 @@ func _spawn_piercing_bolt(is_detonator: bool, allow_roll_empower: bool = true) -
 		"damage_mult": dmg_mult,
 		"hit_set": [],
 		"res_awarded": false,
+		"anim_t": 0.0,
 	})
 
 
@@ -922,9 +954,13 @@ func _tick_bolts(delta: float) -> void:
 		b["pos"] = new_pos
 		b["traveled"] = float(b["traveled"]) + step
 
-		var node: MeshInstance3D = b["node"] as MeshInstance3D
+		var node: Node3D = b["node"] as Node3D
 		if is_instance_valid(node):
 			node.global_position = new_pos
+			if node is Sprite3D:
+				var at: float = float(b.get("anim_t", 0.0)) + delta
+				b["anim_t"] = at
+				(node as Sprite3D).frame = int(at * 16.0) % 2
 
 		_check_bolt_hits(b, old_pos, new_pos)
 
@@ -954,6 +990,7 @@ func _check_bolt_hits(b: Dictionary, p0: Vector3, p1: Vector3) -> void:
 			pkt.hit_style = "crit" if (is_detonator or is_empowered) else "normal"
 			if e.has_method("receive_damage"):
 				e.call("receive_damage", pkt)
+			CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_HIT_SPARK_HEAVY if is_detonator else CombatJuice.VFX_SLOT_HIT_SPARK_LIGHT, e.global_position + Vector3(0.0, 0.95, 0.0), b["dir"] as Vector3, hero.get_parent())
 			if not bool(b["res_awarded"]):
 				b["res_awarded"] = true
 				hero.call("add_resonance", data.get_resonance_gain("pierce_shot", 2.0))
@@ -978,7 +1015,7 @@ func _check_bolt_hits(b: Dictionary, p0: Vector3, p1: Vector3) -> void:
 				if sm.refresh_existing_status("empower", 5.0):
 					refreshed = true
 				if refreshed:
-					spawn_temp_vfx_disc(a.global_position, 1.0, Color(0.45, 1.0, 0.65, 0.55), 0.20)
+					CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_heal_potion_sparkle_1x6.png", a.global_position + Vector3(0.0, 0.95, 0.0), 6, 16.0, 0.0085, Vector3.RIGHT, hero.get_parent())
 
 
 ## 7 種鍊金反應總樞紐（僅由長按「引爆彈」觸發；單毒採方案 A：剩餘毒傷瞬爆＋4.0s 脆化 +15%）
@@ -1031,7 +1068,7 @@ func _try_trigger_alchemy_reaction(target_var: Variant) -> void:
 
 	# 7. 毒＋冰＋火（三重）→ 混沌鍊金・煉獄崩解
 	if has_poison and has_ice and has_fire:
-		spawn_temp_vfx_disc(pos, chaos_r, Color(0.95, 0.25, 0.85, 0.84), 0.38)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_alchemy_chaos_1x8.png", pos + Vector3(0.0, 0.95, 0.0), 8, 18.0, 0.0185, Vector3.RIGHT, hero.get_parent())
 		GameEvents.counter_triggered.emit("煉獄崩解 3.2x!!", pos + Vector3(0.0, 2.35, 0.0))
 		var dmg: float = get_hero_base_attack() * data.get_move_mult("chaos_collapse", 3.2)
 		for e in get_enemy_targets():
@@ -1054,7 +1091,7 @@ func _try_trigger_alchemy_reaction(target_var: Variant) -> void:
 
 	# 5. 冰＋火（雙重）→ 熱脹碎裂
 	if has_ice and has_fire:
-		spawn_temp_vfx_disc(pos, blast_r, Color(0.65, 0.90, 1.0, 0.78), 0.30)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_alchemy_frost_fire_1x8.png", pos + Vector3(0.0, 0.95, 0.0), 8, 18.0, 0.016, Vector3.RIGHT, hero.get_parent())
 		GameEvents.counter_triggered.emit("熱脹碎裂 2.2x!", pos + Vector3(0.0, 2.2, 0.0))
 		var dmg: float = get_hero_base_attack() * data.get_move_mult("thermal_shatter", 2.2)
 		var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.PROJECTILE, dmg, data.get_stun_mult("thermal_shatter", 2.0), false, 1.5)
@@ -1069,7 +1106,7 @@ func _try_trigger_alchemy_reaction(target_var: Variant) -> void:
 
 	# 4. 毒＋火（雙重）→ 瘴氣爆燃
 	if has_poison and has_fire:
-		spawn_temp_vfx_disc(pos, blast_r, Color(0.95, 0.45, 0.25, 0.76), 0.30)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_alchemy_poison_fire_1x8.png", pos + Vector3(0.0, 0.95, 0.0), 8, 18.0, 0.016, Vector3.RIGHT, hero.get_parent())
 		GameEvents.counter_triggered.emit("瘴氣爆燃 1.8x!", pos + Vector3(0.0, 2.2, 0.0))
 		_deal_aoe_blast(pos, blast_r, data.get_move_mult("miasma_blast", 1.8), "瘴氣爆燃 1.8x")
 		_spawn_ember_zone(pos)
@@ -1077,7 +1114,7 @@ func _try_trigger_alchemy_reaction(target_var: Variant) -> void:
 
 	# 6. 毒＋冰（雙重）→ 凝霜毒結晶
 	if has_poison and has_ice:
-		spawn_temp_vfx_disc(pos, spread_r, Color(0.55, 0.78, 1.0, 0.68), 0.28)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_alchemy_poison_frost_1x8.png", pos + Vector3(0.0, 0.95, 0.0), 8, 18.0, 0.0165, Vector3.RIGHT, hero.get_parent())
 		GameEvents.counter_triggered.emit("凝霜毒結晶!", pos + Vector3(0.0, 2.2, 0.0))
 		sm.apply_status("freeze", 2.5)
 		_spread_plague(pos, spread_r, "凝霜毒結晶 (擴散中毒+降防)")
@@ -1087,14 +1124,14 @@ func _try_trigger_alchemy_reaction(target_var: Variant) -> void:
 
 	# 3. 火（單一）→ 燃燒爆破
 	if has_fire:
-		spawn_temp_vfx_disc(pos, blast_r, Color(1.0, 0.42, 0.12, 0.76), 0.28)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_alchemy_fire_1x8.png", pos + Vector3(0.0, 0.95, 0.0), 8, 18.0, 0.016, Vector3.RIGHT, hero.get_parent())
 		GameEvents.counter_triggered.emit("燃燒爆破 1.8x!", pos + Vector3(0.0, 2.2, 0.0))
 		_deal_aoe_blast(pos, blast_r, data.get_move_mult("fire_blast", 1.8), "燃燒爆破 1.8x")
 		return
 
 	# 2. 冰（單一）→ 深度凍結
 	if has_ice:
-		spawn_temp_vfx_disc(pos, 1.8, Color(0.35, 0.85, 1.0, 0.72), 0.26)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_alchemy_frost_1x8.png", pos + Vector3(0.0, 0.95, 0.0), 8, 18.0, 0.014, Vector3.RIGHT, hero.get_parent())
 		var froze: bool = sm.apply_status("freeze", 4.0)
 		GameEvents.counter_triggered.emit("深度凍結 4s!" if froze else "冰控遞減免疫", pos + Vector3(0.0, 2.2, 0.0))
 		if target.has_method("set_last_hit_note"):
@@ -1104,7 +1141,7 @@ func _try_trigger_alchemy_reaction(target_var: Variant) -> void:
 	# 1. 毒（單一，方案 A）→ 先立即結算剩餘毒傷（DoT 瞬爆），再附加 4.0s 脆化（brittle +15% 易傷），並已清除毒狀態
 	if has_poison:
 		var brittle_dur: float = data.get_param("poison_brittle_duration", 4.0)
-		spawn_temp_vfx_disc(pos, 2.0, Color(0.75, 0.28, 0.98, 0.78), 0.30)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_alchemy_poison_1x8.png", pos + Vector3(0.0, 0.95, 0.0), 8, 18.0, 0.0145, Vector3.RIGHT, hero.get_parent())
 		var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.PROJECTILE, remaining_poison_dmg, 0.0, false, 0.0)
 		pkt.set_source_position(pos)
 		pkt.causes_hitstun = false
@@ -1138,7 +1175,7 @@ func _spread_plague(center: Vector3, radius: float, tag: String) -> void:
 		if d <= radius + get_target_radius(e):
 			var esm: StatusManager = e.get_node_or_null("StatusManager") as StatusManager
 			if esm != null:
-				esm.apply_status("poison", poison_dur, 2.0)
+				esm.apply_status("poison", poison_dur, 2.0); esm.set_status_applier("poison", true, "ally", "")
 				esm.apply_status("poison_weaken", poison_dur)
 			if e.has_method("set_last_hit_note"):
 				e.call("set_last_hit_note", tag)
@@ -1146,26 +1183,13 @@ func _spread_plague(center: Vector3, radius: float, tag: String) -> void:
 
 func _spawn_ember_zone(center: Vector3) -> void:
 	var r: float = 1.8
-	var disc := MeshInstance3D.new()
-	disc.add_to_group("arena_transient_fx")
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = r
-	cyl.bottom_radius = r
-	cyl.height = 0.04
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.95, 0.42, 0.20, 0.42)
-	cyl.material = mat
-	disc.mesh = cyl
-	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hero.get_parent().add_child(disc)
-	disc.global_position = Vector3(center.x, 0.04, center.z)
+	var ember_dur: float = data.get_param("ember_duration", 2.5)
+	var ember_sp: Sprite3D = CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_fire_ground_loop_1x6.png", Vector3(center.x, 0.08, center.z), 6, 12.0, 0.0155, Vector3.RIGHT, hero.get_parent(), Color.WHITE, true, ember_dur)
 	_active_embers.append({
-		"node": disc,
+		"node": ember_sp,
 		"pos": center,
 		"radius": r,
-		"remaining": data.get_param("ember_duration", 2.5),
+		"remaining": ember_dur,
 		"tick_accum": 0.0,
 	})
 

@@ -1,27 +1,27 @@
 # Tiny Soul — 開發進度存檔（STATUS）
 
-> 最後更新：2026-12-31（**引擎統一鎖定 Godot 4.3**；F5 主角寬幅 `512×320` 動畫驗證 OK［82 組含 24 條第九章 alias、`check_hero_anims.gd` `missing=0`］；新首領石怪／黏液巨人 `P12-11` 技能邏輯與機制驗證通過，待補建模修正與專屬 VFX；完成 `DESIGN.md`／`Tiny_Soul企畫書v1.txt`／`docs/vfx_todo.md`／`docs/ANTIGRAVITY_RULES.md` 全面同步）
+> 最後更新：2026-12-31（**引擎統一鎖定 Godot 4.3**；Phase 3 `P12-08` RTS 指揮實戰化＋手把動態無縫切換已實裝待 F5 簽核；新首領石怪／黏液巨人 `P12-11` 已完成［含 P2 四招外觀與轉場保幀］，剩餘進階 VFX 接線統一列管於 `docs/VFX_TRACKING.md`；已完成 `STATUS.md`／`tasks.json`／`docs/VFX_TRACKING.md` 同步清理）
 
 ## 進度看板（給我看的）
 
 | 階段 | 任務名稱 | 狀態 | 卡點／依賴 |
 | :--- | :--- | :---: | :--- |
+| **Phase 3** | RTS 指揮實戰化（`P12-08`：0.1x 慢動作、`F` 共鳴、`C` 絕對命令、集火敲石） | 🔄進行中 | 已實作並通過無頭驗證，**待 F5 簽核**（見下方簽核表 `P12-08`） |
+| **Phase 3** | 手把控制（Gamepad）＋鍵鼠／手把動態無縫切換＋RTS 虛擬游標磁吸 | 🔄進行中 | 已併入 `P12-08` 實作（`InputDeviceManager`＋全 `InputMap` Action），**待 F5 簽核** |
+| **Phase 5** | 五位武器大師重製（赤鬼／金獅／銀狼／紫荊棘／紅蓮：機制＋高流暢動作集） | ⏳待辦 | 依賴 Phase 4 動作集標準定型 |
+| **Phase 5** | 中篇主線劇情補完（世界觀、武器大師與首領背景連結） | ⏳待辦 | 等你提供關鍵字後一起腦力激盪共創 |
+| **Phase 5** | Grok 自主迭代平衡壓測（對標《魔物獵人：世界》＋《黑帝斯》） | ⏳待辦 | 待 Phase 3～5 系統與內容到位後再做總壓測 |
+| **Phase 5** | 完整關卡迴圈、音效打擊感、存檔／教學／Boss Rush／結算（M-A～M-D）與總驗收（`P12-10`） | ⏳待辦 | 依賴 Phase 3～4 完成 |
 | **Phase 1+2** | 雙模式輸入管線與五大武器技能化重構（`P12-01`～`P12-07`） | ✅完成 | 無（全 5 把武器 F5 實測結案） |
 | **Phase 1+2** | 三測試模式＋獨立浮動測試閥＋MOBA 50/50 與 v5 平衡（`P12-09`） | ✅完成 | 現行數值表統一收斂至 `docs/balance/BALANCE_CURRENT.md`（v5 非首領 12 單位 HP 實裝完成） |
 | **Phase 1+2** | 戰鬥手感、37 條逐格判定表（`hit_frame_pack`）、五大完美機制與 22 軌 SFX | ✅完成 | 37 條 `ATTACK_FRAME_TABLE` 已套用＋王的跳砸第 2 格起跳／第 4 格傷害分離＋專用技能動畫接線，**待 F5 0.25x 驗收** |
-| **Phase 1+2** | 新首領《雙階段石怪／黏液巨人》（`P12-11`：6 招＋可破壞石頭＋5 層獨立計時） | 🔄進行中 | **F5 技能邏輯與機制驗證通過**；待修：**建模／外觀異常**＋**缺少專屬特效素材**（已列管於 `docs/vfx_todo.md`） |
-| **Phase 2+** | Grok 自主迭代平衡壓測（對標《魔物獵人：世界》＋《黑帝斯》） | 🔄進行中 | 外部壓測執行中（含玩家單挑大軍／單挑首領／帶兵打首領） |
-| **Phase 3** | RTS 指揮實戰化（`P12-08`：0.1x 慢動作、`F` 共鳴、`C` 絕對命令、集火敲石） | ⏳待辦 | 待 `P12-11` 新首領與平衡回饋後開工 |
-| **Phase 3** | 手把控制（Gamepad）＋鍵鼠／手把動態無縫切換＋RTS 虛擬游標磁吸 | ⏳待辦 | 輪盤已支援搖桿 `deadzone=0.20`，其餘併入 `P12-08` |
+| **Phase 1+2** | 新首領《雙階段石怪／黏液巨人》（`P12-11`：6 招＋可破壞石頭＋5 層獨立計時） | ✅完成 | 技能邏輯、P2 四招外觀與轉場保幀均已完成；剩餘進階 VFX 接線列管於 `docs/VFX_TRACKING.md` |
 | **Phase 4** | 自動化美術匯入腳本（`tools/import_unit_sheets.py`＋`--hero-wide` 模式） | ✅完成 | 支援標準 `192×192` 與主角 `512×320` 偏左 Pivot 批次匯入 |
 | **Phase 4** | 11 隻單位 LoL 級多幀動作集替換（我方／隨從 5 ＋ 腐化怪 6，含 `enemy_wolf_2`） | ✅完成 | 44 條已匯入並修復聖盾近衛／祈光教士舊路徑；已套用全單位體型階級表 |
-| **Phase 4** | 雙階段石怪／黏液巨人＋石頭 3 態正式美術（見 `docs/grok_boss_stone_slime_brief.md`） | ✅完成 | 13 條首領動作＋2 條石頭 3 態已匯入 `assets/units/boss_stone_slime/` 並對接 |
+| **Phase 4** | 雙階段石怪／黏液巨人＋石頭 3 態正式美術（見 `docs/grok_boss_stone_slime_brief.md`） | ✅完成 | 17 條首領動作（含 P2 四招）＋2 條石頭 3 態已匯入 `assets/units/boss_stone_slime/` 並對接 |
 | **Phase 4** | 武器切換輪盤、5 武器專屬 HUD 與 15 技能圖示（`batch1_wheel` / `batch2_hud` / `batch3_skills`） | ✅完成 | 33 張全數去背實裝完成（`RadialWeaponWheel` 旋轉高亮＋`BattleUI` 5 武器 14 張動態 HUD） |
 | **Phase 4** | 主角 LoL 級寬幅 `512×320` 動作集＋五大武器「視覺延伸 vs. Hitbox 距離」校準 | ✅完成 | **F5 實測驗證 OK**；共載入 **82 組**動畫（含 24 條第九章 alias、`check_hero_anims.gd` `missing=0`、`x=160` 偏左 Pivot、`1.58x` 體型）；待補幀需求見 `docs/hero_wide_frame_request.md` |
 | **Phase 4** | 橢圓皇家競技場場景（`TinySoul_Environment_Kit` 126 張＋`FIX_PLACEMENT.md` 14 項全修正） | ✅完成 | `arena_validator.gd` 實測 **`ERROR=0 WARN=0`**（舊草地隱藏、沙地繞序、雙排牆頂動態觀眾、14 道具剛體/導航障礙、3 門/4 旗/6 火把/7 貼花/前景 `layer=0`），**待 F5 跑圈驗收** |
-| **Phase 5** | 五位武器大師重製（赤鬼／金獅／銀狼／紫荊棘／紅蓮：機制＋高流暢動作集） | ⏳待辦 | 依賴 Phase 4 動作集標準定型 |
-| **Phase 5** | 中篇主線劇情補完（世界觀、武器大師與首領背景連結） | ⏳待辦 | 等你提供關鍵字後一起腦力激盪共創 |
-| **Phase 5** | 完整關卡迴圈、音效打擊感、存檔／教學／Boss Rush／結算（M-A～M-D）與總驗收（`P12-10`） | ⏳待辦 | 依賴 Phase 3～4 完成 |
 
 ## 簽核表（並行基建批次驗收）
 
@@ -37,6 +37,28 @@
 | **VFX-03** | 動作接線 | **F04 + 接線 #5/#6/#7/#8/#10**：武士刀 1/2/3 段切 `attack/attack2/attack3`、E 飛梭改播 `katana_shuttle_slash`、權杖 1/2/3 段切段、細劍 R 改播 `rapier_shadow_waltz`、村民撲擊修正 `attack2` 缺名 | F5 切武士刀／權杖連砍確認三段不同動作，施放武士刀 E 與細劍 R 確認播專屬技能動作 | 待簽核 |
 | **VFX-04** | Sprite 接線 | **F10 + F11 + 接線 #14/#15**：首領受擊補命中火花、`PARRY!` 加大亮金描邊、`AiProjectile` 5 種投射物與命中改用 `gapfill` sprite、`SlimePool` 改用 `vfx_slime_splat_1x6`、`DestructibleStone` 落地塵與警示脈衝 sprite | F5 實測打首領有火花、弓箭/法球/骨刺皆為像素精靈圖且命中爆散、黏液池與石頭落地顯示 sprite | 待簽核 |
 | **VFX-05** | 文件同步 | 以 `docs/VFX_TRACKING.md` 取代 `docs/vfx_todo.md`（csv/json 放 `docs/`），更新 `docs/animation_request_list.md` 第五節為「特效統一用 Sprite」 | 檢視 `docs/VFX_TRACKING.md` 與 `docs/animation_request_list.md` 第五節 | 待簽核 |
+| **WL6-7** | 戰鬥紀錄 | 首領模式 Telemetry 補強（不改數值）：P1/P2 分段傷與 `p2_duration_sec`、`hero_dmg_by_source`、`minion_dmg_by_unit`、`hero_dps`／`minion_dps`／`hero_uptime_pct`、`boss_heal_total` 與 `>10%` `warn,damage_mismatch` 校驗、HUD 與 CSV 單一資料來源對齊 | F5 進首領模式（S4）打完一場 → 對照畫面摘要與 `user://boss_mode_logs/*.csv` 的主角傷／小兵傷／DPS／在場率完全一致 | 待簽核 |
+| **VFX-06** | 首領 P2 外觀 | 匯入 `p2_slam`/`p2_throw`/`p2_leap`/`p2_roar`（4608×480, 6f @10fps, 不循環）並註冊至 `tiny_swords_sprite_factory.gd`；`ai_unit.gd` 新增 `_phase_anim()`（P2 絕不退回 P1 或 `p2_devour`）、`_play_sprite_anim()` 與 `_resolve_attack_anim_name()` 串接，並修正 `switch_stone_slime_to_phase2_visual()` 出招中途轉階保留幀號／暫停／`speed_scale`；同步更新 `docs/VFX_TRACKING.md` 已修項目為 ✅ | F5 進首領模式將石怪打入 P2（含出招中途壓血轉階），確認 P1 四招為石巨人、P2 四招／普攻／蓄力停格全程為黏液巨人且判定與跳砸時機不變 | 待簽核 |
+| **ACT-01** | 手感 | Action：黑帝斯式長距爆發翻滾（`5.2m` / `0.45s` Ease-Out 80%+20% 曲線 / `0.30s` 無敵 / `Dust_01.png` 塵煙＋4 殘影） | F5 測試衝刺距離、爆發感、無敵與 airwall 阻擋（並確認十字弓翻滾裝填窗 `0.25s～0.50s` 是否需前移） | 待簽核 |
+| **P12-08** | RTS／手把 | Phase 3 RTS 指揮實戰化（`Shift` 0.1x Unscaled、`F` 5 兵種共鳴點地施放／右鍵取消、`C` 15m/8s 絕對命令與左鍵集火含 `DestructibleStone`、選中光環／目標連線、`Q/E/R` 預留格）＋手把控制動態無縫切換（`InputDeviceManager` `deadzone=0.20`、UI 鍵帽動態切換、RTS 虛擬游標＋石頭／首領磁吸） | F5 依回報之 RTS 與手把驗收步驟實測共鳴施放／取消、絕對命令與集火拆石、以及鍵鼠↔手把切換與鍵帽更新 | 待簽核 |
+| **VFX-07** | Sprite 接線 | 依 `docs/VFX_TRACKING.md` 接線主角 **#0 武士刀** 現成 `assets/vfx/gapfill/` 素材（V005～V013：劍切塵土、氣刃環繞、飛燕斬飛行半月氣刃、居合閃光等），移除對應純色 Mesh／圓盤／beam 暫代 | F5 切武士刀依序施放 RMB／Q／E／R，確認顯示 sprite 序列幀特效且無純色方塊／圓盤殘留，並觀察氣刃層數環繞顯示 | 待簽核 |
+| **VFX-08** | Sprite 接線 | 依 `docs/VFX_TRACKING.md` 接線主角 **#1 權杖+盾與雙隨從** 現成 `gapfill/` 素材（V015～V022：舉盾聖光護罩、精準格擋環波、常規格擋護罩、近衛跳砸／嘲諷標記、教士雙子聖域、天降審判光柱、聖光化身光環），並修正近衛 `leap_slam` 與教士 `cast_aura` 載入新版橫條 | F5 切權杖+盾依序測 RMB／Q／E／R 與聖光化身，確認護罩、光環、光柱與隨從動作皆為 sprite 動畫，無純色 Torus／disc 暫代 | 待簽核 |
+| **VFX-09** | Sprite 接線 | 依 `docs/VFX_TRACKING.md` 接線主角 **#2 長矛** 現成 `gapfill/` 素材（V023～V030：節拍火花、柄擊衝擊、裂空矛氣、遊龍突進塵土、旋風大風車環繞），移除對應純色 beam／扇形／disc 暫代 | F5 切長矛測 LMB 1～3 拍、RMB／Q／E／R，確認矛尖火花、矛氣、衝刺塵煙與旋風皆顯示 sprite 特效 | 待簽核 |
+| **VFX-10** | Sprite 接線 | 依 `docs/VFX_TRACKING.md` 接線主角 **#3 十字弓** 現成 `gapfill/` 素材（V031～V041、V043：弩箭、霰彈寬錐白煙、7 種鍊金反應爆破與餘燼、火／毒／冰藥瓶飛行與爆散、切瓶小特效），並修正弩箭命中火花路徑 | F5 切十字弓測貫穿／霰彈、拋火毒冰瓶與長按瞄準引爆 7 種反應，確認投射物、落地爆散與命中火花皆為 sprite | 待簽核 |
+| **VFX-11** | Sprite 接線 | 依 `docs/VFX_TRACKING.md` 接線主角 **#4 細劍+盾槍** 現成 `gapfill/` 素材（V046～V052：前刺火花、穿身塵土／暗影斬痕、煙霧圈 loop、響指爆破），移除對應純色 Cylinder／Torus／beam 暫代 | F5 切細劍+盾槍測 LMB 點按／長按、RMB 招架落地迷你黑煙、Q 煙霧彈、E 響指爆破、R 暗影圓舞曲，確認煙霧與爆破皆為 sprite | 待簽核 |
+| **INF-06** | 輸入稽核 | 掃描 `scripts/` 與 `ui/` 全目錄：已將 `hero_controller.gd:712`（放置模式退出）與 `pause_menu.gd:33`（暫停選單）之 `KEY_ESCAPE` 改為 `ui_cancel` Action；戰鬥流程 **0 殘留寫死 `KEY_*`**（僅留開發用 `F1/F2/Tab` 與離線預覽腳本） | 檢視稽核清單；F5 確認 `ESC`（或手把 `B`/`Start`）可開關暫停選單與退出放置模式，鍵盤操作不變 | 待簽核 |
+| **INF-07** | 效能優化 | 針對 50v50／60 隻混戰熱點實作 3 組物件池：`FloatingTextLayer` Label 池（上限 96）、`CombatJuice` Sprite3D VFX 池（上限 64）、`AiProjectile` 投射物池（上限 48，重複利用 `_anim_sprite` 零子節點重配），不改動任何戰鬥數值 | 終端機執行 `Godot_v4.3_console.exe --headless --path . --script res://tools/perf_stress_test.gd` 對照優化前後數據，並於 F5 觀察混戰跳字／投射物／火花無殘影 | 待簽核 |
+| **INF-08** | 存檔框架 | 建立 M-A 本機進度存檔底層框架 `SaveManager`（`scripts/autoload/save_manager.gd`，寫入 `user://save.json`＋寫前備份 `.bak`＋暫存檔驗證＋`schema_version = 1`＋損毀自動回退備份），與 `user://settings.cfg` 完全隔離 | 已通過 `test_inf_batch.gd`（寫入／讀取／主檔損毀回退 `.bak`／雙損毀安全預設全過），不影響 `settings.cfg` | 待簽核 |
+| **INF-09** | 數據收集 | 建立 M-D 戰後結算統計資料收集層 `BattleStatsCollector`（掛載於 `ArenaManager.battle_stats`），監聽 `GameEvents` 累計單場 DPS、承傷、反制成功次數、敲石數、擊殺數與通關時間，並發送 `GameEvents.battle_stats_finalized`（未實作評級公式與結算 UI） | F5 打完一場首領或陣列戰鬥，確認 Console 印出 `[BattleStats]` 摘要且與實際戰鬥紀錄一致 | 待簽核 |
+| **DOC-01** | 文件稽核 | 已清除 `DESIGN.md`（L34／L115）最後 2 處 `docs/vfx_todo.md` 殘留引用並同步作廢「程式生成暫代」舊說法；盤點尚未匯入 repo 的美術目錄（`enemy_attack_vfx/` 未在專案內、`_assets_unused/角色立繪_小人圖/`）與 `docs/VFX_TRACKING.md` 8 項 `🔴` 缺件清單 | 檢視 `DESIGN.md`／`STATUS.md`／`tasks.json` 無殘留 `vfx_todo.md` 死連結，並通過 `tools/run_regression_checks.ps1` 3/3 `[PASS]` | 待簽核 |
+| **RTS-v5.1** | RTS 共鳴 | **RTS 共鳴策略 v5.1**：6 格順時針輪盤（槍 30 `◎`／弓 30 `◯`／聖焰法師 45 `◯`／盾 45 `⟶`／騎 45 `⟶`／刺 45 `◎`）、極簡 4 元素格＋中心單行加成＋底部極簡 HUD 瞄準條；統一防二次方膨脹疊加（`k=min(max(N-1,0),4)` 最高 `140%` 均分，排除死亡／`DISABLED`、`N==0` 鎖死）；2-step 路徑預覽與 `rts_cancel` 逐層退回（`②→①→退出` 不扣共鳴）；聖焰噴柱 `4.0m` 圓內追蹤與盾陣減傷 `60%` 硬上限；補登 2 項缺圖至 `docs/VFX_TRACKING.md` | F5 進場切 `Shift` 進入 RTS `0.1x` → 長按 `F` 測 6 格輪盤（含 `N=0` 鎖死與 `N>=5` 金框 `+40%`）、3 種操作模式（◎/◯/⟶ 兩段預覽）、`rts_cancel` 逐層退回不扣共鳴、6 兵種實戰施放與 `3/3` 回歸測試通過 | 待簽核 |
+| **RTS-MAG-01** | RTS 魔法／手把 | **RTS 主動魔法 Q/E/R v1.1 ＋ Xbox 手把全按鍵映射定案**：① `project.godot`／`InputDeviceManager`／`HeroController`／`RadialWeaponWheel`／`PauseMenu` 全套 Xbox 鍵位對齊（移除舊 `A→rts_confirm`/`B→rts_cancel`、`RT` 閾值 `0.5`＋hysteresis edge-trigger、`RB+左蘑菇頭` 攔截移動改選格、`R3` `lock_target`、`View` 切 RTS、`Menu` `pause`、雙向互斥與戰鬥焦點隔離）；② RTS 主動魔法 `Q` 戰場號令（`6m/6s/50s` +25% 移攻速＋鎖 1 HP）、`E` 治癒之泉（`5.5m/4s/30s` 專屬 `20%` 護盾＋8 跳 `+3.75%` 第 8 跳後清盾）、`R` 時間凝滯（`5m/45s` 獨立 `time_stasis` 敵 3s/王 2s/倒數石暫停 3s＋首領轉階保護）；空放防呆、CD 不清 `F` 瞄準、`0.25s` Unscaled `0.05x` 純 Sprite 演出；補登 3 項魔法缺圖至 `docs/VFX_TRACKING.md` | F5 進 RTS `0.1x` 依序測 `Q/E/R`（含空放不扣 CD、CD 中按不取消 `F`、重按取消／跨鍵切換、0.25s 0.05x 演出、鎖 1 HP／護盾順序／王延後轉階／倒數石暫停），並接 Xbox 手把測全按鍵與 `RB+左搖桿`／`RT` 單層取消 | 待簽核 |
+| **GAUNTLET-v1.1** | 10 關闖關／遙測 | **競技場 Demo 10 關測試闖關模式＋CSV Telemetry v1.1**：① `ArenaManager.TestMode.GAUNTLET` 與 F1 選關／重試／自訂陣容（`1/3` 點計費、`is_custom_lineup`）／`ignore_hero_death`（第 1 關 0 兵仍判負）／`p2_reinforce_delay_sec`（乘算 `time_scale` 且重試切關自動取消）；② 第 4/7/9 關敵方人類軍陣營與碰撞層反轉（暗紫紅描邊＋紅血條）與全 6 兵種角色對稱索敵；③ 第 10 關 `10` 隻截斷（先槍後弓）＋ P2 單次援軍豁免上限不重置 `25s`；④ `ArenaStageTelemetry` 寫出 `user://arena_logs/stage<N>_<weapon>_<ts>.csv`（排除 overkill 含護盾、meta/config/result＋5 張固定 Header 明細表） | F5 展開 F1 切「10關闖關」→ 測第 1 關開啟「主角陣亡不判負」陣亡仍判 `DEFEAT`、第 4/7/9 關敵方人類軍紫紅描邊與反轉索敵、第 5 關通關檢查 `user://arena_logs/` CSV、第 10 關設 P2 延遲後重試確認無殘留刷兵 | 待簽核 |
+| **VFX-12** | enemy_attack／三輪修正 | **enemy_attack 6 貼圖匯入＋第三輪實測修正**：① 解壓並以 Lossless/Nearest 匯入 6 張 PNG 至 `assets/vfx/enemy_attack/`，`CombatJuice` 補齊 `timing_ring_yellow`（取代純色 Torus，紅版染紅）、`boss_slam_arc_yellow`、`boss_slam_heavy_red`、`plant_whip_yellow` 4 組 slot；② 首領 P1→P2 出招中改設 `_pending_shatter` 待該招結束/中斷再播完整 `phase2_shatter`（播期間 `is_busy=true` 鎖移動與出招）；③ `SlimePool` 改 12fps 播一次 frame 0→5 停末格＋最後 0.3s 淡出；④ `DestructibleStone` 空中 `render_priority=20` / `sorting_offset=4.0` 蓋過小兵、落地恢復；⑤ `AIUnit` 改前後幀位置差驅動 `run` 防滑行、`_die()` 依 `die` 幀數/fps 播完再淡出；同步 `VFX_TRACKING.md/.csv/.json` 並重算總計 | F5 進首領模式與一般戰鬥：確認敵方普攻黃、首領不可格擋紅、時機圈與植物鞭擊皆為 sprite；吼叫中打進 P2 會等吼完播完整崩解；黏液池攤開一次且末 0.3s 淡出；落石蓋在小兵上方；小兵走路不滑行且死亡播完才淡出 | 待簽核 |
+| **QA-FIX-01** | 結算／遙測／同步 | **本輪 QA 邏輯 bug 修正與文件小同步**：① `ai_unit.gd` `_on_dot_tick` 改先扣 `magic_spring_shield` 再扣 HP（遵守 `battle_frenzy` 鎖 1 HP）並改讀 `StatusManager.get_status_applier()` 分帳（同步補齊 `weapon_crossbow.gd` 與 `ground_aoe_warning.gd` 施放者標記）；② `ai_unit.gd` 直傷 `effective_dmg` 改採 `absorbed + maxf(0.0, prev_hp - current_hp)` 消除鎖 1 HP 邊界多計；③ `arena_stage_telemetry.gd` 新增 `env_dmg_dealt` 收納無施放者／孤兒投射物對敵傷，確保不漏計；④ `arena_manager.gd` 檔名 `weapon` 欄位改取武器 `.tres` 檔名（全 ASCII，如 `katana`）；⑤ `ai_unit.gd` 補齊敵方 `ally_holy_mage` rank 1 納入 `ArenaManager.hero`，並移除 `enemy_lancer` 寫死 `unit_id` 後備條件改用 `(cud.faction != data.faction) and cud.is_ranged`；⑥ `docs/VFX_TRACKING.md/.csv/.json` 同步 V129 為 `✅`（`✅ 33 / 🟡 10 / 🔴 8 / ⚠️ 88 / 合計 139`，未動 `.translation`） | 執行 `tools/run_regression_checks.ps1` 確認 3/3 `[PASS]`；無頭探針驗證 DoT 護盾與歸屬、鎖 1 HP 邊界、`stage7` `spawned - died == ally_alive_end` 與 `stage10` P2 援軍獨立記錄 `"P2"` 豁免上限 | 已簽核 |
+| **WOLF-01** | 敵方單位重做 | **腐化狼（`enemy_wolf`）技能與定位重做（Rev R2 97% PASS）**：① 基礎移速 `3.5 → 5.25 m/s`（`1.5×`，`Run` 動畫 `speed_scale` 連動實速）；② `basic_claw` 改單體近戰並移除 `_spawn_wolf_cleave_vfx()` 7 段方塊改接 `vfx_enemy_slash_yellow` sprite；③ 新增「指定飛撲（`wolf_pounce`）」取代 `wolf_shuttle_slash`（`2.0～7.0m`、CD `6.0s`、優先鎖 AI 遠程不含主角、前搖 `0.50s` 黃色時機圈／小圓預警與全程霸體、前搖斷 CD `1.0s`／滯空斷 CD `6.0s`、起跳鎖點上限 `8.0m` 跨排躍撲、撞牆仍觸發 `2.0m` AOE `2.2x`、PARRY/看破取消全 AOE、翻滾閃避、流血 DoT `1.2x/3.0s` 2 層獨立計時覆蓋最短剩餘層＋僵直 `0.4s`＋緩速 `30%/2.0s` 僅非玩家有效）；④ `ArenaStageTelemetry` 新增 `wolf_pounce_casts`、`wolf_pounce_hits`、`bleed_dmg_total` 並同步 `DESIGN.md`／`Tiny_Soul企畫書v1.txt`／`docs/VFX_TRACKING.md`（V092/V093） | F5 進第 6 關或放置腐化狼＋我方弓兵／盾兵：確認移速與跑步協調、普攻僅打單體黃色揮砍、飛撲越過盾兵撲弓兵、翻滾可閃、PARRY 可取消全 AOE、流血／僵直／緩速與 CSV 3 新欄皆正常 | 待簽核 |
+| **WOLF-02** | 敵方強化／關卡 | **腐化狼切排續航與防風箏強化（Rev R2 98% PASS）＋第 6 關陣容更新**：① 獵殺遠程增傷 `×1.8`（`basic_claw` 與 `wolf_pounce` 落地／撞牆 AOE 對敵對非主角 `is_ranged` 直傷 ×1.8，近戰／主角／DoT 不吃）；② `basic_claw` 鎖定短突進（`0.0～0.16s` 瞄準＋`0.16～0.32s` 等速 `7.5 m/s` 突進上限 `1.2m`，撞單位／正面牆／目標死即停，起手貼臉 `0m`，平行貼牆不誤停，無霸體）；③ 噬血續航 Option A（**限敵對非主角 `is_ranged`** 實扣 HP 回 `3%` `effective_max_hp`，飛撲上限 3 人次 `9%`／普攻 1 人次 `3%`；命中近戰／主角／護盾全吸／鎖 1 HP 扣 0／無敵／PARRY 皆不回血；擊殺敵對非主角遠程額外回 `20%`，多狼流血僅致命一跳 applier 得 `20%`）；④ CSV 新增 `wolf_lifesteal_heal`（`%.1f`）並修正 `_on_dot_tick` DoT 擊殺歸屬計入 `unit_stats.kills`；⑤ 第 6 關更新為我方 `5 槍＋3 弓＋1 盾`（11 點）vs 敵方 `8 村民＋3 植物＋2 狼＋1 術士`（14 隻），同步 `DESIGN.md` 與 `Tiny_Soul企畫書v1.txt` | F5 進第 6 關測新陣容（5 槍 3 弓 1 盾 vs 8 村 3 植 2 狼 1 術），觀察狼普攻小步貼近咬弓手、僅咬遠程回血（打盾兵／槍兵／主角 0 回血）、以及 `user://arena_logs/` CSV 出現 `wolf_lifesteal_heal` 與 `enemy_wolf` 完整 `kills` | 已簽核 |
+| **BAL-HP2-01** | 平衡基準升格 | **全 14 種非玩家單位基礎 `HP × 2`、`enemy_wolf` 基礎 `ATK × 2`（`9.5 → 19.0`）正式寫入 `.tres`**：① 我方 6 種＋敵方 6 種＋首領 2 隻（`boss_warden` `4800`、`boss_stone_slime` `5200`）全部於 `resources/units/*.tres` 翻倍，主角 `hero` 維持 `900` 不變；② F1／F2 數值調整閥全 15 列預設鎖定 `100%` 防重複倍率；③ `boss_stone_slime` P1→P2 轉階依 `effective_max_hp * 0.5` 自動於 `2600` 觸發；④ 同步更新 `Tiny_Soul企畫書v1.txt` §6.1 與 `DESIGN.md` §6.5 | F5 開啟 F2 數值調整閥確認全 15 列預設 `100%`；實測 Stage 6 確認 `enemy_wolf ×2` 總血量 `540.0`、`ally_archer ×3` 總血量 `585.0`（`195 × 3`），以及首領石怪於 `2600 HP`（50%）觸發 P2 轉階 | 待簽核 |
 
 ### 本次進度變更紀錄（2026-12-30 ～ 2026-12-31）
 - **✅ 12/31 下午整理（接手盤點與 F5 驗收收尾）**：
@@ -44,8 +66,8 @@
   - **引擎版本定案為 Godot 4.3**（取代 4.7.2／4.8，寫入企劃書與 `docs/ANTIGRAVITY_RULES.md`，嚴禁再混用版本造成類別快取失效）；已清除 37 個 4.8 殘留 `.uid` 檔。
   - **根目錄原始素材歸檔**：建立 `_assets_used/`（10 項已匯入原始素材包與 `.zip`）與 `_assets_unused/`（`角色立繪_小人圖/`、`立繪範例.png`），兩資料夾皆置入 `.gdignore`，`res://assets/` 維持原位不動，並同步更新 `.gitignore`、`tools/import_master_pack.py` 與企劃書路徑。
   - **主角動畫 F5 驗證 OK**：寬幅 `512×320` 圖組補齊第九章正式名稱 alias（`HERO_CH9_ALIASES`，共 24 條，含 `rts_command`／`magic_1~3` 預留），總載入 **82 組**、缺名改為 `push_warning`；硬檢查 `tools/check_hero_anims.gd` 實測 `required=59, missing=0`；待補幀需求單 [docs/hero_wide_frame_request.md](docs/hero_wide_frame_request.md)（P0 4 條／P1 8 條／預留 3 條）。
-  - **石頭巨人首領（`P12-11`）F5 機制驗收通過**：6 招技能邏輯、可破壞石頭雙向結算與 5 層獨立計時均正常；已將**建模／外觀異常**與**缺少特效素材清單**列管至本檔與 [docs/vfx_todo.md](docs/vfx_todo.md)。
-  - **文件全面同步**：同步 `DESIGN.md`、`Tiny_Soul企畫書v1.txt`、`docs/ANTIGRAVITY_RULES.md`、`docs/vfx_todo.md`、`tasks.json`（含數值調整閥現行規格：**15 列［主角＋14 種 AI 單位］、`25%～300%`、每格 `5%`**）。
+  - **石頭巨人首領（`P12-11`）已完成**：6 招技能邏輯、可破壞石頭雙向結算、5 層獨立計時與 P2 四招外觀／轉場保幀均已完成；剩餘進階 VFX 接線列管於 [docs/VFX_TRACKING.md](docs/VFX_TRACKING.md)。
+  - **文件全面同步**：同步 `DESIGN.md`、`Tiny_Soul企畫書v1.txt`、`docs/ANTIGRAVITY_RULES.md`、`docs/VFX_TRACKING.md`、`tasks.json`（含數值調整閥現行規格：**15 列［主角＋14 種 AI 單位］、`25%～300%`、每格 `5%`**）。
 - **✅ 美術匯入與管線**：
   - 11 隻單位（我方 5＋腐化怪 6，含新版狼 `enemy_wolf_2`）44 條 LoL 級多幀動作集去背匯入；修復聖盾近衛／祈光教士誤讀舊 `*_frames.tres` 路徑改載入新版像素動作集。
   - 雙階段石怪／黏液巨人 13 條動作＋可破壞石頭 3 態 2 條去背匯入並對接階段轉換與技能動畫。
@@ -67,7 +89,7 @@
 
 ## 已完成且可沿用之底層系統（Phase 1 Step 1～5）
 - **競技場與 2.5D 基礎（Step 1）**：標準目錄、`40m × 40m` 真 3D 競技場（草地、空氣牆、場內 `NavigationRegion3D`、牆外樹石 `hframes=8` + `BILLBOARD_FIXED_Y`）、50° 斜角跟隨鏡頭、主角 `protagonist_frames.tres`（39 組動畫）與 `Plane(Vector3.UP, 0.9)` 瞄準。
-- **共用戰鬥管線與生存機制（Step 2）**：`DamagePacket`（水平來源反推擊退）、`StatusManager`（`0.5s` 週期、冰火共存／友軍冰解燃、`8.0s` 冰控遞減、`3.0s` 鍊金反應冷卻、臨時 `modulate` 疊色＋`docs/vfx_todo.md`）、`StunComponent`（**20% Max HP 門檻、每秒自動衰減 2%、三層防連控：`4.0s` 暈眩免疫期／暈眩中不預先累暈／Tier 1 小兵 `0.5x` 削韌**）、耐力負債出招、閃避無敵幀、恢復藥劑與共鳴槽。
+- **共用戰鬥管線與生存機制（Step 2）**：`DamagePacket`（水平來源反推擊退）、`StatusManager`（`0.5s` 週期、冰火共存／友軍冰解燃、`8.0s` 冰控遞減、`3.0s` 鍊金反應冷卻、臨時 `modulate` 疊色＋`docs/VFX_TRACKING.md`）、`StunComponent`（**20% Max HP 門檻、每秒自動衰減 2%、三層防連控：`4.0s` 暈眩免疫期／暈眩中不預先累暈／Tier 1 小兵 `0.5x` 削韌**）、耐力負債出招、閃避無敵幀、恢復藥劑與共鳴槽。
 - **12 種 AI 單位與戰場物理（Step 4～5）**：
   - **物理碰撞等級（`P1-S5-07`）**：`玩家 (4) > 首領 (3) > 特種兵 (2) > 小兵 (1)`，`ArenaManager.resolve_tier_push()` + 分層 RVO。
   - **正式基礎 HP 定案（`P1-S5-13`）**：小兵 `100%`（120/100/100/140）、特種兵 `250%`（600/500/350/650/400/350/400）、首領 `2400 HP`（半血狂暴 `<= 1200`）、玩家 `900 HP`（耐力 `100`）。
@@ -129,4 +151,4 @@
    - 接著正式進入 **`P12-08`：RTS 指揮實戰化＋手把輸入整合**（`0.1x` 戰術慢動作與 Unscaled 對齊、`F` 5 兵種共鳴策略點地施放＋`C` 3 格絕對命令／集火含優先敲碎場上石頭、選中光環與目標線視覺回饋、`Q/E/R` 獨立 CD 預留格，以及**手把（Gamepad）控制與鍵鼠／手把動態無縫切換**［`deadzone = 0.2` 自動切換、UI 鍵帽動態切換、RTS `Unscaled` 虛擬游標＋石頭／首領目標磁吸，所有輸入嚴格走 Godot `InputMap` Action 禁止寫死 Keycode］）。
    - 完成 `P12-08` 後執行 **`P12-10`：Phase 1+2 全專案總驗收**，並於 Grok 動態素材到位後展開 Phase 4 批次匯入與主角／武器大師重製。
 3. **長期素材待補**：
-   - P1/P2 主角普攻與副技能補幀素材，以及 `docs/vfx_todo.md` 特效待辦。
+   - P1/P2 主角普攻與副技能補幀素材，以及 `docs/VFX_TRACKING.md` 特效待辦。

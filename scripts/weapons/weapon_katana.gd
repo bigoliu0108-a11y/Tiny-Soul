@@ -56,6 +56,8 @@ var _shuttle_resonance_awarded: bool = false
 var _shuttle_arrow_root: Node3D = null
 var _shuttle_shaft_mesh: MeshInstance3D = null
 var _shuttle_head_mesh: MeshInstance3D = null
+var _qi_orbit_sprite: Sprite3D = null
+var _qi_orbit_elapsed: float = 0.0
 var _shuttle_arrow_mat: StandardMaterial3D = null
 
 ## R 居合單體斬與看破歸鞘斬
@@ -107,6 +109,9 @@ func on_unequip() -> void:
 	# 透過 F 切離武士刀強制清空氣刃（企劃書 5.1 節）
 	qi_blade_stacks = 0
 	qi_blade_timer = 0.0
+	if is_instance_valid(_qi_orbit_sprite):
+		_qi_orbit_sprite.queue_free()
+		_qi_orbit_sprite = null
 	_clear_all_flying_waves()
 	super.on_unequip()
 
@@ -267,6 +272,7 @@ func _try_start_foresight_cut() -> void:
 	_foresight_consumed = false
 	_foresight_source_move = "foresight_cut"
 	start_action("foresight_cut", &"katana_foresight_cut", dur, true, false)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_dust_dash_1x6.png", hero.global_position - _move_dir_locked * 0.35 + Vector3(0.0, 0.35, 0.0), 6, 18.0, 0.0085, _move_dir_locked, hero.get_parent())
 
 
 ## Q：飛燕斬（CD 4.0s / 耐力 15.0；氣刃 >= 1 免 CD 免耐並每層 +1 道飛行斬擊）
@@ -462,6 +468,7 @@ func _tick_weapon(delta: float, unscaled_dt: float) -> void:
 		if qi_blade_timer <= 0.0:
 			qi_blade_stacks = 0
 			qi_blade_timer = 0.0
+	_update_qi_orbit_vfx(delta)
 
 	# 看破判定窗採真實時間（不乘 Engine.time_scale）
 	if _foresight_window_timer > 0.0:
@@ -572,15 +579,28 @@ func _spawn_swallow_wave(remaining_idx: int) -> void:
 		spread_angle = deg_to_rad(3.5 if (remaining_idx % 2 == 0) else -3.5)
 	var dir: Vector3 = _move_dir_locked.rotated(Vector3.UP, spread_angle).normalized()
 
-	var mesh_inst := MeshInstance3D.new()
-	mesh_inst.mesh = _build_swallow_crescent_mesh(half_width, arc_depth)
-	mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh_inst.add_to_group("arena_transient_fx")
-	hero.get_parent().add_child(mesh_inst)
+	var wave_sp := Sprite3D.new()
+	var wtex: Texture2D = load("res://assets/vfx/gapfill/vfx_katana_flying_slash_1x4.png") as Texture2D
+	if wtex != null:
+		wave_sp.texture = wtex
+		wave_sp.hframes = 4
+		wave_sp.vframes = 1
+		wave_sp.frame = 0
+		wave_sp.pixel_size = 0.0145
+		wave_sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		wave_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		wave_sp.shaded = false
+		wave_sp.transparent = true
+		wave_sp.no_depth_test = true
+		wave_sp.render_priority = 42
+		wave_sp.flip_h = dir.x < -0.01
+		wave_sp.modulate = Color(1.15, 1.05, 0.85, 0.96)
+	wave_sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wave_sp.add_to_group("arena_transient_fx")
+	hero.get_parent().add_child(wave_sp)
 
 	var start_pos := Vector3(hero.global_position.x, 0.85, hero.global_position.z) + dir * 0.65
-	mesh_inst.global_position = start_pos
-	mesh_inst.rotation.y = atan2(dir.x, dir.z)
+	wave_sp.global_position = start_pos
 
 	_active_waves.append({
 		"pos": start_pos,
@@ -591,7 +611,8 @@ func _spawn_swallow_wave(remaining_idx: int) -> void:
 		"half_width": half_width,
 		"arc_depth": arc_depth,
 		"hit_targets": [],  # 每道斬波完全獨立的去重名單
-		"mesh": mesh_inst,
+		"mesh": wave_sp,
+		"anim_t": 0.0,
 		"dmg": get_hero_base_attack() * data.get_move_mult("swallow_slash", 0.8),
 	})
 
@@ -654,6 +675,10 @@ func _tick_flying_waves(delta: float) -> void:
 		var mesh_node: Variant = w["mesh"]
 		if mesh_node != null and is_instance_valid(mesh_node):
 			(mesh_node as Node3D).global_position = new_p
+			if mesh_node is Sprite3D:
+				var at: float = float(w.get("anim_t", 0.0)) + delta
+				w["anim_t"] = at
+				(mesh_node as Sprite3D).frame = int(at * 16.0) % 4
 
 		var wave_hits: Array = w["hit_targets"] as Array
 		var half_w: float = float(w["half_width"])
@@ -704,6 +729,41 @@ func _clear_all_flying_waves() -> void:
 	_active_waves.clear()
 
 
+## V013 氣刃層數周身環繞 Sprite3D（1～3 層逐級增亮與縮放，0 層自動隱藏）
+func _update_qi_orbit_vfx(delta: float) -> void:
+	if qi_blade_stacks <= 0 or not is_instance_valid(hero):
+		if is_instance_valid(_qi_orbit_sprite):
+			_qi_orbit_sprite.visible = false
+		return
+	if not is_instance_valid(_qi_orbit_sprite):
+		var tex: Texture2D = load("res://assets/vfx/gapfill/vfx_katana_qi_blade_orbit_loop_1x6.png") as Texture2D
+		if tex == null:
+			return
+		_qi_orbit_sprite = Sprite3D.new()
+		_qi_orbit_sprite.name = "KatanaQiOrbitVFX"
+		_qi_orbit_sprite.texture = tex
+		_qi_orbit_sprite.hframes = 6
+		_qi_orbit_sprite.vframes = 1
+		_qi_orbit_sprite.pixel_size = 0.011
+		_qi_orbit_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_qi_orbit_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_qi_orbit_sprite.shaded = false
+		_qi_orbit_sprite.transparent = true
+		_qi_orbit_sprite.no_depth_test = true
+		_qi_orbit_sprite.render_priority = 38
+		_qi_orbit_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hero.add_child(_qi_orbit_sprite)
+		_qi_orbit_sprite.position = Vector3(0.0, 0.95, 0.0)
+	_qi_orbit_sprite.visible = true
+	_qi_orbit_elapsed += delta
+	_qi_orbit_sprite.frame = int(_qi_orbit_elapsed * 12.0) % 6
+	var sc: float = 0.85 + 0.15 * float(qi_blade_stacks)
+	_qi_orbit_sprite.scale = Vector3.ONE * sc
+	_qi_orbit_sprite.modulate = Color(1.0, 0.82, 0.55, 0.78) if qi_blade_stacks == 1 else (
+		Color(1.15, 0.65, 0.35, 0.90) if qi_blade_stacks == 2 else Color(1.30, 0.42, 0.25, 1.0)
+	)
+
+
 ## E 飛梭斬蓄力（0～max_charge：線性拉長 3.0m→10.0m 並提升倍率 1.0x→1.5x）
 func _tick_shuttle_charge(delta: float) -> void:
 	action_velocity = Vector3.ZERO
@@ -724,17 +784,18 @@ func _tick_shuttle_dash(delta: float) -> void:
 	var curr_pos: Vector3 = hero.global_position
 	var hit_enemy: Node3D = _find_enemy_on_dash_segment(_shuttle_prev_pos, curr_pos)
 	if hit_enemy != null:
-		spawn_temp_vfx_beam(_shuttle_prev_pos + Vector3(0.0, 0.85, 0.0), hit_enemy.global_position + Vector3(0.0, 0.85, 0.0), 0.48, Color(1.0, 0.35, 0.45, 0.85), 0.22)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_katana_flying_slash_1x4.png", hit_enemy.global_position + Vector3(0.0, 0.9, 0.0), 4, 20.0, 0.011, _move_dir_locked, hero.get_parent(), Color(1.15, 0.65, 0.72, 0.95))
 		_enter_shuttle_chain(hit_enemy)
 		return
 
 	var seg_moved: float = Vector2(curr_pos.x - _shuttle_prev_pos.x, curr_pos.z - _shuttle_prev_pos.z).length()
-	if seg_moved > 0.08:
-		spawn_temp_vfx_beam(_shuttle_prev_pos + Vector3(0.0, 0.80, 0.0), curr_pos + Vector3(0.0, 0.80, 0.0), 0.28, Color(1.0, 0.42, 0.55, 0.55), 0.14)
+	if seg_moved > 0.35:
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_dust_dash_1x6.png", _shuttle_prev_pos + Vector3(0.0, 0.35, 0.0), 6, 20.0, 0.0080, _move_dir_locked, hero.get_parent(), Color(1.0, 0.88, 0.90, 0.85))
 	_shuttle_prev_pos = curr_pos
 
 	var step_dist: float = _shuttle_dash_speed * delta
-	if _shuttle_dist_remaining <= 0.0 or (action_elapsed > 0.04 and hero.is_on_wall()):
+	var hit_wall: bool = action_elapsed > 0.04 and (_is_hero_blocked_by_wall(_move_dir_locked) or seg_moved < 0.005)
+	if _shuttle_dist_remaining <= 0.0 or hit_wall:
 		action_velocity = Vector3.ZERO
 		is_invincible_action = false
 		_shuttle_phase = ""
@@ -744,6 +805,22 @@ func _tick_shuttle_dash(delta: float) -> void:
 	var eff_speed: float = _shuttle_dash_speed if step_dist <= _shuttle_dist_remaining else (_shuttle_dist_remaining / maxf(delta, 0.001))
 	action_velocity = _move_dir_locked * eff_speed
 	_shuttle_dist_remaining = maxf(0.0, _shuttle_dist_remaining - step_dist)
+
+
+func _is_hero_blocked_by_wall(dash_dir: Vector3) -> bool:
+	if not is_instance_valid(hero):
+		return false
+	# MOTION_MODE_FLOATING 下地板碰撞也會讓 is_on_wall() 為 true，必須過濾僅判定水平法線牆面
+	for i in range(hero.get_slide_collision_count()):
+		var col: KinematicCollision3D = hero.get_slide_collision(i)
+		if col == null:
+			continue
+		var n: Vector3 = col.get_normal()
+		if absf(n.y) < 0.5:
+			var flat_n := Vector3(n.x, 0.0, n.z)
+			if flat_n.length_squared() > 0.01 and flat_n.normalized().dot(dash_dir) < -0.35:
+				return true
+	return false
 
 
 func _enter_shuttle_chain(primary_target: Node3D) -> void:
@@ -760,7 +837,7 @@ func _enter_shuttle_chain(primary_target: Node3D) -> void:
 	action_elapsed = 0.0
 	action_duration = float(_shuttle_max_slashes) * 0.09 + 0.16
 	hero.call("play_weapon_animation", &"katana_big_spin")
-	spawn_temp_vfx_disc(primary_target.global_position, 1.9, Color(1.0, 0.85, 0.30, 0.72), 0.22)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_katana_iai_flash_1x6.png", primary_target.global_position + Vector3(0.0, 0.95, 0.0), 6, 22.0, 0.0115, _move_dir_locked, hero.get_parent())
 	# 首刀直接鎖定觸發目標
 	_execute_single_shuttle_slash(primary_target)
 
@@ -818,8 +895,7 @@ func _execute_single_shuttle_slash(target: Node3D) -> void:
 	var offset_dir := Vector3(cos(side_angle), 0.0, sin(side_angle))
 	hero.global_position = _clamp_safe_hero_pos(tgt_pos + offset_dir * (HERO_COLLISION_RADIUS + tgt_r + 0.35))
 
-	spawn_temp_vfx_beam(prev_p, tgt_pos + Vector3(0.0, 0.85, 0.0), 0.42, Color(1.0, 0.25, 0.48, 0.88), 0.22)
-	spawn_temp_vfx_disc(tgt_pos, 1.30, Color(1.0, 0.85, 0.35, 0.55), 0.16)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_katana_flying_slash_1x4.png", tgt_pos + Vector3(0.0, 0.90, 0.0), 4, 22.0, 0.011, _move_dir_locked, hero.get_parent(), Color(1.15, 0.58, 0.68, 0.96))
 	hero.call("play_weapon_animation", &"katana_big_spin" if _shuttle_slash_index == _shuttle_max_slashes else &"katana_foresight_cut")
 
 	var tid: int = target.get_instance_id()
@@ -846,7 +922,7 @@ func _finish_shuttle_chain() -> void:
 	var landing_dist: float = HERO_COLLISION_RADIUS + _shuttle_last_target_radius + 0.85
 	var safe_pos: Vector3 = _clamp_safe_hero_pos(_shuttle_last_target_pos + _move_dir_locked * landing_dist)
 	hero.global_position = safe_pos
-	spawn_temp_vfx_disc(safe_pos, 1.4, Color(1.0, 0.90, 0.45, 0.55), 0.20)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_dust_dash_1x6.png", safe_pos + Vector3(0.0, 0.35, 0.0), 6, 18.0, 0.0085, _move_dir_locked, hero.get_parent())
 	_shuttle_phase = ""
 	_shuttle_hit_counts.clear()
 	is_invincible_action = false
@@ -883,7 +959,7 @@ func _execute_iai_single_hit() -> void:
 		target = _find_nearest_enemy_in_narrow_line(hero.global_position, _move_dir_locked, lock_range, data.get_param("iai_lock_half_width", 0.9))
 
 	var beam_end: Vector3 = target.global_position if target != null else (hero.global_position + _move_dir_locked * lock_range)
-	spawn_temp_vfx_beam(hero.global_position + Vector3(0.0, 0.90, 0.0), beam_end + Vector3(0.0, 0.90, 0.0), 0.72, Color(1.0, 0.22, 0.28, 0.85), 0.25)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_katana_iai_flash_1x6.png", beam_end + Vector3(0.0, 0.95, 0.0), 6, 20.0, 0.013, _move_dir_locked, hero.get_parent())
 
 	if target == null:
 		return
@@ -910,7 +986,7 @@ func _execute_iai_return_hit() -> void:
 		target = _find_nearest_enemy_in_narrow_line(hero.global_position, _move_dir_locked, data.get_param("iai_lock_range", 5.0), 1.2)
 
 	var vfx_pos: Vector3 = target.global_position if target != null else (hero.global_position + _move_dir_locked * 2.4)
-	spawn_temp_vfx_disc(vfx_pos, 1.85, Color(1.0, 0.88, 0.28, 0.78), 0.24)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_katana_iai_flash_1x6.png", vfx_pos + Vector3(0.0, 0.95, 0.0), 6, 22.0, 0.0135, _move_dir_locked, hero.get_parent(), Color(1.2, 1.05, 0.65, 1.0))
 	if target == null:
 		return
 
@@ -934,10 +1010,11 @@ func _fire_sector_slash_raw(
 	style: String = "normal"
 ) -> void:
 	var dmg: float = get_hero_base_attack() * mult
+	var slash_pos: Vector3 = hero.global_position + _move_dir_locked * (max_range * 0.55) + Vector3(0.0, 0.95, 0.0)
 	if half_angle_deg >= 179.0:
-		spawn_temp_vfx_disc(hero.global_position, max_range, vfx_color, 0.22)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_katana_iai_flash_1x6.png", hero.global_position + Vector3(0.0, 0.95, 0.0), 6, 22.0, 0.0125, _move_dir_locked, hero.get_parent(), Color(1.15, 1.0, 0.65, 1.0))
 	else:
-		spawn_temp_vfx_sector(hero.global_position, _move_dir_locked, max_range + HERO_COLLISION_RADIUS, half_angle_deg, vfx_color, 0.22)
+		CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_SMEAR_GOLD, slash_pos, _move_dir_locked, hero.get_parent())
 	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, max_range, half_angle_deg, true)
 	var any_hit: bool = false
 	for t in hits:
@@ -964,7 +1041,7 @@ func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
 	if stam_refund > 0.0 and hero.has_method("restore_stamina"):
 		hero.call("restore_stamina", stam_refund)
 	interrupt_attacker(packet.attacker, "FORESIGHT")
-	spawn_temp_vfx_disc(hero.global_position, 2.3, Color(1.0, 0.88, 0.22, 0.78), 0.26)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_katana_iai_flash_1x6.png", hero.global_position + Vector3(0.0, 1.0, 0.0), 6, 22.0, 0.013, _move_dir_locked, hero.get_parent(), Color(1.25, 1.1, 0.65, 1.0))
 
 	if _foresight_source_move == "iai_slash":
 		# M1 定案：R 居合 0.30s 看破成功 → 免傷斷招、+9 共鳴、返還 +1 氣刃、免費追加 1.4x 歸鞘斬

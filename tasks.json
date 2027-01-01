@@ -1,6 +1,6 @@
 {
   "project": "Tiny Soul - Phase 1+2 Arena Integration (v4 Baseline)",
-  "phase": "Phase 1+2 Integration - P12-09 Test Modes & Debug Window Implemented (Awaiting F5 Verification, Next: P12-08 RTS Command)",
+  "phase": "Phase 3 - P12-08 RTS Command & Gamepad Seamless Switching Implemented (Awaiting F5 Sign-Off)",
   "tasks": [
     {
       "id": "P1-S1-01",
@@ -264,12 +264,12 @@
     },
     {
       "id": "BOSS-ART-01",
-      "description": "石頭巨人首領（P12-11，技能邏輯 F5 已通過）待修：本體建模／外觀異常修正，並依 docs/vfx_todo.md 補齊／接線 BOSS-VFX-01~09 專屬特效素材",
+      "description": "石頭巨人首領（P12-11，技能邏輯與 P2 四招外觀已完成）剩餘進階 VFX 接線，依 docs/VFX_TRACKING.md 補齊／接線 BOSS-VFX-01~09 專屬特效素材",
       "passes": false
     }
   ],
   "deferred_vfx_backlog": {
-    "doc": "docs/vfx_todo.md",
+    "doc": "docs/VFX_TRACKING.md",
     "note": "Phase 1 期間以 StatusManager.get_temporary_modulate_tint() 臨時疊色替代，不阻斷 Phase 1 驗收",
     "items": [
       {"id": "VFX-01", "status_id": "burn", "label": "燃燒火焰粒子", "done": false},

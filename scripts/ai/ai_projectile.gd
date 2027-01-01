@@ -21,12 +21,77 @@ var impact_pool_spec: Dictionary = {}
 var impact_vfx_path: String = ""
 var impact_vfx_frames: int = 4
 
+const MAX_PROJECTILE_POOL: int = 48
+static var _pool: Array[AiProjectile] = []
+
 var _traveled: float = 0.0
 var _hit_targets: Array[Node] = []
 var _anim_sprite: Sprite3D = null
 var _anim_frames: int = 1
 var _anim_fps: float = 14.0
 var _anim_elapsed: float = 0.0
+
+
+static func clear_pool() -> void:
+	for p in _pool:
+		if is_instance_valid(p):
+			p.free()
+	_pool.clear()
+
+
+static func _acquire(parent: Node) -> AiProjectile:
+	var proj: AiProjectile = null
+	while not _pool.is_empty():
+		var cand: AiProjectile = _pool.pop_back() as AiProjectile
+		if is_instance_valid(cand):
+			proj = cand
+			break
+	if proj == null:
+		proj = AiProjectile.new()
+	proj.attacker = null
+	proj.attacker_tier = 0
+	proj.source_faction = "ally"
+	proj.direction = Vector3.RIGHT
+	proj.speed = 18.0
+	proj.max_range = 12.0
+	proj.damage = 20.0
+	proj.stun_multiplier = 1.0
+	proj.causes_hitstun = true
+	proj.allow_stun_accumulation = true
+	proj.hit_style = "normal"
+	proj.excluded_target = null
+	proj.statuses_to_apply.clear()
+	proj.impact_pool_spec.clear()
+	proj.impact_vfx_path = ""
+	proj.impact_vfx_frames = 4
+	proj._traveled = 0.0
+	proj._hit_targets.clear()
+	proj._anim_elapsed = 0.0
+	proj.visible = true
+	proj.set_physics_process(true)
+	if proj.get_parent() != parent:
+		if proj.get_parent() != null:
+			proj.get_parent().remove_child(proj)
+		parent.add_child(proj)
+	if not proj.is_in_group("arena_transient_fx"):
+		proj.add_to_group("arena_transient_fx")
+	return proj
+
+
+func _recycle() -> void:
+	set_physics_process(false)
+	visible = false
+	attacker = null
+	excluded_target = null
+	_hit_targets.clear()
+	statuses_to_apply.clear()
+	impact_pool_spec.clear()
+	if get_parent() != null:
+		get_parent().remove_child(self)
+	if _pool.size() < MAX_PROJECTILE_POOL:
+		_pool.append(self)
+	else:
+		queue_free()
 
 
 static func spawn_arrow(
@@ -38,7 +103,7 @@ static func spawn_arrow(
 	p_damage: float,
 	apply_burn: bool = false
 ) -> AiProjectile:
-	var proj := AiProjectile.new()
+	var proj: AiProjectile = _acquire(parent)
 	proj.attacker = p_attacker
 	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
 	proj.source_faction = p_faction
@@ -48,9 +113,7 @@ static func spawn_arrow(
 	proj.damage = p_damage
 	if apply_burn:
 		proj.statuses_to_apply.append({"id": "burn", "duration": 5.0})
-	parent.add_child(proj)
 	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
-	proj.add_to_group("arena_transient_fx")
 	proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_archer_arrow_impact_1x4.png"
 	proj.impact_vfx_frames = 4
 	proj._build_arrow_visual(apply_burn)
@@ -66,7 +129,7 @@ static func spawn_magic_orb(
 	p_damage: float,
 	color: Color = Color(0.82, 0.25, 0.92, 1.0)
 ) -> AiProjectile:
-	var proj := AiProjectile.new()
+	var proj: AiProjectile = _acquire(parent)
 	proj.attacker = p_attacker
 	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
 	proj.source_faction = p_faction
@@ -74,9 +137,7 @@ static func spawn_magic_orb(
 	proj.speed = 16.0
 	proj.max_range = 11.0
 	proj.damage = p_damage
-	parent.add_child(proj)
 	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
-	proj.add_to_group("arena_transient_fx")
 	if p_faction == "ally":
 		proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_holy_mage_orb_impact_1x4.png"
 		proj.impact_vfx_frames = 4
@@ -100,7 +161,7 @@ static func spawn_corrupt_pool_orb(
 	p_speed: float = 17.5,
 	p_max_range: float = 12.0
 ) -> AiProjectile:
-	var proj := AiProjectile.new()
+	var proj: AiProjectile = _acquire(parent)
 	proj.attacker = p_attacker
 	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
 	proj.source_faction = p_faction
@@ -109,9 +170,7 @@ static func spawn_corrupt_pool_orb(
 	proj.max_range = p_max_range
 	proj.damage = p_direct_damage
 	proj.impact_pool_spec = p_pool_spec.duplicate(true)
-	parent.add_child(proj)
 	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
-	proj.add_to_group("arena_transient_fx")
 	proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_enemy_mage_corrupt_burst_impact_1x6.png"
 	proj.impact_vfx_frames = 6
 	proj._build_sprite_proj("res://assets/vfx/gapfill/minion_enemy_mage_corrupt_burst_orb_fly_1x4.png", 4, 14.0, 0.0095, Color.WHITE)
@@ -131,7 +190,7 @@ static func spawn_bone_spike(
 	p_speed: float = 16.5,
 	p_max_range: float = 9.5
 ) -> AiProjectile:
-	var proj := AiProjectile.new()
+	var proj: AiProjectile = _acquire(parent)
 	proj.attacker = p_attacker
 	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
 	proj.source_faction = p_faction
@@ -143,9 +202,7 @@ static func spawn_bone_spike(
 	proj.stun_multiplier = p_stun_mult
 	proj.hit_style = "crit"
 	proj.excluded_target = p_excluded_target
-	parent.add_child(proj)
 	proj.global_position = Vector3(start_pos.x, 0.90, start_pos.z)
-	proj.add_to_group("arena_transient_fx")
 	proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_enemy_lancer_bone_spike_impact_1x4.png"
 	proj.impact_vfx_frames = 4
 	proj._build_sprite_proj("res://assets/vfx/gapfill/minion_enemy_lancer_bone_spike_fly_1x4.png", 4, 16.0, 0.0090, Color.WHITE)
@@ -156,7 +213,7 @@ func _build_sprite_proj(tex_path: String, frames: int, fps: float, ps: float, ti
 	if ResourceLoader.exists(tex_path):
 		var tex: Texture2D = load(tex_path) as Texture2D
 		if tex != null:
-			var sp := Sprite3D.new()
+			var sp: Sprite3D = _anim_sprite if is_instance_valid(_anim_sprite) else Sprite3D.new()
 			sp.texture = tex
 			sp.hframes = maxi(1, frames)
 			sp.vframes = 1
@@ -170,7 +227,8 @@ func _build_sprite_proj(tex_path: String, frames: int, fps: float, ps: float, ti
 			sp.modulate = tint
 			sp.render_priority = 30
 			sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(sp)
+			if sp.get_parent() != self:
+				add_child(sp)
 			_anim_sprite = sp
 			_anim_frames = maxi(1, frames)
 			_anim_fps = maxf(1.0, fps)
@@ -294,12 +352,12 @@ func _physics_process(delta: float) -> void:
 				CombatJuice.spawn_sprite_vfx(impact_vfx_path, t3.global_position + Vector3(0.0, 0.9, 0.0), impact_vfx_frames, 18.0, 0.0090, direction, get_parent())
 			if not impact_pool_spec.is_empty():
 				_spawn_impact_pool(t3.global_position)
-			queue_free()
+			_recycle()
 			return
 
 	var out_of_arena: bool = absf(new_pos.x) >= ArenaManager.ARENA_HALF_EXTENT or absf(new_pos.z) >= ArenaManager.ARENA_HALF_EXTENT
 	if _traveled >= max_range or out_of_arena:
-		queue_free()
+		_recycle()
 
 
 func _spawn_impact_pool(hit_pos: Vector3) -> void:

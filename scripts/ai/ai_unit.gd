@@ -62,6 +62,9 @@ var special_atk_scale: float = 1.0
 var special_visual_scale: float = 1.0
 var special_tint: Color = Color.WHITE
 var is_healer_special: bool = false
+var is_enemy_human_override: bool = false
+var last_killer_id: String = "other"
+var last_killer_side: String = ""
 var _special_tier_override: int = 0
 var _healer_pulse_timer: float = 1.2
 var _base_visual_scale: Vector3 = Vector3.ONE
@@ -69,6 +72,10 @@ var _base_visual_scale: Vector3 = Vector3.ONE
 ## Phase 2 絕對命令接口（Phase 1 預設 "NONE"）
 var rts_command_type: String = "NONE"          # "NONE" / "EVADE_PRIORITY" / "HOLD_POSITION" / "ALL_OUT_ATTACK"
 var rts_command_timer: float = 0.0
+var rts_focus_target: Node3D = null
+var rts_focus_timer: float = 0.0
+var _rts_aura_ring: MeshInstance3D = null
+var _rts_aura_mat: StandardMaterial3D = null
 var _hold_anchor: Vector3 = Vector3.ZERO
 
 ## 地面紅圈單次擲骰記錄（aoe_id -> true，防邊緣抖動）
@@ -108,6 +115,28 @@ var _charge_max_hits: int = -1
 var _charge_indicator: MeshInstance3D = null
 var _multi_hit_remaining: int = 0
 
+## 腐化狼專屬「指定飛撲（wolf_pounce）」狀態（前搖霸體＋起跳鎖點＋跨排躍撲＋2.0m AOE＋流血/僵直/緩速）
+var _pounce_phase: String = ""                 # "" / "windup" / "leap"
+var _pounce_target: Variant = null
+var _pounce_timer: float = 0.0
+var _pounce_windup: float = 0.50
+var _pounce_start_pos: Vector3 = Vector3.ZERO
+var _pounce_landing_pos: Vector3 = Vector3.ZERO
+var _pounce_dir: Vector3 = Vector3.LEFT
+var _pounce_total_dist: float = 0.0
+var _pounce_dist_remaining: float = 0.0
+var _pounce_leap_speed: float = 18.0
+var _pounce_cancelled_by_parry: bool = false
+var _pounce_telegraph_sprite: Sprite3D = null
+
+## 腐化狼 basic_claw 鎖定短突進狀態（0.0～0.16s 微調朝向；0.16～0.32s 等速 7.5 m/s 突進上限 1.2m）
+var _wolf_claw_active: bool = false
+var _wolf_claw_target: Variant = null
+var _wolf_claw_elapsed: float = 0.0
+var _wolf_claw_dir_locked: bool = false
+var _wolf_claw_lunge_dist: float = 0.0
+var _wolf_claw_lunge_stopped: bool = false
+
 ## 聖焰法師引導型火焰噴槍狀態（4.0s 持續追蹤＋直線貫穿破坦 DoT）
 var _beam_channel_active: bool = false
 var _beam_elapsed: float = 0.0
@@ -137,6 +166,12 @@ var _multi_hit_stun: float = 1.0
 
 var _shield_guard_timer: float = 0.0
 var _shield_dr: float = 0.60
+var _rts_shield_wall_dr: float = 0.0
+var _rts_shield_wall_dr_timer: float = 0.0
+## RTS 主動魔法 E「治癒之泉」獨立護盾與 8 跳 HoT 計時（與他招護盾完全隔離）
+var magic_spring_shield: float = 0.0
+var _magic_spring_ticks_left: int = 0
+var _magic_spring_tick_timer: float = 0.0
 var _breakthrough_speed_timer: float = 0.0
 ## 我方刺客「偷襲部隊」潛行待命與突襲目標防呆狀態
 var _is_stealth_standby: bool = false
@@ -171,6 +206,7 @@ var _hp_bar_fill: MeshInstance3D = null
 var _stun_bar_fill: MeshInstance3D = null
 var _rvo_velocity: Vector3 = Vector3.ZERO
 var _has_rvo_velocity: bool = false
+var _prev_visual_pos: Vector3 = Vector3.ZERO
 var _stone_slime_behavior: StoneSlimeBossBehavior = null
 
 @onready var body_col: CollisionShape3D = $CollisionShape3D
@@ -246,6 +282,7 @@ func _ready() -> void:
 	_base_visual_scale = Vector3.ONE * special_visual_scale
 	_facing_dir = Vector3.RIGHT if data.faction == "ally" else Vector3.LEFT
 	_hold_anchor = global_position
+	_prev_visual_pos = global_position
 
 	# 物理層級（企劃書 7.1 節）：實體碰撞層僅對環境空氣牆，單位推擠交由物理碰撞等級系統結算
 	if data.faction == "ally":
@@ -268,6 +305,8 @@ func _ready() -> void:
 	_configure_navigation()
 	_configure_combat_components()
 	_build_visual_representation()
+	if is_enemy_human_override:
+		_apply_enemy_human_visual_distinction()
 	_configure_ground_facing_indicator()
 	_build_corrupt_aura_if_needed()
 	_build_overhead_bars()
@@ -399,21 +438,456 @@ func is_low_aggro_stealth() -> bool:
 	return _is_stealth_standby and not is_dead
 
 
+## RTS 共鳴策略 v5.1：排除死亡、DISABLED 與權杖隨從
+func is_rts_eligible() -> bool:
+	if is_dead or data == null or data.faction != "ally" or is_in_group("weapon_minions"):
+		return false
+	if current_state == AIState.DISABLED:
+		return false
+	if is_instance_valid(status_manager) and status_manager.is_hard_cc_locked():
+		return false
+	return true
+
+
+## RTS 共鳴策略 v5.1：套用盾兵盾陣減傷光環（合併所有減傷後硬上限 60%）
+func apply_rts_shield_wall_dr(dr: float, duration: float) -> void:
+	if is_dead or data == null or data.faction != "ally" or is_in_group("weapon_minions"):
+		return
+	_rts_shield_wall_dr = maxf(_rts_shield_wall_dr, clampf(dr, 0.0, 0.35))
+	_rts_shield_wall_dr_timer = maxf(_rts_shield_wall_dr_timer, duration)
+
+
+## RTS 主動魔法 Q「戰場號令」：移速/攻速 +25%、鎖血最低 1 HP（6.0s 刷新，絕不作用於英雄／權杖隨從）
+func apply_rts_battle_frenzy(duration: float = 6.0) -> void:
+	if is_dead or data == null or data.faction != "ally" or is_in_group("weapon_minions"):
+		return
+	if is_instance_valid(status_manager):
+		status_manager.apply_status("battle_frenzy", duration)
+
+
+## RTS 主動魔法 E「治癒之泉」：立即覆寫 20% Max HP 專屬護盾＋8 跳 × 0.5s (+3.75% Max HP)；第 8 跳先補血再清護盾
+func apply_rts_healing_spring() -> void:
+	if is_dead or data == null or data.faction != "ally" or is_in_group("weapon_minions"):
+		return
+	magic_spring_shield = effective_max_hp * 0.20
+	_magic_spring_ticks_left = 8
+	_magic_spring_tick_timer = 0.5
+	if is_instance_valid(status_manager):
+		status_manager.apply_status("healing_spring", 4.0)
+
+
+## RTS 主動魔法 R「時間凝滯」：獨立 time_stasis（不吃 8s 冰控遞減），立刻中斷動作並清除衝鋒殘速與進行中 Hitbox
+func apply_rts_time_stasis(duration: float) -> void:
+	if is_dead or data == null or data.faction != "enemy":
+		return
+	_cancel_current_action()
+	_knockback_timer = 0.0
+	_knockback_speed = 0.0
+	_action_dash_speed = 0.0
+	_is_directional_charge = false
+	_hitbox_active = false
+	velocity = Vector3.ZERO
+	if is_instance_valid(status_manager):
+		status_manager.apply_status("time_stasis", duration)
+
+
 func _break_assassin_stealth() -> void:
 	if _is_stealth_standby:
 		_is_stealth_standby = false
 		_isolated_stealth_timer = 0.0
 
 
-## Phase 2 絕對命令覆寫接口（企劃書 2.2 / 6.2 節）
+## Phase 2/3 絕對命令覆寫接口（企劃書 2.2 / 6.2 節）
 func apply_rts_command(command_type: String, duration: float = 8.0) -> void:
-	if is_dead or data.faction != "ally":
+	if is_dead or data.faction != "ally" or is_in_group("weapon_minions"):
 		return
 	rts_command_type = command_type
 	rts_command_timer = duration
 	_hold_anchor = global_position
 	if command_type == "HOLD_POSITION" and data.unit_id == "ally_shield":
 		_shield_guard_timer = maxf(_shield_guard_timer, minf(duration, 3.0))
+	_update_rts_aura_visual()
+
+
+## Phase 3 RTS 指定集火目標（支援敵方單位與場上可破壞石頭 DestructibleStone）
+func apply_rts_focus_target(target_node: Node3D, duration: float = 8.0) -> void:
+	if is_dead or data.faction != "ally" or is_in_group("weapon_minions"):
+		return
+	if not is_instance_valid(target_node):
+		return
+	rts_focus_target = target_node
+	rts_focus_timer = duration
+	rts_command_type = "ALL_OUT_ATTACK"
+	rts_command_timer = maxf(rts_command_timer, duration)
+	_update_rts_aura_visual()
+
+
+## Phase 3 RTS 點地移動駐守
+func apply_rts_hold_point(world_pos: Vector3, duration: float = 8.0) -> void:
+	if is_dead or data.faction != "ally" or is_in_group("weapon_minions"):
+		return
+	rts_focus_target = null
+	rts_focus_timer = 0.0
+	rts_command_type = "HOLD_POSITION"
+	rts_command_timer = duration
+	_hold_anchor = ArenaManager.clamp_to_arena_oval(Vector3(world_pos.x, 0.0, world_pos.z), 0.7)
+	_update_rts_aura_visual()
+
+
+## RTS 共鳴策略 v5.1：6 兵種定案執行（固定總輸出 100%~140% 封頂並單隻均分，嚴禁二次方膨脹）
+func execute_rts_resonance_v51(strategy_id: String, spec: Dictionary, slot_index: int, total_responders: int) -> void:
+	if not is_rts_eligible():
+		return
+	var n_alive: int = maxi(1, int(spec.get("n_alive", total_responders)))
+	var k: int = mini(maxi(int(spec.get("k", mini(maxi(n_alive - 1, 0), 4))), 0), 4)
+	var dmg_scale: float = float(spec.get("dmg_scale", 1.0 + 0.1 * float(k)))
+	var base_atk: float = data.base_damage * special_atk_scale * effective_atk_mult
+	var p1_in: Vector3 = spec.get("p1", global_position) as Vector3
+	var p1: Vector3 = ArenaManager.clamp_to_arena_oval(Vector3(p1_in.x, 0.0, p1_in.z), 0.7)
+	var p2_in: Vector3 = spec.get("p2", Vector3.ZERO) as Vector3
+	var target_node: Node3D = spec.get("target_node", null) as Node3D
+	var angle: float = (TAU * float(slot_index)) / float(n_alive)
+
+	match strategy_id:
+		"ally_spearman":
+			# ① 槍兵｜30｜◎ 指定目標｜總傷 3.0x × (1+0.1k) 均分、暈眩 2.0x × (1+0.05k)、圍 1.6m 安全點三連刺、支援石頭
+			var center: Vector3 = Vector3(target_node.global_position.x, 0.0, target_node.global_position.z) if is_instance_valid(target_node) else p1
+			var dest: Vector3 = ArenaManager.clamp_to_arena_oval(center + Vector3(cos(angle), 0.0, sin(angle)) * 1.6, 0.7)
+			global_position = Vector3(dest.x, 0.0, dest.z)
+			_facing_dir = (center - global_position).normalized() if global_position.distance_squared_to(center) > 0.01 else Vector3.RIGHT
+			_play_sprite_anim(&"attack")
+			var per_dmg: float = (base_atk * 3.0 * dmg_scale) / float(n_alive)
+			var stun_mult: float = 2.0 * (1.0 + 0.05 * float(k))
+			var kb: float = 1.0 if slot_index == 0 else 0.0
+			if is_instance_valid(target_node):
+				apply_rts_focus_target(target_node, 5.0)
+				if target_node.has_method("receive_damage"):
+					var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, per_dmg, stun_mult, true, kb)
+					pkt.set_source_position(global_position)
+					target_node.call("receive_damage", pkt)
+		"ally_archer":
+			# ② 弓兵｜30｜◯ 指定區塊 (r=4.0m)｜總直傷 2.0x × (1+0.1k) 均分＋燃燒 DoT 5.0s + floor(k/2)*0.5s (上限 6.0s)
+			var retreat_dir: Vector3 = Vector3(global_position.x - p1.x, 0.0, global_position.z - p1.z)
+			retreat_dir = retreat_dir.normalized() if retreat_dir.length_squared() > 0.01 else Vector3.LEFT
+			var side_dir := Vector3(-retreat_dir.z, 0.0, retreat_dir.x)
+			var spread: float = (float(slot_index) - float(n_alive - 1) * 0.5) * 0.95
+			var dest: Vector3 = ArenaManager.clamp_to_arena_oval(p1 + retreat_dir * 6.0 + side_dir * spread, 0.7)
+			global_position = Vector3(dest.x, 0.0, dest.z)
+			_facing_dir = (p1 - global_position).normalized() if global_position.distance_squared_to(p1) > 0.01 else Vector3.RIGHT
+			_play_sprite_anim(&"attack")
+			var per_dmg: float = (base_atk * 2.0 * dmg_scale) / float(n_alive)
+			var burn_dur: float = 5.0 + float(k / 2) * 0.5
+			for hit_n in _collect_enemies_and_stones_in_radius(p1, 4.0):
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.PROJECTILE, per_dmg, 0.8, true, 0.0)
+				pkt.set_source_position(global_position)
+				if hit_n.has_method("receive_damage"):
+					hit_n.call("receive_damage", pkt)
+				var sm: Variant = hit_n.get("status_manager")
+				if sm != null and sm.has_method("apply_status"):
+					if sm.call("apply_status", "burn", burn_dur, 12.0) and sm.has_method("set_status_applier"):
+						sm.call("set_status_applier", "burn", false, data.faction, data.unit_id)
+		"ally_holy_mage":
+			# ③ 聖焰法師｜45｜◯ 指定區塊 (r=4.0m)｜面向區塊詠唱（噴柱由 RtsTacticalController 維持 4.0~5.0s）
+			var dur: float = 4.0 + float(k / 2) * 0.5
+			var to_z := Vector3(p1.x - global_position.x, 0.0, p1.z - global_position.z)
+			if to_z.length_squared() > 0.01:
+				_facing_dir = to_z.normalized()
+			_play_sprite_anim(&"skill_beam_cast")
+			apply_rts_hold_point(global_position, dur)
+		"ally_shield":
+			# ④ 盾兵｜45｜⟶ 指定路徑 (2-step)｜p1 中心、p1→p2 法線朝向、垂直 6.0m 盾牆、持續 5.0+0.5k (上限 7.0s)
+			var normal_v := Vector3(p2_in.x - p1.x, 0.0, p2_in.z - p1.z)
+			normal_v = normal_v.normalized() if normal_v.length_squared() > 0.0001 else Vector3.RIGHT
+			var perp := Vector3(-normal_v.z, 0.0, normal_v.x)
+			var span: float = minf(6.0, float(maxi(0, n_alive - 1)) * 1.2)
+			var t_frac: float = 0.0 if n_alive <= 1 else (float(slot_index) / float(n_alive - 1) - 0.5)
+			var dest: Vector3 = ArenaManager.clamp_to_arena_oval(p1 + perp * (t_frac * span), 0.7)
+			var dur: float = 5.0 + 0.5 * float(k)
+			global_position = Vector3(dest.x, 0.0, dest.z)
+			_facing_dir = normal_v
+			_shield_guard_timer = maxf(_shield_guard_timer, dur)
+			_play_sprite_anim(&"skill_shield_raise")
+			apply_rts_hold_point(dest, dur)
+		"ally_cavalry":
+			# ⑤ 騎兵｜45｜⟶ 指定路徑 (2-step)｜p1→p2 (寬 3.2m, 1~3m 自動延伸至 3m, 上限 12m, 橢圓裁剪)、總傷 2.5x 均分、KB 2.5m、暈眩 2.0x*(1+0.1k)
+			var raw_v := Vector3(p2_in.x - p1.x, 0.0, p2_in.z - p1.z)
+			var fwd: Vector3 = raw_v.normalized() if raw_v.length_squared() > 0.0001 else Vector3.RIGHT
+			var clamped_len: float = clampf(raw_v.length(), 3.0, 12.0)
+			var end_pt: Vector3 = ArenaManager.clamp_to_arena_oval(p1 + fwd * clamped_len, 0.7)
+			var perp := Vector3(-fwd.z, 0.0, fwd.x)
+			var wedge: float = (float(slot_index) - float(n_alive - 1) * 0.5) * 0.9
+			var dest: Vector3 = ArenaManager.clamp_to_arena_oval(end_pt + perp * wedge, 0.7)
+			global_position = Vector3(dest.x, 0.0, dest.z)
+			_facing_dir = fwd
+			_play_sprite_anim(&"skill_charge")
+			apply_rts_command("ALL_OUT_ATTACK", 5.0)
+			var per_dmg: float = (base_atk * 2.5 * dmg_scale) / float(n_alive)
+			var stun_mult: float = 2.0 * (1.0 + 0.1 * float(k))
+			var kb: float = 2.5 if slot_index == 0 else 0.0
+			for hit_n in _collect_enemies_and_stones_in_segment(p1, end_pt, 1.6):
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, per_dmg, stun_mult, true, kb)
+				pkt.set_source_position(p1 - fwd * 1.0)
+				if hit_n.has_method("receive_damage"):
+					hit_n.call("receive_damage", pkt)
+		"ally_assassin":
+			# ⑥ 刺客｜45｜◎ 指定目標｜瞬移背刺鎖定目標（總傷 3.2x × (1+0.1k) 均分；目標提前死亡改打 3.0m 內最近敵人；支援石頭不吃背刺加成）
+			var prey: Node3D = target_node
+			var prey_alive: bool = is_instance_valid(prey) and (not prey.has_method("is_alive") or prey.call("is_alive") == true)
+			if not prey_alive:
+				prey = _find_nearest_enemy_in_radius(p1, 3.0)
+			if is_instance_valid(prey):
+				var p_pos := Vector3(prey.global_position.x, 0.0, prey.global_position.z)
+				var behind_off := Vector3(cos(angle), 0.0, sin(angle)) * 1.1
+				var pf: Variant = prey.get("_facing_dir")
+				if pf is Vector3 and (pf as Vector3).length_squared() > 0.01 and not prey.is_in_group("destructible_stones"):
+					var back_dir: Vector3 = -(pf as Vector3).normalized()
+					var side_v := Vector3(-back_dir.z, 0.0, back_dir.x)
+					var fan: float = (float(slot_index) - float(n_alive - 1) * 0.5) * 0.55
+					behind_off = back_dir * 1.15 + side_v * fan
+				var dest: Vector3 = ArenaManager.clamp_to_arena_oval(p_pos + behind_off, 0.7)
+				global_position = Vector3(dest.x, 0.0, dest.z)
+				_facing_dir = (p_pos - global_position).normalized() if global_position.distance_squared_to(p_pos) > 0.01 else Vector3.RIGHT
+				_play_sprite_anim(&"skill_ambush")
+				var per_dmg: float = (base_atk * 3.2 * dmg_scale) / float(n_alive)
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, per_dmg, 1.4, true, 0.0)
+				pkt.set_source_position(global_position)
+				if prey.has_method("receive_damage"):
+					prey.call("receive_damage", pkt)
+				apply_rts_focus_target(prey, 5.0)
+	_update_rts_aura_visual()
+
+
+func _collect_enemies_and_stones_in_radius(center: Vector3, radius: float) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	var seen: Dictionary = {}
+	for grp in ["enemy_units", "destructible_stones"]:
+		for node in get_tree().get_nodes_in_group(grp):
+			if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+				continue
+			if seen.has(node.get_instance_id()):
+				continue
+			if node.has_method("is_alive") and node.call("is_alive") != true:
+				continue
+			var n3: Node3D = node as Node3D
+			var tr_v: Variant = n3.get("collision_radius")
+			var tr: float = float(tr_v) if tr_v != null else 0.45
+			if Vector2(n3.global_position.x - center.x, n3.global_position.z - center.z).length() <= radius + tr:
+				seen[node.get_instance_id()] = true
+				out.append(n3)
+	return out
+
+
+func _collect_enemies_and_stones_in_segment(seg_a: Vector3, seg_b: Vector3, half_width: float) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	var seen: Dictionary = {}
+	var a2 := Vector2(seg_a.x, seg_a.z)
+	var b2 := Vector2(seg_b.x, seg_b.z)
+	var ab := b2 - a2
+	var ab_len_sq: float = maxf(0.0001, ab.length_squared())
+	for grp in ["enemy_units", "destructible_stones"]:
+		for node in get_tree().get_nodes_in_group(grp):
+			if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+				continue
+			if seen.has(node.get_instance_id()):
+				continue
+			if node.has_method("is_alive") and node.call("is_alive") != true:
+				continue
+			var n3: Node3D = node as Node3D
+			var p2 := Vector2(n3.global_position.x, n3.global_position.z)
+			var t: float = clampf((p2 - a2).dot(ab) / ab_len_sq, 0.0, 1.0)
+			var closest: Vector2 = a2 + ab * t
+			var tr_v: Variant = n3.get("collision_radius")
+			var tr: float = float(tr_v) if tr_v != null else 0.45
+			if p2.distance_to(closest) <= half_width + tr:
+				seen[node.get_instance_id()] = true
+				out.append(n3)
+	return out
+
+
+func _find_nearest_enemy_in_radius(center: Vector3, radius: float) -> Node3D:
+	var best: Node3D = null
+	var best_d: float = radius
+	for node in get_tree().get_nodes_in_group("enemy_units"):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var n3: Node3D = node as Node3D
+		var d: float = Vector2(n3.global_position.x - center.x, n3.global_position.z - center.z).length()
+		if d <= best_d:
+			best_d = d
+			best = n3
+	return best
+
+
+## Phase 3 RTS F 鍵 5 兵種共鳴策略實戰執行（舊介面保留相容）
+func execute_rts_resonance_action(strategy_id: String, target_pos: Vector3, target_node: Node3D, slot_index: int, total_responders: int) -> void:
+	if is_dead or data == null or data.faction != "ally" or is_in_group("weapon_minions"):
+		return
+	var base_atk: float = data.base_damage * special_atk_scale * effective_atk_mult
+	var clamped_target: Vector3 = ArenaManager.clamp_to_arena_oval(Vector3(target_pos.x, 0.0, target_pos.z), 0.9)
+	var angle: float = (TAU * float(slot_index)) / float(maxi(1, total_responders))
+	match strategy_id:
+		"ally_spearman":
+			# 槍兵共鳴（40，上限 8）：跳至目標周圍並對目標／鄰近敵發動三連刺
+			var dest: Vector3 = ArenaManager.clamp_to_arena_oval(clamped_target + Vector3(cos(angle), 0.0, sin(angle)) * 1.65, 0.7)
+			global_position = Vector3(dest.x, 0.0, dest.z)
+			_facing_dir = (clamped_target - global_position).normalized() if global_position.distance_squared_to(clamped_target) > 0.01 else Vector3.RIGHT
+			_play_sprite_anim(&"attack")
+			if is_instance_valid(target_node):
+				apply_rts_focus_target(target_node, 5.0)
+			for hit_n in _collect_enemies_in_radius(clamped_target, 2.8):
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, base_atk * 2.4, 1.4, true, 1.2)
+				pkt.set_source_position(global_position)
+				if hit_n.has_method("receive_damage"):
+					hit_n.call("receive_damage", pkt)
+		"ally_archer":
+			# 弓兵共鳴（40，上限 8）：跳至目標點後方齊射火箭雨＋留 5s 火焰地面 DoT
+			var retreat_dir: Vector3 = (global_position - clamped_target)
+			retreat_dir.y = 0.0
+			retreat_dir = retreat_dir.normalized() if retreat_dir.length_squared() > 0.01 else Vector3.LEFT
+			var side_dir := Vector3(-retreat_dir.z, 0.0, retreat_dir.x)
+			var spread: float = (float(slot_index) - float(total_responders - 1) * 0.5) * 1.0
+			var dest: Vector3 = ArenaManager.clamp_to_arena_oval(clamped_target + retreat_dir * 6.0 + side_dir * spread, 0.7)
+			global_position = Vector3(dest.x, 0.0, dest.z)
+			_facing_dir = (clamped_target - global_position).normalized()
+			_play_sprite_anim(&"attack")
+			if is_instance_valid(target_node):
+				apply_rts_focus_target(target_node, 5.0)
+			for hit_n in _collect_enemies_in_radius(clamped_target, 3.2):
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.PROJECTILE, base_atk * 1.4, 0.8, true, 0.0)
+				pkt.set_source_position(global_position)
+				if hit_n.has_method("receive_damage"):
+					hit_n.call("receive_damage", pkt)
+				var sm: Variant = hit_n.get("status_manager")
+				if sm != null and sm.has_method("apply_status"):
+					sm.call("apply_status", "burn", 5.0, 12.0)
+		"ally_shield":
+			# 盾兵共鳴（60，上限 5）：排成一排架盾 5s 並擊退周圍近敵
+			var line_offset: float = (float(slot_index) - float(total_responders - 1) * 0.5) * 1.35
+			var dest: Vector3 = ArenaManager.clamp_to_arena_oval(clamped_target + Vector3(0.0, 0.0, line_offset), 0.7)
+			global_position = Vector3(dest.x, 0.0, dest.z)
+			_shield_guard_timer = maxf(_shield_guard_timer, 5.0)
+			apply_rts_hold_point(dest, 5.0)
+			for hit_n in _collect_enemies_in_radius(dest, 2.8):
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, base_atk * 1.2, 1.5, true, 3.0)
+				pkt.set_source_position(global_position)
+				if hit_n.has_method("receive_damage"):
+					hit_n.call("receive_damage", pkt)
+		"ally_cavalry":
+			# 騎兵共鳴（60，上限 5）：排成箭頭長距離穿透衝鋒並大量累暈
+			var charge_dir: Vector3 = (clamped_target - global_position)
+			charge_dir.y = 0.0
+			charge_dir = charge_dir.normalized() if charge_dir.length_squared() > 0.01 else Vector3.RIGHT
+			var side_dir := Vector3(-charge_dir.z, 0.0, charge_dir.x)
+			var wedge: float = (float(slot_index) - float(total_responders - 1) * 0.5) * 1.25
+			var dest: Vector3 = ArenaManager.clamp_to_arena_oval(clamped_target + charge_dir * 2.5 + side_dir * wedge, 0.7)
+			global_position = Vector3(dest.x, 0.0, dest.z)
+			_facing_dir = charge_dir
+			_play_sprite_anim(&"skill_charge")
+			apply_rts_command("ALL_OUT_ATTACK", 5.0)
+			for hit_n in _collect_enemies_in_radius(clamped_target, 3.6):
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, base_atk * 2.0, 2.5, true, 2.5)
+				pkt.set_source_position(global_position - charge_dir * 2.0)
+				if hit_n.has_method("receive_damage"):
+					hit_n.call("receive_damage", pkt)
+		"ally_assassin":
+			# 刺客共鳴（60，上限 5）：優先暗殺敵方遠程（小兵即死、特種 50% Max HP、首領 15% 封頂）
+			var prey: Node3D = _find_resonance_assassin_target(clamped_target, target_node)
+			if is_instance_valid(prey):
+				var behind: Vector3 = ArenaManager.clamp_to_arena_oval(prey.global_position + Vector3(cos(angle), 0.0, sin(angle)) * 1.1, 0.7)
+				global_position = Vector3(behind.x, 0.0, behind.z)
+				_facing_dir = (prey.global_position - global_position).normalized()
+				_play_sprite_anim(&"skill_ambush")
+				var prey_data: Variant = prey.get("data")
+				var prey_max: float = float(prey.get("effective_max_hp")) if prey.get("effective_max_hp") != null else 100.0
+				var dmg: float = base_atk * 2.5
+				if prey_data != null:
+					if bool(prey_data.get("is_boss")):
+						dmg = minf(prey_max * 0.15, 220.0)
+					elif int(prey_data.get("unit_tier")) >= 2:
+						dmg = prey_max * 0.50
+					else:
+						dmg = prey_max * 1.50
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, 1.5, true, 0.0)
+				pkt.set_source_position(global_position)
+				if prey.has_method("receive_damage"):
+					prey.call("receive_damage", pkt)
+				apply_rts_focus_target(prey, 5.0)
+	_update_rts_aura_visual()
+
+
+func _collect_enemies_in_radius(center: Vector3, radius: float) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for node in get_tree().get_nodes_in_group("enemy_units"):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var n3: Node3D = node as Node3D
+		if Vector2(n3.global_position.x - center.x, n3.global_position.z - center.z).length() <= radius:
+			out.append(n3)
+	return out
+
+
+func _find_resonance_assassin_target(center: Vector3, preferred: Node3D) -> Node3D:
+	var best_ranged: Node3D = null
+	var best_ranged_d: float = INF
+	var best_any: Node3D = null
+	var best_any_d: float = INF
+	for node in get_tree().get_nodes_in_group("enemy_units"):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var n3: Node3D = node as Node3D
+		var d: float = Vector2(n3.global_position.x - center.x, n3.global_position.z - center.z).length()
+		var ud: Variant = n3.get("data")
+		var is_ranged: bool = (ud != null and float(ud.get("attack_range")) >= 5.0)
+		if is_ranged and d < best_ranged_d:
+			best_ranged_d = d
+			best_ranged = n3
+		if d < best_any_d:
+			best_any_d = d
+			best_any = n3
+	if best_ranged != null:
+		return best_ranged
+	if is_instance_valid(preferred):
+		return preferred
+	return best_any
+
+
+func _update_rts_aura_visual() -> void:
+	if is_dead or (rts_command_timer <= 0.0 and rts_focus_timer <= 0.0):
+		if is_instance_valid(_rts_aura_ring):
+			_rts_aura_ring.visible = false
+		return
+	if not is_instance_valid(_rts_aura_ring):
+		_rts_aura_ring = MeshInstance3D.new()
+		_rts_aura_ring.name = "RtsSelectionAura"
+		var torus := TorusMesh.new()
+		var r_base: float = maxf(0.45, collision_radius + 0.16)
+		torus.inner_radius = r_base - 0.06
+		torus.outer_radius = r_base + 0.06
+		_rts_aura_mat = StandardMaterial3D.new()
+		_rts_aura_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_rts_aura_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_rts_aura_mat.no_depth_test = true
+		_rts_aura_mat.render_priority = 16
+		torus.material = _rts_aura_mat
+		_rts_aura_ring.mesh = torus
+		_rts_aura_ring.position = Vector3(0.0, 0.055, 0.0)
+		_rts_aura_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_rts_aura_ring)
+	_rts_aura_ring.visible = true
+	if rts_focus_timer > 0.0 and is_instance_valid(rts_focus_target) and rts_focus_target.is_in_group("destructible_stones"):
+		_rts_aura_mat.albedo_color = Color(0.32, 1.0, 0.55, 0.90)
+	elif rts_command_type == "EVADE_PRIORITY":
+		_rts_aura_mat.albedo_color = Color(0.35, 0.88, 1.0, 0.88)
+	elif rts_command_type == "HOLD_POSITION":
+		_rts_aura_mat.albedo_color = Color(1.0, 0.84, 0.25, 0.88)
+	else:
+		_rts_aura_mat.albedo_color = Color(1.0, 0.36, 0.28, 0.88)
 
 
 func _physics_process(delta: float) -> void:
@@ -537,8 +1011,33 @@ func _tick_timers(delta: float) -> void:
 		rts_command_timer = maxf(0.0, rts_command_timer - delta)
 		if rts_command_timer <= 0.0:
 			rts_command_type = "NONE"
+			_update_rts_aura_visual()
+	if rts_focus_timer > 0.0:
+		rts_focus_timer = maxf(0.0, rts_focus_timer - delta)
+		if rts_focus_timer <= 0.0 or not is_instance_valid(rts_focus_target) or (rts_focus_target.has_method("is_alive") and rts_focus_target.call("is_alive") != true):
+			rts_focus_timer = 0.0
+			rts_focus_target = null
+			_update_rts_aura_visual()
 	if _shield_guard_timer > 0.0:
 		_shield_guard_timer = maxf(0.0, _shield_guard_timer - delta)
+	if _rts_shield_wall_dr_timer > 0.0:
+		_rts_shield_wall_dr_timer = maxf(0.0, _rts_shield_wall_dr_timer - delta)
+		if _rts_shield_wall_dr_timer <= 0.0:
+			_rts_shield_wall_dr = 0.0
+	if _magic_spring_ticks_left > 0 and not is_dead:
+		_magic_spring_tick_timer -= delta
+		while _magic_spring_tick_timer <= 0.0 and _magic_spring_ticks_left > 0:
+			_magic_spring_tick_timer += 0.5
+			var heal_amt: float = effective_max_hp * 0.0375
+			var prev_hp: float = current_hp
+			current_hp = minf(effective_max_hp, current_hp + heal_amt)
+			if current_hp - prev_hp > 0.01:
+				GameEvents.damage_number_requested.emit(current_hp - prev_hp, global_position + Vector3(0.0, data.collision_height + 0.25, 0.0), "heal")
+			_magic_spring_ticks_left -= 1
+			# 第 8 跳先結算 HoT，再清零剩餘專屬護盾（絕不誤清他招護盾）
+			if _magic_spring_ticks_left <= 0:
+				magic_spring_shield = 0.0
+				_magic_spring_tick_timer = 0.0
 	if _breakthrough_speed_timer > 0.0:
 		_breakthrough_speed_timer = maxf(0.0, _breakthrough_speed_timer - delta)
 	if _hurt_timer > 0.0:
@@ -879,20 +1378,13 @@ func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
 				_set_skill_cd("pounce")
 				return true
 		"enemy_wolf":
-			var shuttle_max: float = data.get_skill_float("wolf_shuttle_slash", "max_range", 7.0)
-			if _skill_ready("wolf_shuttle_slash") and net_dist >= 1.2 and net_dist <= shuttle_max:
-				_start_directional_charge(
-					"wolf_shuttle_slash",
-					target,
-					data.get_skill_float("wolf_shuttle_slash", "dash_speed", 18.0),
-					data.get_skill_float("wolf_shuttle_slash", "dash_dist", 7.5),
-					data.get_skill_float("wolf_shuttle_slash", "mult", 1.1),
-					data.get_skill_float("wolf_shuttle_slash", "stun_mult", 1.0),
-					0.0,
-					int(data.get_skill_float("wolf_shuttle_slash", "max_targets", 3.0))
-				)
-				_set_skill_cd("wolf_shuttle_slash")
-				return true
+			if _skill_ready("wolf_pounce"):
+				var p_min: float = data.get_skill_float("wolf_pounce", "min_range", 2.0)
+				var p_max: float = data.get_skill_float("wolf_pounce", "max_range", 7.0)
+				var pounce_tgt: Node3D = _find_wolf_pounce_target(p_min, p_max)
+				if pounce_tgt != null:
+					_start_wolf_pounce(pounce_tgt)
+					return true
 		"boss_warden":
 			if _skill_ready("shield_charge") and net_dist >= 2.8 and net_dist <= 7.5:
 				_start_dash_attack("shield_charge", target, 0.72, 10.5, data.get_skill_float("shield_charge", "mult", 1.5), 1.5, 3.0)
@@ -994,19 +1486,13 @@ func _try_attack_or_skill(target: Node3D) -> void:
 				return
 
 		"enemy_wolf":
-			if _skill_ready("wolf_shuttle_slash"):
-				_start_directional_charge(
-					"wolf_shuttle_slash",
-					target,
-					data.get_skill_float("wolf_shuttle_slash", "dash_speed", 18.0),
-					data.get_skill_float("wolf_shuttle_slash", "dash_dist", 7.5),
-					data.get_skill_float("wolf_shuttle_slash", "mult", 1.1),
-					data.get_skill_float("wolf_shuttle_slash", "stun_mult", 1.0),
-					0.0,
-					int(data.get_skill_float("wolf_shuttle_slash", "max_targets", 3.0))
-				)
-				_set_skill_cd("wolf_shuttle_slash")
-				return
+			if _skill_ready("wolf_pounce"):
+				var p_min: float = data.get_skill_float("wolf_pounce", "min_range", 2.0)
+				var p_max: float = data.get_skill_float("wolf_pounce", "max_range", 7.0)
+				var pounce_tgt: Node3D = _find_wolf_pounce_target(p_min, p_max)
+				if pounce_tgt != null:
+					_start_wolf_pounce(pounce_tgt)
+					return
 
 		"boss_warden":
 			if _skill_ready("corrupt_command"):
@@ -1036,7 +1522,7 @@ func _try_attack_or_skill(target: Node3D) -> void:
 			_start_ranged_attack("basic_ranged", target, 0.45, r_mult, false)
 		elif data.unit_id == "enemy_wolf":
 			var wolf_mult: float = data.get_skill_float("basic_claw", "mult", 0.6)
-			_start_melee_skill("basic_melee", target, 0.32, wolf_mult, data.basic_attack_stun_mult, 0.0)
+			_start_wolf_claw_attack(target, wolf_mult, data.basic_attack_stun_mult)
 		else:
 			_start_melee_skill("basic_melee", target, 0.48, 1.0, data.basic_attack_stun_mult, 0.0)
 
@@ -1402,9 +1888,9 @@ func _start_dash_attack(act_name: String, target: Node3D, dur: float, speed_val:
 	_play_sprite_anim(&"attack")
 
 
-## 指向衝鋒／穿梭斬（騎兵衝鋒／腐化盾兵盾衝／腐化狼武士穿梭斬）：鎖定固定方向衝刺
+## 指向衝鋒（騎兵衝鋒／腐化盾兵盾衝）：鎖定固定方向衝刺
 func _start_directional_charge(act_name: String, target: Node3D, dash_speed: float, dash_dist: float, mult: float, stun_m: float, kb: float, max_hits: int = -1) -> void:
-	var windup: float = 0.22 if act_name == "wolf_shuttle_slash" else _get_unit_windup_duration()
+	var windup: float = _get_unit_windup_duration()
 	_active_action_name = act_name
 	_action_windup = windup
 	_action_dash_speed = maxf(4.0, dash_speed)
@@ -1416,6 +1902,12 @@ func _start_directional_charge(act_name: String, target: Node3D, dash_speed: flo
 	_action_total = windup + (_charge_dist_remaining / _action_dash_speed) + 0.14
 	_action_timer = 0.0
 	_action_fired = false
+	_action_glint_fired = false
+	_use_frame_driven_attack = false
+	_hold_started = false
+	_hold_remaining = 0.0
+	_hitbox_active = false
+	_in_recovery = false
 	_multi_hit_remaining = 0
 	_multi_hit_mult = mult
 	_multi_hit_stun = stun_m
@@ -1571,7 +2063,8 @@ func _apply_holy_flame_beam_hits() -> void:
 				var eff_hp_v: Variant = t3.get("effective_max_hp")
 				var max_hp_v: float = float(eff_hp_v) if (eff_hp_v != null and float(eff_hp_v) > 0.0) else float(t3.get("max_hp") if t3.get("max_hp") != null else 100.0)
 				var tick_dmg: float = minf(base_tick + max_hp_v * hp_pct, cap_tick)
-				sm.apply_status("holy_flame_dot", linger_dur, tick_dmg, 1.0, target_inv)
+				if sm.apply_status("holy_flame_dot", linger_dur, tick_dmg, 1.0, target_inv):
+					sm.set_status_applier("holy_flame_dot", false, data.faction, data.unit_id)
 				if ab_dur > 0.0:
 					sm.apply_status("armor_break", ab_dur, -1.0, 1.0, target_inv)
 
@@ -1671,7 +2164,7 @@ func _resolve_attack_anim_name(act_name: String) -> StringName:
 			elif act_name == "raise_shield":
 				desired = &"skill_corrupt_guard"
 		"enemy_wolf":
-			if act_name == "wolf_shuttle_slash":
+			if act_name == "wolf_pounce":
 				desired = &"skill_shuttle_slash"
 		"ally_shield":
 			if act_name == "shield_bash":
@@ -1693,7 +2186,7 @@ func _resolve_attack_anim_name(act_name: String) -> StringName:
 				desired = &"skill_beam_cast"
 		"boss_stone_slime":
 			if _stone_slime_behavior != null and _stone_slime_behavior.phase >= 2:
-				desired = &"p2_attack"
+				return _phase_anim(&"attack")
 	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null and _anim_sprite.sprite_frames.has_animation(desired):
 		return desired
 	return &"attack"
@@ -1762,7 +2255,14 @@ func _on_sprite_frame_changed() -> void:
 				else:
 					var can_counter: bool = bool(_attack_frame_spec.get("counterable", true))
 					var enemy_slash_slot: String = CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW if can_counter else CombatJuice.VFX_SLOT_ENEMY_SLASH_RED
+					if data.unit_id == "enemy_plant":
+						enemy_slash_slot = CombatJuice.VFX_SLOT_PLANT_WHIP_YELLOW
+					elif data.is_boss:
+						enemy_slash_slot = CombatJuice.VFX_SLOT_BOSS_SLAM_ARC_YELLOW if can_counter else CombatJuice.VFX_SLOT_BOSS_SLAM_HEAVY_RED
 					CombatJuice.spawn_vfx_slot(enemy_slash_slot, slash_pos, _facing_dir)
+			elif vfx_type == "projectile" and data != null and data.unit_id == "enemy_plant":
+				var whip_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.75) + Vector3(0.0, data.collision_height * special_visual_scale * 0.55, 0.0)
+				CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_PLANT_WHIP_YELLOW, whip_pos, _facing_dir)
 			_execute_standard_action_hit()
 		return
 
@@ -1847,6 +2347,16 @@ func _tick_active_action(delta: float) -> void:
 			_finish_current_action()
 		return
 
+	# 腐化狼指定飛撲（前搖霸體＋起跳鎖點＋跨排躍撲＋2.0m AOE）
+	if not _pounce_phase.is_empty():
+		_tick_wolf_pounce(delta)
+		return
+
+	# 腐化狼 basic_claw 鎖定短突進（0.0～0.16s 瞄準；0.16～0.32s 等速 7.5 m/s 突進上限 1.2m；無霸體）
+	if _wolf_claw_active:
+		_tick_wolf_claw(delta)
+		return
+
 	# 指向衝鋒技（騎兵／腐化盾兵）：前搖站定顯示路線，出手後高速固定方向衝刺並遵守物理碰撞等級
 	if _is_directional_charge:
 		if _action_timer < _action_windup:
@@ -1878,8 +2388,8 @@ func _tick_active_action(delta: float) -> void:
 				_finish_current_action()
 				return
 
-			# 撞到競技場邊界牆時停止衝鋒
-			if is_on_wall() or moved_dist < 0.005:
+			# 撞到競技場邊界牆時停止衝鋒（MOTION_MODE_FLOATING 下地板也會觸發 is_on_wall，僅判水平牆面）
+			if _is_hitting_horizontal_wall(_action_dir) or moved_dist < 0.005:
 				_charge_dist_remaining = 0.0
 		else:
 			_move_with_velocity(_compute_knockback_velocity())
@@ -1894,10 +2404,7 @@ func _tick_active_action(delta: float) -> void:
 		_move_with_velocity(dash_vel + _compute_knockback_velocity(), true)
 		if not _action_fired and _action_timer >= _action_windup:
 			_action_fired = true
-			var dash_angle: float = 105.0 if data.unit_id == "enemy_wolf" else 85.0
-			_deliver_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), data.attack_range + 0.85, dash_angle)
-			if data.unit_id == "enemy_wolf":
-				_spawn_wolf_cleave_vfx(data.attack_range + 0.85)
+			_deliver_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), data.attack_range + 0.85, 85.0)
 		if _action_timer >= _action_total:
 			_finish_current_action()
 		return
@@ -2007,14 +2514,17 @@ func _execute_standard_action_hit() -> void:
 			proj.allow_stun_accumulation = false
 	elif _active_action_name == "pierce_spike":
 		_deliver_pierce_spike()
+	elif data.unit_id == "enemy_wolf":
+		# 腐化狼普攻 basic_claw：單體近戰普攻（無扇形順劈 AOE），使用黃色敵方揮砍 sprite
+		var reach: float = data.attack_range + 0.45
+		var slash_pos: Vector3 = global_position + _action_dir * (collision_radius + 0.55) + Vector3(0.0, data.collision_height * 0.48, 0.0)
+		CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW, slash_pos, _action_dir)
+		_deliver_single_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), reach, 75.0)
 	else:
-		var is_wolf_cleave: bool = (data.unit_id == "enemy_wolf")
-		var angle: float = 130.0 if _active_action_name == "heavy_cleave" else (105.0 if is_wolf_cleave else 75.0)
-		var reach: float = data.attack_range + (0.65 if is_wolf_cleave else 0.45)
+		var angle: float = 130.0 if _active_action_name == "heavy_cleave" else 75.0
+		var reach: float = data.attack_range + 0.45
 		CombatJuice.spawn_debug_hitbox_sector(global_position, _action_dir, reach, angle * 2.0, Color(0.20, 1.0, 0.42, 0.42), 0.16)
 		_deliver_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), reach, angle)
-		if is_wolf_cleave:
-			_spawn_wolf_cleave_vfx(reach)
 
 
 func _deliver_melee_strike(mult: float, stun_m: float, kb: float, reach: float, half_angle_deg: float) -> void:
@@ -2129,9 +2639,9 @@ func _deliver_pierce_spike() -> void:
 			continue
 		var is_ranged_tgt: bool = false
 		var c_data: Variant = c.get("data")
-		if c_data != null:
-			var uid: String = str(c_data.get("unit_id"))
-			is_ranged_tgt = (c_data.get("is_ranged") == true) or uid == "ally_archer" or uid == "ally_holy_mage"
+		if c_data is UnitData:
+			var cud: UnitData = c_data as UnitData
+			is_ranged_tgt = (cud.faction != data.faction) and cud.is_ranged
 		rear_candidates.append({
 			"dir": rdir,
 			"ranged_priority": 0 if is_ranged_tgt else 1,
@@ -2221,48 +2731,500 @@ func _spawn_pierce_exit_burst_vfx(exit_pos: Vector3, dir: Vector3) -> void:
 	tw.chain().tween_callback(vfx_root.queue_free)
 
 
-## 腐化狼前方圓弧順劈斬視覺特效（210° 猩紅爪擊弧光）
-func _spawn_wolf_cleave_vfx(reach: float) -> void:
+## 判斷目標是否為敵對 AI 遠程單位（不含主角，支援反轉陣營）
+func _is_hostile_ai_ranged(target: Variant) -> bool:
+	if data == null or target == null or not is_instance_valid(target):
+		return false
+	if target == ArenaManager.hero:
+		return false
+	if target is AIUnit:
+		var other: AIUnit = target as AIUnit
+		return other.data != null and other.data.faction != data.faction and other.data.is_ranged
+	return false
+
+
+## 腐化狼噬血續航回血（依 effective_max_hp 計算並封頂，已死／無效狼不回血，記錄不含溢補之實回量）
+func apply_wolf_lifesteal_heal(ratio: float) -> float:
+	if is_dead or current_hp <= 0.0 or not is_instance_valid(self) or is_queued_for_deletion():
+		return 0.0
+	if data == null or data.unit_id != "enemy_wolf" or ratio <= 0.0:
+		return 0.0
+	var prev: float = current_hp
+	current_hp = minf(effective_max_hp, current_hp + effective_max_hp * ratio)
+	var actual_heal: float = maxf(0.0, current_hp - prev)
+	if actual_heal > 0.0 and ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+		ArenaManager.stage_telemetry.record_wolf_lifesteal_heal(actual_heal)
+	return actual_heal
+
+
+## 腐化狼 basic_claw 鎖定短突進起手（0.32s 前搖、無霸體、維持正常物理碰撞層）
+func _start_wolf_claw_attack(target: Node3D, mult: float, stun_m: float) -> void:
+	_active_action_name = "basic_melee"
+	_wolf_claw_active = true
+	_wolf_claw_target = target
+	_wolf_claw_elapsed = 0.0
+	_wolf_claw_dir_locked = false
+	_wolf_claw_lunge_dist = 0.0
+	_wolf_claw_lunge_stopped = false
+	_action_windup = 0.32
+	_action_total = 0.48
+	_action_timer = 0.0
+	_action_fired = false
+	_action_glint_fired = false
+	_use_frame_driven_attack = false
+	_hold_started = false
+	_hold_remaining = 0.0
+	_hitbox_active = false
+	_in_recovery = false
+	_is_directional_charge = false
+	_action_dash_speed = 0.0
+	_multi_hit_remaining = 0
+	_multi_hit_mult = mult
+	_multi_hit_stun = stun_m
+	_set_meta_kb(0.0)
+	_action_dir = _dir_to(target)
+	_facing_dir = _action_dir
+	collision_mask = _normal_collision_mask
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.speed_scale = 1.0
+	_play_sprite_anim(&"attack")
+
+
+func _is_wolf_claw_blocked_by_any_unit() -> bool:
+	if get_tree() == null:
+		return false
+	var check_nodes: Array = []
+	for grp in ["ally_units", "enemy_units"]:
+		for n in get_tree().get_nodes_in_group(grp):
+			check_nodes.append(n)
+	if is_instance_valid(ArenaManager.hero) and not check_nodes.has(ArenaManager.hero):
+		check_nodes.append(ArenaManager.hero)
+	for node in check_nodes:
+		if node == self or not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node == ArenaManager.hero and int(node.get("current_state")) == 8:
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var other: Node3D = node as Node3D
+		var or_v: Variant = other.get("collision_radius")
+		var other_r: float = float(or_v) if or_v != null else (0.45 if other == ArenaManager.hero else 0.35)
+		var threshold: float = collision_radius + other_r + 0.15
+		var diff := Vector3(other.global_position.x - global_position.x, 0.0, other.global_position.z - global_position.z)
+		var dist: float = diff.length()
+		if dist <= threshold:
+			if other == _wolf_claw_target or dist <= 0.01 or diff.dot(_action_dir) > 0.0:
+				return true
+	return false
+
+
+func _tick_wolf_claw(delta: float) -> void:
+	_wolf_claw_elapsed += delta
+	var tgt_valid: bool = _is_valid_target(_wolf_claw_target)
+
+	# 1. 0.0～0.16s：微調朝向目標；目標死亡／無效則直接取消普攻不滑行
+	if not _wolf_claw_dir_locked:
+		if not tgt_valid:
+			_cancel_current_action()
+			return
+		_action_dir = _dir_to(_wolf_claw_target)
+		_facing_dir = _action_dir
+		if _wolf_claw_elapsed >= 0.16:
+			_wolf_claw_dir_locked = true
+			# 起手已達撞停閾值則位移 0m 直接揮爪
+			if _is_wolf_claw_blocked_by_any_unit():
+				_wolf_claw_lunge_stopped = true
+		else:
+			_move_with_velocity(_compute_knockback_velocity())
+			return
+
+	# 2. 0.16～0.32s：鎖定方向等速 7.5 m/s 向前突進（不受移速／緩速縮放），上限 1.2m
+	if not _action_fired and not _wolf_claw_lunge_stopped:
+		if not tgt_valid:
+			# 突進途中目標死亡／無效：立即清零突進速度不補追
+			_wolf_claw_lunge_stopped = true
+			_move_with_velocity(_compute_knockback_velocity())
+		elif _wolf_claw_lunge_dist >= 1.2 or _is_wolf_claw_blocked_by_any_unit():
+			_wolf_claw_lunge_stopped = true
+			_move_with_velocity(_compute_knockback_velocity())
+		else:
+			var rem: float = maxf(0.0, 1.2 - _wolf_claw_lunge_dist)
+			var step_d: float = minf(7.5 * delta, rem)
+			var eff_spd: float = step_d / maxf(delta, 0.0001)
+			var prev_pos: Vector3 = global_position
+			velocity = Vector3(_action_dir.x * eff_spd, 0.0, _action_dir.z * eff_spd) + _compute_knockback_velocity()
+			move_and_slide()
+			global_position.y = 0.0
+			ArenaManager.resolve_tier_push(self, velocity, false)
+			global_position = ArenaManager.clamp_to_arena_oval(global_position, collision_radius + 0.25)
+			var moved: float = Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
+			_wolf_claw_lunge_dist += moved
+			# 條件 (b)：遍歷 slide collision，任一碰撞法線 normal.dot(lunge_dir) < -0.5 立即停下（平行貼牆不誤停）
+			for i in range(get_slide_collision_count()):
+				var col: KinematicCollision3D = get_slide_collision(i)
+				if col != null and col.get_normal().dot(_action_dir) < -0.5:
+					_wolf_claw_lunge_stopped = true
+					break
+			# 條件 (a)/(c)：達 1.2m 上限或撞上任一存活單位即停
+			if not _wolf_claw_lunge_stopped and (_wolf_claw_lunge_dist >= 1.2 or _is_wolf_claw_blocked_by_any_unit()):
+				_wolf_claw_lunge_stopped = true
+	else:
+		_move_with_velocity(_compute_knockback_velocity())
+
+	# 3. 0.32s 揮爪結算單體普攻
+	if not _action_fired and _wolf_claw_elapsed >= 0.32:
+		_action_fired = true
+		_wolf_claw_lunge_stopped = true
+		var reach: float = data.attack_range + 0.45
+		var slash_pos: Vector3 = global_position + _action_dir * (collision_radius + 0.55) + Vector3(0.0, data.collision_height * 0.48, 0.0)
+		CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW, slash_pos, _action_dir)
+		_deliver_single_melee_strike(_multi_hit_mult, _multi_hit_stun, 0.0, reach, 75.0)
+
+	if _wolf_claw_elapsed >= _action_total:
+		_finish_current_action()
+
+
+## 單體近戰普攻（供腐化狼 basic_claw 使用：只命中 1 名目標，優先命中 current_target，否則最近目標）
+func _deliver_single_melee_strike(mult: float, stun_m: float, kb: float, reach: float, half_angle_deg: float) -> void:
+	var target_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
+	var dmg: float = _get_effective_damage() * mult
+	var cos_lim: float = cos(deg_to_rad(half_angle_deg))
+	var candidates: Array = get_tree().get_nodes_in_group(target_group)
+	if taunt_timer > 0.0 and forced_taunt_target != null and is_instance_valid(forced_taunt_target) and not candidates.has(forced_taunt_target):
+		candidates.append(forced_taunt_target)
+	var chosen: Node3D = null
+	var best_dist: float = INF
+	for node in candidates:
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var t3 := node as Node3D
+		var net_d: float = _compute_net_distance(t3)
+		if net_d > reach:
+			continue
+		var to_t := Vector3(t3.global_position.x - global_position.x, 0.0, t3.global_position.z - global_position.z)
+		if half_angle_deg < 179.0 and to_t.length_squared() > 0.01 and _action_dir.dot(to_t.normalized()) < cos_lim:
+			continue
+		if t3 == current_target:
+			chosen = t3
+			break
+		if net_d < best_dist:
+			best_dist = net_d
+			chosen = t3
+	if chosen == null:
+		return
+	var is_wolf_unit: bool = data != null and data.unit_id == "enemy_wolf"
+	var is_ranged_prey: bool = is_wolf_unit and _is_hostile_ai_ranged(chosen)
+	if is_ranged_prey:
+		dmg *= 1.8
+	var was_alive: bool = (not chosen.has_method("is_alive") or bool(chosen.call("is_alive"))) and (chosen != ArenaManager.hero or int(chosen.get("current_state")) != 8)
+	var prev_hp: float = float(chosen.get("current_hp")) if chosen.get("current_hp") != null else 0.0
+	var eff_stun: float = 0.0 if _is_basic_minion() else stun_m
+	var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, eff_stun, true, kb)
+	pkt.set_source_position(global_position)
+	if _is_basic_minion():
+		pkt.causes_hitstun = false
+		pkt.allow_stun_accumulation = false
+	if chosen.has_method("receive_damage"):
+		chosen.call("receive_damage", pkt)
+	if is_wolf_unit and was_alive:
+		var new_hp: float = float(chosen.get("current_hp")) if (is_instance_valid(chosen) and chosen.get("current_hp") != null) else 0.0
+		var hp_lost: float = maxf(0.0, prev_hp - new_hp)
+		var is_now_dead: bool = (not is_instance_valid(chosen)) or (chosen.has_method("is_alive") and not bool(chosen.call("is_alive"))) or (chosen == ArenaManager.hero and int(chosen.get("current_state")) == 8) or new_hp <= 0.0
+		if hp_lost > 0.0 and is_ranged_prey:
+			apply_wolf_lifesteal_heal(0.03)
+		if is_now_dead and is_ranged_prey:
+			apply_wolf_lifesteal_heal(0.20)
+
+
+## 腐化狼指定飛撲索敵：優先指定射程內敵對 AI 遠程單位（弓手、聖焰法師，不含主角）；場上無 AI 遠程時退回最近目標
+func _find_wolf_pounce_target(min_range: float, max_range: float) -> Node3D:
+	if data == null or get_tree() == null:
+		return null
+	var enemy_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
+	var best_ranged: Node3D = null
+	var best_ranged_dist: float = INF
+	var has_any_ai_ranged_on_field: bool = false
+	var best_fallback: Node3D = null
+	var best_fallback_dist: float = INF
+
+	for node in get_tree().get_nodes_in_group(enemy_group):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_untargetable") and bool(node.call("is_untargetable")):
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		if node == ArenaManager.hero:
+			if int(node.get("current_state")) == 8:
+				continue
+			if data.faction == "enemy" and node.has_method("is_smoke_hidden_from_mobs") and bool(node.call("is_smoke_hidden_from_mobs")):
+				continue
+		var t3 := node as Node3D
+		var net_d: float = _compute_net_distance(t3)
+		var is_ai_ranged: bool = (t3 != ArenaManager.hero) and (t3 is AIUnit) and (t3 as AIUnit).data != null and (t3 as AIUnit).data.is_ranged
+		if is_ai_ranged:
+			has_any_ai_ranged_on_field = true
+			if net_d >= min_range and net_d <= max_range and net_d < best_ranged_dist:
+				best_ranged_dist = net_d
+				best_ranged = t3
+		if net_d >= min_range and net_d <= max_range and net_d < best_fallback_dist:
+			best_fallback_dist = net_d
+			best_fallback = t3
+
+	if best_ranged != null:
+		return best_ranged
+	if not has_any_ai_ranged_on_field:
+		return best_fallback
+	return null
+
+
+func _is_wolf_pounce_super_armor() -> bool:
+	return _active_action_name == "wolf_pounce" and (_pounce_phase == "windup" or _pounce_phase == "leap")
+
+
+func _start_wolf_pounce(target: Node3D) -> void:
+	_active_action_name = "wolf_pounce"
+	_pounce_phase = "windup"
+	_pounce_target = target
+	_pounce_timer = 0.0
+	_pounce_windup = data.get_skill_float("wolf_pounce", "windup", 0.50)
+	_pounce_leap_speed = maxf(6.0, data.get_skill_float("wolf_pounce", "leap_speed", 18.0))
+	_pounce_cancelled_by_parry = false
+	_action_timer = 0.0
+	_action_windup = _pounce_windup
+	_action_total = _pounce_windup + 1.5
+	_action_fired = false
+	_action_glint_fired = true
+	_use_frame_driven_attack = false
+	_hold_started = false
+	_hold_remaining = 0.0
+	_hitbox_active = false
+	_in_recovery = false
+	_is_directional_charge = false
+	_action_dash_speed = 0.0
+	_action_dir = _dir_to(target)
+	_facing_dir = _action_dir
+	if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+		ArenaManager.stage_telemetry.record_wolf_pounce_cast()
+	# 黃色前搖時機圈＋黃色閃星＋黃色小圓落點預警 sprite（嚴禁純色 Mesh）
+	var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.35) + Vector3(0.0, data.collision_height * special_visual_scale * 0.78, 0.0)
+	CombatJuice.spawn_parry_timing_ring(glint_pos, _pounce_windup, Color(1.0, 0.90, 0.22, 1.0))
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, _facing_dir)
+	_spawn_pounce_telegraph_vfx(target.global_position)
+	_play_sprite_anim(_resolve_attack_anim_name("wolf_pounce"))
+
+
+func _spawn_pounce_telegraph_vfx(world_pos: Vector3) -> void:
+	_clear_pounce_telegraph_vfx()
 	if get_tree() == null or get_tree().current_scene == null:
 		return
-	var vfx_root := Node3D.new()
-	vfx_root.add_to_group("arena_transient_fx")
-	get_tree().current_scene.add_child(vfx_root)
-	vfx_root.global_position = Vector3(global_position.x, 0.55, global_position.z)
+	var tex: Texture2D = load("res://assets/vfx/gapfill/vfx_telegraph_circle_red_1x8.png") as Texture2D
+	if tex == null:
+		return
+	var sp := Sprite3D.new()
+	sp.name = "WolfPounceTelegraph"
+	sp.texture = tex
+	sp.hframes = 8
+	sp.vframes = 1
+	sp.frame = 0
+	var aoe_r: float = data.get_skill_float("wolf_pounce", "aoe_radius", 2.0)
+	var fw: float = maxf(1.0, float(tex.get_width()) / 8.0)
+	sp.pixel_size = (aoe_r * 2.0) / fw
+	sp.axis = Vector3.AXIS_Y
+	sp.shaded = false
+	sp.transparent = true
+	sp.double_sided = true
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.render_priority = 42
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sp.modulate = Color(1.35, 1.15, 0.25, 0.80)
+	sp.add_to_group("arena_transient_fx")
+	get_tree().current_scene.add_child(sp)
+	sp.global_position = Vector3(world_pos.x, 0.06, world_pos.z)
+	_pounce_telegraph_sprite = sp
 
-	var fwd := Vector3(_action_dir.x, 0.0, _action_dir.z)
-	if fwd.length_squared() < 0.001:
-		fwd = Vector3.LEFT
-	fwd = fwd.normalized()
-	var base_yaw: float = atan2(fwd.x, fwd.z)
 
-	var mats: Array[StandardMaterial3D] = []
-	var arc_radius: float = maxf(1.2, reach * 0.85)
-	var steps: int = 7
-	for i in range(steps):
-		var frac: float = (float(i) / float(steps - 1)) * 2.0 - 1.0  # -1.0 .. +1.0
-		var ang: float = base_yaw + deg_to_rad(frac * 95.0)
-		var seg := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(0.42, 0.08, 0.22)
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(1.0, 0.36, 0.18, 0.88)
-		box.material = mat
-		seg.mesh = box
-		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		seg.position = Vector3(sin(ang) * arc_radius, 0.0, cos(ang) * arc_radius)
-		seg.rotation.y = ang
-		vfx_root.add_child(seg)
-		mats.append(mat)
+func _clear_pounce_telegraph_vfx() -> void:
+	if _pounce_telegraph_sprite != null and is_instance_valid(_pounce_telegraph_sprite):
+		_pounce_telegraph_sprite.queue_free()
+	_pounce_telegraph_sprite = null
 
-	var tw := vfx_root.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(vfx_root, "scale", Vector3(1.18, 1.0, 1.18), 0.24)
-	for m in mats:
-		tw.tween_property(m, "albedo_color:a", 0.0, 0.24)
-	tw.chain().tween_callback(vfx_root.queue_free)
+
+func _tick_wolf_pounce(delta: float) -> void:
+	if _pounce_phase == "windup":
+		_pounce_timer += delta
+		var tgt_valid: bool = _is_valid_target(_pounce_target)
+		if tgt_valid:
+			var t3: Node3D = _pounce_target as Node3D
+			_action_dir = _dir_to(t3)
+			_facing_dir = _action_dir
+			if is_instance_valid(_pounce_telegraph_sprite):
+				_pounce_telegraph_sprite.global_position = Vector3(t3.global_position.x, 0.06, t3.global_position.z)
+				_pounce_telegraph_sprite.frame = clampi(int((_pounce_timer / maxf(0.05, _pounce_windup)) * 7.0), 0, 7)
+		_move_with_velocity(_compute_knockback_velocity())
+		if _pounce_timer >= _pounce_windup:
+			if not tgt_valid:
+				# 目標死亡／消失：取消飛撲並設 CD 1.0s
+				_skill_cooldowns["wolf_pounce"] = data.get_skill_float("wolf_pounce", "cancel_cd", 1.0)
+				_finish_current_action(false)
+				return
+			# 起跳瞬間鎖定目標當下位置（飛行途中不追蹤），位移上限 8.0m
+			var t3_takeoff: Node3D = _pounce_target as Node3D
+			var raw_vec := Vector3(t3_takeoff.global_position.x - global_position.x, 0.0, t3_takeoff.global_position.z - global_position.z)
+			var max_leap: float = data.get_skill_float("wolf_pounce", "max_leap_dist", 8.0)
+			var dist: float = minf(raw_vec.length(), max_leap)
+			var dir: Vector3 = raw_vec.normalized() if raw_vec.length_squared() > 0.0001 else _facing_dir
+			_pounce_start_pos = global_position
+			_pounce_dir = dir
+			_action_dir = dir
+			_facing_dir = dir
+			_pounce_landing_pos = ArenaManager.clamp_to_arena_oval(_pounce_start_pos + dir * dist, collision_radius + 0.25)
+			_pounce_total_dist = maxf(0.1, Vector2(_pounce_landing_pos.x - _pounce_start_pos.x, _pounce_landing_pos.z - _pounce_start_pos.z).length())
+			_pounce_dist_remaining = _pounce_total_dist
+			_pounce_phase = "leap"
+			_action_fired = true
+			collision_mask = GameEvents.LAYER_ENVIRONMENT  # 跨過前排單位阻擋
+			_skill_cooldowns["wolf_pounce"] = data.get_skill_float("wolf_pounce", "cd", 6.0)
+			if is_instance_valid(_pounce_telegraph_sprite):
+				_pounce_telegraph_sprite.global_position = Vector3(_pounce_landing_pos.x, 0.06, _pounce_landing_pos.z)
+				_pounce_telegraph_sprite.frame = 7
+		return
+
+	if _pounce_phase == "leap":
+		var step_dist: float = _pounce_leap_speed * delta
+		var eff_spd: float = _pounce_leap_speed if step_dist <= _pounce_dist_remaining else (_pounce_dist_remaining / maxf(delta, 0.001))
+		var prev_pos: Vector3 = global_position
+		velocity = Vector3(_pounce_dir.x * eff_spd, 0.0, _pounce_dir.z * eff_spd)
+		move_and_slide()
+		global_position.y = 0.0
+		global_position = ArenaManager.clamp_to_arena_oval(global_position, collision_radius + 0.25)
+		var moved: float = Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
+		_pounce_dist_remaining = maxf(0.0, _pounce_dist_remaining - maxf(moved, step_dist * 0.5))
+
+		# 拋物線視覺高度
+		var progress: float = clampf(1.0 - (_pounce_dist_remaining / maxf(0.1, _pounce_total_dist)), 0.0, 1.0)
+		if is_instance_valid(visual_root):
+			visual_root.position.y = sin(progress * PI) * 1.45
+
+		var hit_wall: bool = _is_hitting_horizontal_wall(_pounce_dir) or (step_dist > 0.02 and moved < 0.005)
+		if hit_wall or _pounce_dist_remaining <= 0.0:
+			if is_instance_valid(visual_root):
+				visual_root.position.y = 0.0
+			_execute_wolf_pounce_landing()
+			_finish_current_action()
+
+
+func _execute_wolf_pounce_landing() -> void:
+	_clear_pounce_telegraph_vfx()
+	collision_mask = _normal_collision_mask
+	# 落地恢復碰撞若與單位重疊，沿最近安全方向推開避免卡模
+	ArenaManager.resolve_tier_push(self, _pounce_dir, false)
+	_separate_from_overlapping_units_on_landing()
+
+	var aoe_r: float = data.get_skill_float("wolf_pounce", "aoe_radius", 2.0)
+	var dmg_mult: float = data.get_skill_float("wolf_pounce", "mult", 2.2)
+	var stun_m: float = data.get_skill_float("wolf_pounce", "stun_mult", 1.0)
+	var bleed_mult: float = data.get_skill_float("wolf_pounce", "bleed_mult", 1.2)
+	var bleed_dur: float = data.get_skill_float("wolf_pounce", "bleed_duration", 3.0)
+	var bleed_max: int = int(data.get_skill_float("wolf_pounce", "bleed_max_stacks", 2.0))
+	var stagger_dur: float = data.get_skill_float("wolf_pounce", "stagger_duration", 0.4)
+	var slow_dur: float = data.get_skill_float("wolf_pounce", "slow_duration", 2.0)
+
+	var base_eff: float = _get_effective_damage()
+	var aoe_dmg: float = base_eff * dmg_mult
+	var bleed_ticks: float = maxf(1.0, bleed_dur / StatusManager.TICK_INTERVAL)
+	var bleed_tick_dmg: float = (base_eff * bleed_mult) / bleed_ticks
+
+	var target_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
+	var candidates: Array = get_tree().get_nodes_in_group(target_group)
+	var hero_node: Node3D = ArenaManager.hero if is_instance_valid(ArenaManager.hero) else null
+
+	# 1. 先結算主角（若主角於 2.0m 範圍內成功 PARRY／看破，直接取消整次落地 AOE 與全目標異常）
+	var lifesteal_hit_count: int = 0
+	if data.faction == "enemy" and hero_node != null and int(hero_node.get("current_state")) != 8:
+		var hd: float = Vector2(hero_node.global_position.x - global_position.x, hero_node.global_position.z - global_position.z).length()
+		if hd <= aoe_r:
+			var hero_inv: bool = hero_node.has_method("is_invincible") and bool(hero_node.call("is_invincible"))
+			var hpkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, aoe_dmg, stun_m, true, 0.8)
+			hpkt.set_source_position(global_position)
+			hpkt.hit_style = "crit"
+			if hero_node.has_method("receive_damage"):
+				hero_node.call("receive_damage", hpkt)
+			if _pounce_cancelled_by_parry:
+				return
+			if not hero_inv:
+				if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+					ArenaManager.stage_telemetry.record_wolf_pounce_hit()
+				var hsm: StatusManager = hero_node.get_node_or_null("StatusManager") as StatusManager
+				if is_instance_valid(hsm):
+					hsm.add_bleed_stack(bleed_dur, bleed_tick_dmg, bleed_max, false, data.faction, data.unit_id, false, self)
+
+	# 2. 落地衝擊 sprite（嚴禁純色 Mesh／圓盤）
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_BOSS_SLAM_ARC_YELLOW, global_position + Vector3(0.0, 0.35, 0.0), _pounce_dir)
+
+	# 3. 結算範圍內所有非玩家目標（AOE 傷害［對敵對 AI 遠程 ×1.8］+ 噬血回血 + 流血 + 0.4s 僵直 + 30% 緩速 2.0s）
+	for node in candidates:
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node == hero_node:
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var t3 := node as Node3D
+		var td: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if td > aoe_r:
+			continue
+		var is_ranged_prey: bool = _is_hostile_ai_ranged(t3)
+		var hit_dmg: float = aoe_dmg * 1.8 if is_ranged_prey else aoe_dmg
+		var prev_hp: float = float(t3.get("current_hp")) if t3.get("current_hp") != null else 0.0
+		var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, hit_dmg, stun_m, true, 0.8)
+		pkt.set_source_position(global_position)
+		pkt.hit_style = "crit"
+		if t3.has_method("receive_damage"):
+			t3.call("receive_damage", pkt)
+		if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+			ArenaManager.stage_telemetry.record_wolf_pounce_hit()
+		var new_hp: float = float(t3.get("current_hp")) if (is_instance_valid(t3) and t3.get("current_hp") != null) else 0.0
+		var hp_lost: float = maxf(0.0, prev_hp - new_hp)
+		var is_now_dead: bool = (not is_instance_valid(t3)) or (t3.has_method("is_alive") and not bool(t3.call("is_alive"))) or new_hp <= 0.0
+		if hp_lost > 0.0 and is_ranged_prey and lifesteal_hit_count < 3:
+			lifesteal_hit_count += 1
+			apply_wolf_lifesteal_heal(0.03)
+		if is_now_dead and is_ranged_prey:
+			apply_wolf_lifesteal_heal(0.20)
+		if is_now_dead:
+			continue
+		var sm: StatusManager = t3.get_node_or_null("StatusManager") as StatusManager
+		if is_instance_valid(sm):
+			sm.add_bleed_stack(bleed_dur, bleed_tick_dmg, bleed_max, false, data.faction, data.unit_id, false, self)
+			sm.apply_status("slow_30", slow_dur, 0.0, 1.0, false)
+		if t3.has_method("apply_light_stagger"):
+			t3.call("apply_light_stagger", stagger_dur)
+
+
+func _separate_from_overlapping_units_on_landing() -> void:
+	if get_tree() == null:
+		return
+	for grp in ["ally_units", "enemy_units"]:
+		for node in get_tree().get_nodes_in_group(grp):
+			if node == self or not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+				continue
+			var other: Node3D = node as Node3D
+			var or_v: Variant = other.get("collision_radius")
+			var min_d: float = collision_radius + (float(or_v) if or_v != null else 0.35)
+			var diff := Vector3(global_position.x - other.global_position.x, 0.0, global_position.z - other.global_position.z)
+			var d: float = diff.length()
+			if d < min_d:
+				var push_dir: Vector3 = diff / d if d > 0.001 else (-_pounce_dir)
+				global_position = ArenaManager.clamp_to_arena_oval(global_position + push_dir * (min_d - d + 0.05), collision_radius + 0.25)
 
 
 func _cast_aoe_buff(status_id: String, radius: float, duration: float) -> void:
@@ -2303,9 +3265,6 @@ func _try_hit_charge_target(target: Variant, mult: float, stun_m: float, kb: flo
 	var dmg: float = _get_effective_damage() * mult
 	var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, stun_m, true, kb)
 	pkt.set_source_position(global_position)
-	if _active_action_name == "wolf_shuttle_slash":
-		pkt.hit_style = "crit"
-		_spawn_wolf_cleave_vfx(data.attack_range + 0.65)
 	if t3.has_method("receive_damage"):
 		t3.call("receive_damage", pkt)
 
@@ -2330,6 +3289,19 @@ func _finish_current_action(apply_recovery_pause: bool = true) -> void:
 	_charge_dist_remaining = 0.0
 	_charge_speed_damp = 1.0
 	_charge_max_hits = -1
+	_pounce_phase = ""
+	_pounce_target = null
+	_pounce_timer = 0.0
+	_pounce_dist_remaining = 0.0
+	_wolf_claw_active = false
+	_wolf_claw_target = null
+	_wolf_claw_elapsed = 0.0
+	_wolf_claw_dir_locked = false
+	_wolf_claw_lunge_dist = 0.0
+	_wolf_claw_lunge_stopped = false
+	_clear_pounce_telegraph_vfx()
+	if is_instance_valid(visual_root) and (_stone_slime_behavior == null or not _stone_slime_behavior.is_leaping()):
+		visual_root.position.y = 0.0
 	_clear_charge_indicator()
 	_clear_holy_flame_beam()
 	_ambush_target = null
@@ -2340,6 +3312,12 @@ func _finish_current_action(apply_recovery_pause: bool = true) -> void:
 
 
 func _cancel_current_action() -> void:
+	# 腐化狼指定飛撲打斷 CD 分流：前搖被打斷設 CD 1.0s；滯空被打斷設 CD 6.0s 且不觸發落地 AOE
+	if _active_action_name == "wolf_pounce" and data != null:
+		if _pounce_phase == "windup":
+			_skill_cooldowns["wolf_pounce"] = data.get_skill_float("wolf_pounce", "cancel_cd", 1.0)
+		elif _pounce_phase == "leap":
+			_skill_cooldowns["wolf_pounce"] = data.get_skill_float("wolf_pounce", "cd", 6.0)
 	_finish_current_action(false)
 	if _stone_slime_behavior != null:
 		_stone_slime_behavior.on_interrupted()
@@ -2349,6 +3327,8 @@ func _cancel_current_action() -> void:
 func on_counter_interrupted(_counter_label: String, stagger_sec: float = -1.0) -> void:
 	if is_dead:
 		return
+	if _active_action_name == "wolf_pounce":
+		_pounce_cancelled_by_parry = true
 	_cancel_current_action()
 	var dur: float = stagger_sec if stagger_sec > 0.0 else CombatJuice.PARRY_STAGGER_SEC
 	_counter_stagger_timer = maxf(_counter_stagger_timer, dur)
@@ -2449,11 +3429,18 @@ func receive_damage(packet: DamagePacket) -> float:
 	var anti_swarm_mult: float = _compute_shield_anti_swarm_multiplier(packet)
 
 	var dmg_mult: float = status_manager.get_damage_taken_multiplier(packet.ignore_damage_reduction) if is_instance_valid(status_manager) else 1.0
+	var dr_mult: float = guard_mult * anti_swarm_mult
+	if _rts_shield_wall_dr_timer > 0.0 and _rts_shield_wall_dr > 0.0 and not packet.ignore_damage_reduction:
+		# RTS 共鳴盾陣減傷（15%~35%）：與所有既有減傷合併後，總減傷硬上限為 60%（承受係數下限 0.40）
+		var status_dr: float = minf(1.0, dmg_mult)
+		var status_vuln: float = maxf(1.0, dmg_mult)
+		dr_mult = maxf(0.40, status_dr * dr_mult * (1.0 - _rts_shield_wall_dr))
+		dmg_mult = status_vuln
 	var boss_aoe_mult: float = 1.0
 	if data != null and data.faction == "ally" and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
 		if packet.attack_type == DamagePacket.AttackType.GROUND_AOE and packet.is_boss_aoe:
 			boss_aoe_mult = ArenaManager.boss_aoe_vs_minion_mult
-	var actual: float = maxf(0.0, packet.base_damage * dmg_mult * guard_mult * anti_swarm_mult * boss_aoe_mult)
+	var actual: float = maxf(0.0, packet.base_damage * dmg_mult * dr_mult * boss_aoe_mult)
 
 	if actual > 0.0:
 		_ooc_timer = 0.0
@@ -2469,13 +3456,72 @@ func receive_damage(packet: DamagePacket) -> float:
 		if data != null and data.is_boss and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
 			var from_hero: bool = (packet.attacker == ArenaManager.hero) or (packet.source_faction == "player")
 			var wid: int = 0
-			if not from_hero and packet.attacker != null and is_instance_valid(packet.attacker):
+			var minion_uid: String = ""
+			var hero_src: String = "other"
+			if from_hero:
+				hero_src = BossModeTelemetry.classify_hero_damage_source(packet, ArenaManager.hero)
+			elif packet.attacker != null and is_instance_valid(packet.attacker):
 				var wv: Variant = packet.attacker.get("boss_wave_id")
 				if wv != null:
 					wid = int(wv)
-			ArenaManager.boss_telemetry.record_boss_damage(actual, from_hero, wid)
+				var att_data: Variant = packet.attacker.get("data")
+				if att_data != null and att_data.get("unit_id") != null:
+					minion_uid = str(att_data.get("unit_id"))
+				elif packet.attacker.is_in_group("weapon_minions"):
+					# 權杖綁定隨從歸入主角其他傷害
+					from_hero = true
+					hero_src = "other"
+				else:
+					minion_uid = str(packet.attacker.name)
+			var is_p2: bool = (_stone_slime_behavior != null and _stone_slime_behavior.phase >= 2) or (current_hp <= effective_max_hp * 0.5)
+			ArenaManager.boss_telemetry.record_boss_damage(actual, from_hero, wid, hero_src, minion_uid, is_p2)
+		if data.faction == "enemy" and ArenaManager.battle_stats != null:
+			var dealt_by_hero: bool = packet.attacker != null and is_instance_valid(packet.attacker) and (packet.attacker == ArenaManager.hero or packet.attacker.is_in_group("weapon_minions"))
+			ArenaManager.battle_stats.call("record_damage_dealt", actual, dealt_by_hero)
 
-	current_hp = maxf(0.0, current_hp - actual)
+	# 傷害結算順序：magic_spring_shield → 其他護盾 → HP（戰場號令鎖血最低 1 HP）
+	# 排除 overkill 與鎖血 1 HP 邊界多計：effective_dmg = 實際護盾吸收 + (prev_hp - current_hp)
+	var prev_hp: float = current_hp
+	var absorbed: float = 0.0
+	var hp_loss: float = actual
+	if magic_spring_shield > 0.0 and hp_loss > 0.0:
+		absorbed = minf(magic_spring_shield, hp_loss)
+		magic_spring_shield -= absorbed
+		hp_loss -= absorbed
+	var lock_one_hp: bool = is_instance_valid(status_manager) and status_manager.has_death_prevention()
+	if lock_one_hp:
+		current_hp = maxf(1.0, current_hp - hp_loss)
+	else:
+		current_hp = maxf(0.0, current_hp - hp_loss)
+	var effective_dmg: float = absorbed + maxf(0.0, prev_hp - current_hp)
+
+	var from_hero_g: bool = (packet.attacker != null and is_instance_valid(ArenaManager.hero) and packet.attacker == ArenaManager.hero) or (packet.source_faction == "player")
+	var att_uid: String = ""
+	var att_side: String = ""
+	if from_hero_g:
+		att_side = "ally"
+	elif packet.attacker != null and is_instance_valid(packet.attacker):
+		var aud: Variant = packet.attacker.get("data")
+		if aud != null and aud.get("unit_id") != null:
+			att_uid = str(aud.get("unit_id"))
+			att_side = str(aud.get("faction"))
+		elif packet.attacker.is_in_group("weapon_minions"):
+			from_hero_g = true
+			att_side = "ally"
+
+	if effective_dmg > 0.0:
+		if from_hero_g:
+			last_killer_id = "hero"
+			last_killer_side = "ally"
+		elif not att_uid.is_empty():
+			last_killer_id = att_uid
+			last_killer_side = att_side
+		else:
+			last_killer_id = "dot" if packet.hit_style == "dot" else "env"
+			last_killer_side = ""
+		if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+			var h_src: String = BossModeTelemetry.classify_hero_damage_source(packet, ArenaManager.hero) if from_hero_g else ""
+			ArenaManager.stage_telemetry.record_unit_damage(data.faction, data.unit_id, effective_dmg, from_hero_g, h_src, att_side, att_uid)
 	_hurt_flash_timer = maxf(_hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
 	if is_dummy_passive:
 		_dummy_idle_regen_timer = 3.5
@@ -2490,7 +3536,8 @@ func receive_damage(packet: DamagePacket) -> float:
 		for st in packet.statuses_to_apply:
 			var sid: String = str(st.get("id", ""))
 			if not sid.is_empty():
-				status_manager.apply_status(sid, float(st.get("duration", -1.0)), float(st.get("tick_amount", -1.0)), float(st.get("intensity", 1.0)), false)
+				if status_manager.apply_status(sid, float(st.get("duration", -1.0)), float(st.get("tick_amount", -1.0)), float(st.get("intensity", 1.0)), false):
+					status_manager.set_status_applier(sid, from_hero_g, att_side, att_uid)
 
 	# 擊退：首領「腐化守將」與木頭人站樁模式免疫位移
 	if packet.knockback_dist > 0.0 and not data.is_boss and not is_dummy_passive:
@@ -2514,8 +3561,8 @@ func receive_damage(packet: DamagePacket) -> float:
 	if not basic_minion and is_instance_valid(stun_component):
 		triggered_stun = stun_component.add_stun_from_damage(actual, packet.get_effective_stun_multiplier(), packet.is_direct_hit, false, packet.allow_stun_accumulation)
 
-	# 一般直擊硬直 0.2s（首領與基礎小兵皆不觸發一般硬直；首領僅反制與滿暈眩可斷招）
-	if not basic_minion and not triggered_stun and not data.is_boss and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
+	# 一般直擊硬直 0.2s（首領、基礎小兵與腐化狼飛撲前搖／躍撲霸體期皆不觸發一般硬直；首領僅反制與滿暈眩可斷招）
+	if not basic_minion and not triggered_stun and not data.is_boss and not _is_wolf_pounce_super_armor() and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
 		_cancel_current_action()
 		_hurt_timer = HURT_STUN_DURATION
 
@@ -2607,8 +3654,12 @@ func _die() -> void:
 
 	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null and _anim_sprite.sprite_frames.has_animation(&"die"):
 		_anim_sprite.play(&"die")
+		var sf_d: SpriteFrames = _anim_sprite.sprite_frames
+		var die_frames: int = maxi(1, sf_d.get_frame_count(&"die"))
+		var die_fps: float = maxf(1.0, sf_d.get_animation_speed(&"die"))
+		var die_dur: float = float(die_frames) / die_fps
 		var tw_die := create_tween()
-		tw_die.tween_interval(0.45)
+		tw_die.tween_interval(die_dur)
 		tw_die.tween_property(_anim_sprite, "modulate:a", 0.0, 0.25)
 		tw_die.tween_callback(queue_free)
 	else:
@@ -2645,6 +3696,11 @@ func _acquire_target() -> Node3D:
 		var focus_tgt: Node3D = _acquire_boss_mode_focus_target()
 		if focus_tgt != null:
 			return focus_tgt
+
+	# Phase 3 RTS 指定集火目標（包含場上可破壞石頭 DestructibleStone 或敵方首領/單位）
+	if data.faction == "ally" and not is_in_group("weapon_minions") and rts_focus_timer > 0.0 and is_instance_valid(rts_focus_target):
+		if not rts_focus_target.is_queued_for_deletion() and (not rts_focus_target.has_method("is_alive") or rts_focus_target.call("is_alive") == true):
+			return rts_focus_target
 
 	# WL6-3：首領模式下我方小兵優先打「非巨石且非倒數引爆」的小石頭
 	if data.faction == "ally" and ArenaManager.test_mode == ArenaManager.TestMode.BOSS and ArenaManager.ally_target_stones:
@@ -2693,58 +3749,44 @@ func _acquire_target() -> Node3D:
 		if dist > max_detect_dist:
 			continue
 		if is_assassin:
-			# 刺客嚴格分級優先（鎖敵範圍 1.3x）：敵方法師 (enemy_mage) 最高 > 其他敵方遠程 > 最近敵人
+			# 刺客對稱分級（依敵對陣營＋角色類型，嚴禁寫死 unit_id）：法師角色最高 > 其他遠程 > 最近敵對目標
 			var rank: int = 2
-			var ud: Variant = t3.get("data")
-			if ud is UnitData:
-				var udata: UnitData = ud as UnitData
-				if udata.unit_id == "enemy_mage":
-					rank = 0
-				elif udata.is_ranged:
-					rank = 1
+			if _is_target_mage_role(t3):
+				rank = 0
+			elif _is_target_ranged_role(t3):
+				rank = 1
 			if rank < best_rank or (rank == best_rank and dist < best_score):
 				best_rank = rank
 				best_score = dist
 				best = t3
 		elif is_wolf:
-			# 腐化狼優先鎖定遠程單位（1.2x 索敵範圍）：聖焰法師 / 遠程優先 > 最近近戰或英雄
+			# 腐化狼優先鎖定遠程角色：法師最高 > 其他遠程 > 最近敵對目標
 			var rank: int = 2
-			var ud: Variant = t3.get("data")
-			if ud is UnitData:
-				var udata: UnitData = ud as UnitData
-				if udata.unit_id == "ally_holy_mage":
-					rank = 0
-				elif udata.is_ranged:
-					rank = 1
+			if _is_target_mage_role(t3):
+				rank = 0
+			elif _is_target_ranged_role(t3):
+				rank = 1
 			if rank < best_rank or (rank == best_rank and dist < best_score):
 				best_rank = rank
 				best_score = dist
 				best = t3
 		elif is_holy_mage:
-			# 聖焰法師優先鎖定敵方坦克（盾兵類最高 > 首領 > 其他敵人）
+			# 聖焰法師對稱分級（依敵對陣營＋角色類型）：盾兵角色最高 > 非首領高血近戰／首領／英雄（敵方視角） > 最近敵對目標
 			var rank: int = 2
-			var ud: Variant = t3.get("data")
-			if ud is UnitData:
-				var udata: UnitData = ud as UnitData
-				if udata.unit_id == "enemy_shield" or udata.placeholder_style == "corrupted_shield":
-					rank = 0
-				elif udata.is_boss:
-					rank = 1
+			if _is_target_shield_tank_role(t3):
+				rank = 0
+			elif _is_target_high_hp_front_role(t3) or (data.faction == "enemy" and t3 == ArenaManager.hero):
+				rank = 1
 			if rank < best_rank or (rank == best_rank and dist < best_score):
 				best_rank = rank
 				best_score = dist
 				best = t3
 		elif is_enemy_mage:
-			# 腐化術士優先鎖定我方坦克（盾兵類最高 > 其他前排／玩家 > 後排）
+			# 腐化術士對稱分級：盾兵角色最高 > 其他前排／英雄 > 後排
 			var rank: int = 2
-			var ud: Variant = t3.get("data")
-			if ud is UnitData:
-				var udata: UnitData = ud as UnitData
-				if udata.unit_id == "ally_shield" or udata.placeholder_style == "shield":
-					rank = 0
-				elif udata.formation_row == "front":
-					rank = 1
-			elif t3 == ArenaManager.hero:
+			if _is_target_shield_tank_role(t3):
+				rank = 0
+			elif _is_target_high_hp_front_role(t3) or t3 == ArenaManager.hero:
 				rank = 1
 			if rank < best_rank or (rank == best_rank and dist < best_score):
 				best_rank = rank
@@ -2761,6 +3803,61 @@ func _acquire_target() -> Node3D:
 				best_score = score
 				best = t3
 	return best if best != null else fallback_best
+
+
+func _is_target_mage_role(t3: Node3D) -> bool:
+	var ud: Variant = t3.get("data")
+	if not (ud is UnitData):
+		return false
+	var udata: UnitData = ud as UnitData
+	return udata.is_ranged and (udata.skills.has("holy_flame_beam") or udata.skills.has("corrupt_burst") or udata.placeholder_style in ["holy_mage", "corrupted_mage"])
+
+
+func _is_target_ranged_role(t3: Node3D) -> bool:
+	var ud: Variant = t3.get("data")
+	if not (ud is UnitData):
+		return false
+	return (ud as UnitData).is_ranged
+
+
+func _is_target_shield_tank_role(t3: Node3D) -> bool:
+	var ud: Variant = t3.get("data")
+	if not (ud is UnitData):
+		return false
+	var udata: UnitData = ud as UnitData
+	return udata.skills.has("raise_shield") or udata.skills.has("shield_wall") or udata.placeholder_style in ["shield", "corrupted_shield"]
+
+
+func _is_target_high_hp_front_role(t3: Node3D) -> bool:
+	var ud: Variant = t3.get("data")
+	if not (ud is UnitData):
+		return false
+	var udata: UnitData = ud as UnitData
+	if data != null and data.faction == "enemy":
+		return (not udata.is_boss) and (udata.formation_row == "front" or udata.max_hp >= 220.0)
+	return udata.is_boss or udata.formation_row == "front"
+
+
+func _apply_enemy_human_visual_distinction() -> void:
+	# 敵方人類軍視覺區分：暗紅／紫紅染色描邊＋腳底暗紫紅光環（頭頂血條已依 data.faction == "enemy" 顯示紅血條）
+	special_tint = Color(1.24, 0.54, 0.72, 1.0)
+	var ring := MeshInstance3D.new()
+	ring.name = "EnemyHumanOutlineRing"
+	var tor := TorusMesh.new()
+	var r: float = maxf(0.42, collision_radius + 0.14)
+	tor.inner_radius = r - 0.06
+	tor.outer_radius = r + 0.06
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.no_depth_test = true
+	mat.render_priority = 12
+	mat.albedo_color = Color(0.72, 0.10, 0.34, 0.90)
+	tor.material = mat
+	ring.mesh = tor
+	ring.position = Vector3(0.0, 0.045, 0.0)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring)
 
 
 func _is_valid_target(target: Variant) -> bool:
@@ -2990,6 +4087,19 @@ func _move_with_velocity(vel: Vector3, is_charging: bool = false) -> Dictionary:
 	return push_res
 
 
+func _is_hitting_horizontal_wall(move_dir: Vector3) -> bool:
+	for i in range(get_slide_collision_count()):
+		var col: KinematicCollision3D = get_slide_collision(i)
+		if col == null:
+			continue
+		var n: Vector3 = col.get_normal()
+		if absf(n.y) < 0.5:
+			var flat_n := Vector3(n.x, 0.0, n.z)
+			if flat_n.length_squared() > 0.01 and flat_n.normalized().dot(move_dir) < -0.35:
+				return true
+	return false
+
+
 func _compute_knockback_velocity() -> Vector3:
 	if _knockback_timer <= 0.0:
 		return Vector3.ZERO
@@ -3158,13 +4268,32 @@ func _add_unit_contact_shadow() -> void:
 
 
 ## 雙階段石怪／黏液巨人：HP <= 50% 外殼崩解切換至白絲黏液巨人外觀
-func switch_stone_slime_to_phase2_visual() -> void:
+func switch_stone_slime_to_phase2_visual(defer_shatter: bool = false) -> void:
 	if not is_instance_valid(visual_root) or data == null:
 		return
 	special_display_name = "黏液巨人"
-	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null and _anim_sprite.sprite_frames.has_animation(&"phase2_shatter"):
-		_anim_sprite.play(&"phase2_shatter")
-		return
+	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null:
+		if defer_shatter:
+			var target_anim: StringName = _phase_anim(_anim_sprite.animation)
+			if _anim_sprite.sprite_frames.has_animation(target_anim):
+				var was_playing: bool = _anim_sprite.is_playing()
+				var cur_frame: int = _anim_sprite.frame
+				var cur_progress: float = _anim_sprite.frame_progress
+				var cur_speed: float = _anim_sprite.speed_scale
+				var max_f: int = maxi(0, _anim_sprite.sprite_frames.get_frame_count(target_anim) - 1)
+				var clamped_frame: int = clampi(cur_frame, 0, max_f)
+				_anim_sprite.animation = target_anim
+				_anim_sprite.set_frame_and_progress(clamped_frame, cur_progress)
+				_anim_sprite.speed_scale = cur_speed
+				if was_playing:
+					_anim_sprite.play()
+				else:
+					_anim_sprite.pause()
+			return
+		if _anim_sprite.sprite_frames.has_animation(&"phase2_shatter"):
+			_anim_sprite.speed_scale = 1.0
+			_anim_sprite.play(&"phase2_shatter")
+			return
 	for ch in visual_root.get_children():
 		ch.queue_free()
 	_placeholder_mats.clear()
@@ -3342,10 +4471,48 @@ func _create_bar_quad(size_v: Vector3, pos: Vector3, col: Color) -> MeshInstance
 	return mi
 
 
+func _phase_anim(anim_name: StringName) -> StringName:
+	if _stone_slime_behavior == null or _stone_slime_behavior.phase < 2:
+		return anim_name
+	var mapped: StringName = anim_name
+	match anim_name:
+		&"p1_slam":
+			mapped = &"p2_slam"
+		&"p1_throw":
+			mapped = &"p2_throw"
+		&"p1_leap":
+			mapped = &"p2_leap"
+		&"p1_roar":
+			mapped = &"p2_roar"
+		&"attack", &"attack2":
+			mapped = &"p2_attack"
+		&"p1_idle", &"idle":
+			mapped = &"p2_idle"
+		&"p1_walk", &"run":
+			mapped = &"p2_walk"
+		&"p1_hit":
+			mapped = &"p2_hit"
+	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null:
+		var sf: SpriteFrames = _anim_sprite.sprite_frames
+		if sf.has_animation(mapped):
+			return mapped
+		if sf.has_animation(&"p2_attack"):
+			return &"p2_attack"
+		if sf.has_animation(&"p2_idle"):
+			return &"p2_idle"
+	return mapped
+
+
 func _play_sprite_anim(anim_name: StringName) -> void:
 	if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null:
-		if _anim_sprite.sprite_frames.has_animation(anim_name):
-			_anim_sprite.play(anim_name)
+		var resolved: StringName = _phase_anim(anim_name)
+		if _anim_sprite.sprite_frames.has_animation(resolved):
+			_anim_sprite.play(resolved)
+		elif _stone_slime_behavior != null and _stone_slime_behavior.phase >= 2:
+			if _anim_sprite.sprite_frames.has_animation(&"p2_attack"):
+				_anim_sprite.play(&"p2_attack")
+			elif _anim_sprite.sprite_frames.has_animation(&"p2_idle"):
+				_anim_sprite.play(&"p2_idle")
 		elif _anim_sprite.sprite_frames.has_animation(&"attack"):
 			_anim_sprite.play(&"attack")
 
@@ -3356,7 +4523,7 @@ func _update_visuals() -> void:
 		tint = Color(1.9, 1.9, 1.9, 1.0)
 	var alpha: float = 0.42 if _is_stealth_standby else 1.0
 
-	if _stone_slime_behavior == null or not _stone_slime_behavior.is_leaping():
+	if (_stone_slime_behavior == null or not _stone_slime_behavior.is_leaping()) and _pounce_phase != "leap":
 		visual_root.position.y = 0.0
 	visual_root.scale = _base_visual_scale
 
@@ -3368,6 +4535,9 @@ func _update_visuals() -> void:
 			name_label.text = dname
 
 	if is_instance_valid(_anim_sprite):
+		var frame_moved_sq: float = Vector2(global_position.x - _prev_visual_pos.x, global_position.z - _prev_visual_pos.z).length_squared()
+		_prev_visual_pos = global_position
+		var is_moving_now: bool = velocity.length_squared() > 0.09 or frame_moved_sq > 0.0001
 		_anim_sprite.flip_h = _facing_dir.x < -0.01
 		if _sprite_is_wide:
 			_anim_sprite.offset = Vector2(-_sprite_offset_x if _anim_sprite.flip_h else _sprite_offset_x, _sprite_offset_y)
@@ -3383,13 +4553,15 @@ func _update_visuals() -> void:
 					var is_p2: bool = (_stone_slime_behavior != null and _stone_slime_behavior.phase >= 2)
 					var anim_b: StringName
 					if is_p2:
-						anim_b = &"p2_walk" if velocity.length_squared() > 0.09 else &"p2_idle"
+						anim_b = &"p2_walk" if is_moving_now else &"p2_idle"
 					else:
-						anim_b = &"p1_walk" if velocity.length_squared() > 0.09 else &"p1_idle"
+						anim_b = &"p1_walk" if is_moving_now else &"p1_idle"
 					if _anim_sprite.animation != anim_b or not _anim_sprite.is_playing():
 						_anim_sprite.play(anim_b)
 			else:
-				var anim: StringName = &"run" if velocity.length_squared() > 0.09 else &"idle"
+				var anim: StringName = &"run" if is_moving_now else &"idle"
+				if data.unit_id == "enemy_wolf":
+					_anim_sprite.speed_scale = clampf(_get_effective_move_speed() / 3.5, 0.75, 1.85) if is_moving_now else 1.0
 				if _anim_sprite.animation != anim or not _anim_sprite.is_playing():
 					_anim_sprite.play(anim)
 	else:
@@ -3416,10 +4588,44 @@ func _update_visuals() -> void:
 		_stun_bar_fill.visible = stun_ratio > 0.01
 
 
-func _on_dot_tick(_status_id: String, amount: float) -> void:
+func _on_dot_tick(status_id: String, amount: float) -> void:
 	if is_dead or amount <= 0.0:
 		return
-	current_hp = maxf(0.0, current_hp - amount)
+	# DoT 結算與直傷同軌：magic_spring_shield → 其他護盾 → HP（並遵守 battle_frenzy 1 HP 鎖血）
+	var prev_hp: float = current_hp
+	var absorbed: float = 0.0
+	var hp_loss: float = amount
+	if magic_spring_shield > 0.0 and hp_loss > 0.0:
+		absorbed = minf(magic_spring_shield, hp_loss)
+		magic_spring_shield -= absorbed
+		hp_loss -= absorbed
+	var lock_one_hp: bool = is_instance_valid(status_manager) and status_manager.has_death_prevention()
+	if lock_one_hp:
+		current_hp = maxf(1.0, current_hp - hp_loss)
+	else:
+		current_hp = maxf(0.0, current_hp - hp_loss)
+	var effective_dot: float = absorbed + maxf(0.0, prev_hp - current_hp)
+	var app: Dictionary = status_manager.get_status_applier(status_id) if is_instance_valid(status_manager) else {}
+	var dot_from_hero: bool = bool(app.get("from_hero", false))
+	var dot_att_side: String = str(app.get("side", ""))
+	var dot_att_uid: String = str(app.get("unit_id", ""))
+	if effective_dot > 0.0:
+		if dot_from_hero:
+			last_killer_id = "hero"
+			last_killer_side = "ally"
+		elif not dot_att_uid.is_empty():
+			last_killer_id = dot_att_uid
+			last_killer_side = dot_att_side
+		else:
+			last_killer_id = "dot"
+			last_killer_side = dot_att_side
+		if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+			ArenaManager.stage_telemetry.record_unit_damage(data.faction, data.unit_id, effective_dot, dot_from_hero, "dot" if dot_from_hero else "", dot_att_side, dot_att_uid)
+			if status_id == "bleed":
+				ArenaManager.stage_telemetry.record_bleed_damage(effective_dot)
+	if data != null and data.is_boss and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+		var is_p2: bool = (_stone_slime_behavior != null and _stone_slime_behavior.phase >= 2) or (current_hp <= effective_max_hp * 0.5)
+		ArenaManager.boss_telemetry.record_boss_damage(effective_dot, dot_from_hero, 0, "dot" if dot_from_hero else "", dot_att_uid, is_p2)
 	if is_dummy_passive:
 		_dummy_idle_regen_timer = 3.5
 	GameEvents.damage_number_requested.emit(amount, global_position + Vector3(0.0, data.collision_height + 0.25, 0.0), "dot")
@@ -3428,6 +4634,13 @@ func _on_dot_tick(_status_id: String, amount: float) -> void:
 			current_hp = effective_max_hp
 			GameEvents.counter_triggered.emit("木樁重置", global_position + Vector3(0.0, data.collision_height + 0.55, 0.0))
 			return
+		# 流血 DoT 擊殺遠程單位：僅致命一跳之 applier 狼實例回 20% effective_max_hp（無 3% 命中回血）
+		if status_id == "bleed" and prev_hp > 0.0 and data != null and data.is_ranged:
+			var killer_node: Variant = app.get("applier_node", null)
+			if killer_node != null and is_instance_valid(killer_node) and killer_node is AIUnit:
+				var kw: AIUnit = killer_node as AIUnit
+				if kw.data != null and kw.data.unit_id == "enemy_wolf" and kw.data.faction != data.faction:
+					kw.apply_wolf_lifesteal_heal(0.20)
 		_die()
 
 
@@ -3451,10 +4664,12 @@ func _on_stun_triggered(duration: float) -> void:
 func _on_status_applied(status_id: String, _duration: float) -> void:
 	if status_id == "stun" and is_instance_valid(stun_component):
 		stun_component.set_stun_active(true)
-	if status_id == "stun" or status_id == "freeze":
+	if status_id == "stun" or status_id == "freeze" or status_id == "time_stasis":
 		_cancel_current_action()
 
 
 func _on_status_removed(status_id: String) -> void:
 	if status_id == "stun" and is_instance_valid(stun_component):
 		stun_component.set_stun_active(false)
+	if status_id == "time_stasis" and not is_dead and _stone_slime_behavior != null:
+		_stone_slime_behavior.on_time_stasis_ended()

@@ -143,9 +143,9 @@ const ATTACK_FRAME_TABLE: Dictionary = {
 		"hold_frame": 1, "hold_sec": 0.34, "hit_frame": 2, "active_frames": [2, 3, 4],
 		"snap_speed": 1.40, "vfx_type": "none", "counterable": false,
 	},
-	"enemy_wolf__skill_shuttle_slash": {
-		"hold_frame": 0, "hold_sec": 0.16, "hit_frame": 2, "active_frames": [2, 3],
-		"snap_speed": 2.00, "vfx_type": "slash", "counterable": true,
+	"enemy_wolf__skill_pounce": {
+		"hold_frame": 0, "hold_sec": 0.50, "hit_frame": 2, "active_frames": [2, 3],
+		"snap_speed": 1.80, "vfx_type": "slash", "counterable": true,
 	},
 	"boss_stone_slime__p2_devour": {
 		"hold_frame": 0, "hold_sec": 0.00, "hit_frame": 1, "active_frames": [1, 2, 3, 4, 5],
@@ -286,6 +286,10 @@ const VFX_SLOT_SMEAR_GOLD: String = "vfx_smear_gold"
 const VFX_SLOT_SMEAR_CYAN: String = "vfx_smear_cyan"
 const VFX_SLOT_ENEMY_SLASH_YELLOW: String = "vfx_enemy_slash_yellow"
 const VFX_SLOT_ENEMY_SLASH_RED: String = "vfx_enemy_slash_red"
+const VFX_SLOT_TIMING_RING_YELLOW: String = "vfx_enemy_timing_ring_yellow"
+const VFX_SLOT_BOSS_SLAM_ARC_YELLOW: String = "vfx_boss_slam_arc_yellow"
+const VFX_SLOT_BOSS_SLAM_HEAVY_RED: String = "vfx_boss_slam_heavy_red"
+const VFX_SLOT_PLANT_WHIP_YELLOW: String = "vfx_enemy_plant_whip_yellow"
 
 ## 正式 VFX 精靈表設定（格數、Unscaled FPS、尺寸、是否 Additive 發光混色）
 const VFX_SHEET_SPECS: Dictionary = {
@@ -300,6 +304,10 @@ const VFX_SHEET_SPECS: Dictionary = {
 	# 敵方可格擋黃色揮砍 / 不可格擋紅色揮砍（優先讀取 enemy_attack 專檔，未匯入前以 juice 揮砍弧精準分色）
 	"vfx_enemy_slash_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_slash_yellow_1x4.png", "fallback_path": "res://assets/vfx/juice/vfx_smear_slash_arc_gold_1x4.png", "frames": 4, "fps": 20.0, "pixel_size": 0.0095, "additive": true, "tint": Color(1.30, 1.12, 0.22, 1.0)},
 	"vfx_enemy_slash_red": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_slash_red_1x4.png", "fallback_path": "res://assets/vfx/juice/vfx_smear_slash_arc_white_cyan_1x4.png", "frames": 4, "fps": 20.0, "pixel_size": 0.0110, "additive": true, "tint": Color(1.40, 0.20, 0.18, 1.0)},
+	"vfx_enemy_timing_ring_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_timing_ring_yellow_1x6.png", "frames": 6, "fps": 18.0, "pixel_size": 0.0125, "additive": true},
+	"vfx_boss_slam_arc_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_boss_slam_arc_yellow_1x5.png", "frames": 5, "fps": 16.0, "pixel_size": 0.0165, "additive": true},
+	"vfx_boss_slam_heavy_red": {"path": "res://assets/vfx/enemy_attack/vfx_boss_slam_heavy_red_1x6.png", "frames": 6, "fps": 16.0, "pixel_size": 0.0185, "additive": true},
+	"vfx_enemy_plant_whip_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_plant_whip_yellow_1x5.png", "frames": 5, "fps": 18.0, "pixel_size": 0.0110, "additive": true},
 }
 
 ## 5B. 集中化音效設定表（對齊 TinySoul_SFX_Pack/README.md 建議 volume_db、變體與防爆音節流）
@@ -403,6 +411,8 @@ var _pm_slowmo_scale: float = 1.0
 ## 單體頓幀表：instance_id -> {"node": Node, "remaining": float, "sprites": Array[AnimatedSprite3D]}
 var _frozen_entities: Dictionary = {}
 var _vfx_anims: Array[Dictionary] = []
+var _sprite_vfx_pool: Array[Sprite3D] = []
+const MAX_SPRITE_VFX_POOL: int = 64
 var _last_tick_usec: int = 0
 
 ## 首領斬殺衝擊幀狀態
@@ -865,6 +875,51 @@ func spawn_debug_hitbox_circle(center: Vector3, radius: float, col: Color = Colo
 	})
 
 
+func _exit_tree() -> void:
+	for sp in _sprite_vfx_pool:
+		if is_instance_valid(sp):
+			sp.free()
+	_sprite_vfx_pool.clear()
+	AiProjectile.clear_pool()
+
+
+func _acquire_pooled_sprite(host: Node) -> Sprite3D:
+	var sp: Sprite3D = null
+	while not _sprite_vfx_pool.is_empty():
+		var cand: Sprite3D = _sprite_vfx_pool.pop_back() as Sprite3D
+		if is_instance_valid(cand):
+			sp = cand
+			break
+	if sp == null:
+		sp = Sprite3D.new()
+	sp.visible = true
+	sp.scale = Vector3.ONE
+	sp.rotation = Vector3.ZERO
+	sp.flip_h = false
+	sp.modulate = Color.WHITE
+	sp.shaded = false
+	sp.no_depth_test = true
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	if sp.get_parent() != host:
+		if sp.get_parent() != null:
+			sp.get_parent().remove_child(sp)
+		host.add_child(sp)
+	return sp
+
+
+func _release_pooled_sprite(sp: Sprite3D) -> void:
+	if not is_instance_valid(sp):
+		return
+	sp.visible = false
+	if sp.get_parent() != null:
+		sp.get_parent().remove_child(sp)
+	if _sprite_vfx_pool.size() < MAX_SPRITE_VFX_POOL:
+		_sprite_vfx_pool.append(sp)
+	else:
+		sp.queue_free()
+
+
 func spawn_vfx_slot(slot_id: String, world_pos: Vector3, direction: Vector3 = Vector3.RIGHT, parent: Node = null) -> Node3D:
 	var host: Node = parent
 	if host == null:
@@ -894,7 +949,7 @@ func spawn_vfx_slot(slot_id: String, world_pos: Vector3, direction: Vector3 = Ve
 		if tex == null and spec.has("fallback_path"):
 			tex = _load_vfx_tex(str(spec.get("fallback_path", "")))
 		if tex != null:
-			var sp := Sprite3D.new()
+			var sp: Sprite3D = _acquire_pooled_sprite(host)
 			sp.name = slot_id
 			sp.set_meta("vfx_slot_id", slot_id)
 			sp.texture = tex
@@ -903,10 +958,6 @@ func spawn_vfx_slot(slot_id: String, world_pos: Vector3, direction: Vector3 = Ve
 			sp.vframes = 1
 			sp.frame = 0
 			sp.pixel_size = float(spec.get("pixel_size", 0.009))
-			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			sp.shaded = false
-			sp.no_depth_test = true
 			sp.render_priority = 55 if slot_id.begins_with("vfx_enemy_glint") else 45
 			if spec.has("tint"):
 				sp.modulate = spec["tint"] as Color
@@ -914,7 +965,6 @@ func spawn_vfx_slot(slot_id: String, world_pos: Vector3, direction: Vector3 = Ve
 				sp.modulate = Color(1.15, 1.15, 1.15, 1.0)
 			if direction.x < -0.01:
 				sp.flip_h = true
-			host.add_child(sp)
 			sp.global_position = world_pos
 			var fps: float = maxf(1.0, float(spec.get("fps", 20.0)))
 			_vfx_anims.append({
@@ -924,6 +974,7 @@ func spawn_vfx_slot(slot_id: String, world_pos: Vector3, direction: Vector3 = Ve
 				"elapsed": 0.0,
 				"duration": float(frames) / fps,
 				"free_on_end": true,
+				"pooled_sprite": true,
 			})
 			return sp
 
@@ -1065,38 +1116,40 @@ func spawn_sprite_vfx(
 	var tex: Texture2D = _load_vfx_tex(tex_path)
 	if tex == null:
 		return null
-	var sp := Sprite3D.new()
+	var sp: Sprite3D = _acquire_pooled_sprite(host)
 	sp.texture = tex
 	sp.hframes = maxi(1, frames)
 	sp.vframes = 1
 	sp.frame = 0
 	sp.pixel_size = pixel_size
-	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	sp.shaded = false
 	sp.transparent = true
 	sp.modulate = tint
 	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	sp.add_to_group("arena_transient_fx")
+	if not sp.is_in_group("arena_transient_fx"):
+		sp.add_to_group("arena_transient_fx")
 	if flat_ground:
 		sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
-		sp.rotation_degrees.x = -90.0
+		sp.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		sp.no_depth_test = true
 		sp.render_priority = 12
 	else:
 		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.rotation = Vector3.ZERO
 		sp.no_depth_test = true
 		sp.render_priority = 44
-		if direction.x < -0.01:
-			sp.flip_h = true
-	host.add_child(sp)
+		sp.flip_h = direction.x < -0.01
 	sp.global_position = world_pos
 	var dur: float = loop_duration if loop_duration > 0.0 else (float(maxi(1, frames)) / maxf(1.0, fps))
 	_vfx_anims.append({
 		"kind": "sprite_sheet",
 		"node": sp,
 		"frames": maxi(1, frames),
+		"fps": maxf(1.0, fps),
+		"loop": loop_duration > 0.0,
 		"elapsed": 0.0,
 		"duration": dur,
 		"free_on_end": true,
+		"pooled_sprite": true,
 	})
 	return sp
 
@@ -1114,7 +1167,7 @@ func _load_vfx_tex(tex_path: String) -> Texture2D:
 	return null
 
 
-## 由外向內縮小的黃色倒數環（Timing Ring）：圈縮到中心即為精準格擋／招架／看破最佳時機
+## 由外向內縮小的倒數時機圈（Timing Ring）：正式採用 vfx_enemy_timing_ring_yellow_1x6.png 精靈圖（紅色版同圖染紅）
 func spawn_parry_timing_ring(
 	world_pos: Vector3,
 	game_lead_sec: float = 0.28,
@@ -1124,38 +1177,43 @@ func spawn_parry_timing_ring(
 	var host: Node = get_tree().current_scene
 	if host == null or not is_instance_valid(host):
 		return null
-	var root := Node3D.new()
-	root.name = "ParryTimingRing"
-	host.add_child(root)
-	root.global_position = world_pos
-
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = maxf(0.12, start_radius - 0.09)
-	torus.outer_radius = start_radius
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.no_depth_test = true
-	mat.render_priority = 54
-	mat.albedo_color = col
-	torus.material = mat
-	ring.mesh = torus
-	ring.rotation_degrees.x = 90.0
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(ring)
-
 	var real_dur: float = clampf(game_lead_sec / maxf(Engine.time_scale, 0.1), 0.14, 1.5)
-	_vfx_anims.append({
-		"kind": "timing_ring",
-		"node": root,
-		"mat": mat,
-		"start_alpha": col.a,
-		"elapsed": 0.0,
-		"duration": real_dur,
-		"free_on_end": true,
-	})
-	return root
+	var ring_path: String = "res://assets/vfx/enemy_attack/vfx_enemy_timing_ring_yellow_1x6.png"
+	if ResourceLoader.exists(ring_path):
+		var tex: Texture2D = load(ring_path) as Texture2D
+		if tex != null:
+			var sp := Sprite3D.new()
+			sp.name = "ParryTimingRingSprite"
+			sp.texture = tex
+			sp.hframes = 6
+			sp.vframes = 1
+			sp.frame = 0
+			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			sp.shaded = false
+			sp.transparent = true
+			sp.no_depth_test = true
+			sp.render_priority = 54
+			sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var cell_w: float = maxf(1.0, float(tex.get_width()) / 6.0)
+			sp.pixel_size = (start_radius * 2.0) / cell_w
+			# 黃色版保留原圖色澤，紅色版同圖染紅
+			var is_red_tint: bool = col.r > 0.75 and col.g < 0.45
+			sp.modulate = Color(1.45, 0.22, 0.18, col.a) if is_red_tint else Color(1.0, 1.0, 1.0, col.a)
+			host.add_child(sp)
+			sp.global_position = world_pos
+			_vfx_anims.append({
+				"kind": "sprite_sheet",
+				"node": sp,
+				"frames": 6,
+				"fps": 6.0 / real_dur,
+				"loop": false,
+				"elapsed": 0.0,
+				"duration": real_dur,
+				"free_on_end": true,
+			})
+			return sp
+	return null
 
 
 func _tick_vfx_anims(real_dt: float) -> void:
@@ -1179,7 +1237,11 @@ func _tick_vfx_anims(real_dt: float) -> void:
 				if n3 is Sprite3D:
 					var sp3: Sprite3D = n3 as Sprite3D
 					var total_f: int = maxi(1, int(anim.get("frames", 4)))
-					sp3.frame = clampi(int(floor(t * float(total_f))), 0, total_f - 1)
+					if bool(anim.get("loop", false)):
+						var lfps: float = maxf(1.0, float(anim.get("fps", 12.0)))
+						sp3.frame = int(elapsed * lfps) % total_f
+					else:
+						sp3.frame = clampi(int(floor(t * float(total_f))), 0, total_f - 1)
 			"spark":
 				if t < 0.45:
 					var u: float = t / 0.45
@@ -1216,7 +1278,9 @@ func _tick_vfx_anims(real_dt: float) -> void:
 					n3.scale = Vector3.ONE * lerpf(1.25, 0.08, ease_in)
 
 		if t >= 1.0:
-			if bool(anim.get("free_on_end", false)) and is_instance_valid(n3):
+			if bool(anim.get("pooled_sprite", false)) and is_instance_valid(n3) and n3 is Sprite3D:
+				_release_pooled_sprite(n3 as Sprite3D)
+			elif bool(anim.get("free_on_end", false)) and is_instance_valid(n3):
 				n3.queue_free()
 			_vfx_anims.remove_at(i)
 

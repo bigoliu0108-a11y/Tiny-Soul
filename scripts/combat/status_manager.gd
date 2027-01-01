@@ -22,9 +22,9 @@ const STONE_EXPLODE_DOT_PCT_PER_TICK: float = 0.005  # 每層 -1% Max HP / s => 
 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
-	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "armor_break",
-	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_40", "slime_snare",
-	"stone_explode_dot", "freeze", "stun"
+	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "bleed", "armor_break",
+	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "slime_snare",
+	"stone_explode_dot", "freeze", "stun", "time_stasis"
 ]
 
 ## 核心狀態基準預設值（對齊企劃書 5.4 / 5.5 / 7.2 節與破坦法師 DoT 規範）
@@ -41,10 +41,14 @@ const DEFAULT_SPECS: Dictionary = {
 	"black_powder":       {"duration": 6.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"pierce_mark":        {"duration": 8.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"chill":              {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"slow_30":            {"duration": 2.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slow_40":            {"duration": 2.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slime_snare":        {"duration": 1.2,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"stun":               {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"time_stasis":        {"duration": 3.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"battle_frenzy":      {"duration": 6.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"healing_spring":     {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"potion_hot":         {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 11.25, "is_negative": false},
 	"regen_aura":         {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 4.0,   "is_negative": false},
 	"antidote_hot":       {"duration": 6.0, "tick_damage": 0.0,   "tick_heal": 2.5,   "is_negative": false},
@@ -72,6 +76,10 @@ var independent_stacks: Dictionary = {
 	"stone_break_hot": [],
 	"stone_explode_dot": [],
 }
+
+## 腐化狼流血獨立計時疊層（上限 2 層，每層獨立計時 3.0s，第 3 層覆蓋剩餘時間最短的最舊層）
+var _bleed_stacks: Array[Dictionary] = []
+var _bleed_current_applier: Dictionary = {"from_hero": false, "side": "enemy", "unit_id": "enemy_wolf", "applier_node": null}
 
 ## 冰控 8.0s 遞減追蹤
 var ice_dr_count: int = 0
@@ -267,10 +275,61 @@ func get_independent_stack_timers(status_id: String) -> Array[float]:
 	return res
 
 
+## 新增一層流血 DoT（上限 2 層各自獨立計時，滿層覆蓋剩餘時間最短的最舊層）
+func add_bleed_stack(
+	duration: float,
+	tick_damage: float,
+	max_stacks: int = 2,
+	from_hero: bool = false,
+	att_side: String = "enemy",
+	att_uid: String = "enemy_wolf",
+	target_invincible: bool = false,
+	applier_node: Variant = null
+) -> int:
+	if target_invincible or tick_damage <= 0.0:
+		return _bleed_stacks.size()
+	var dur: float = maxf(0.1, duration)
+	var cap: int = maxi(1, max_stacks)
+	var entry: Dictionary = {
+		"remaining": dur,
+		"tick_damage": tick_damage,
+		"from_hero": from_hero,
+		"side": att_side,
+		"unit_id": att_uid,
+		"applier_node": applier_node,
+	}
+	if _bleed_stacks.size() < cap:
+		_bleed_stacks.append(entry)
+	else:
+		var min_idx: int = 0
+		var min_rem: float = float(_bleed_stacks[0].get("remaining", 0.0))
+		for i in range(1, _bleed_stacks.size()):
+			var rem_i: float = float(_bleed_stacks[i].get("remaining", 0.0))
+			if rem_i < min_rem:
+				min_rem = rem_i
+				min_idx = i
+		_bleed_stacks[min_idx] = entry
+	_bleed_current_applier = {"from_hero": from_hero, "side": att_side, "unit_id": att_uid, "applier_node": applier_node}
+	status_applied.emit("bleed", dur)
+	statuses_changed.emit()
+	return _bleed_stacks.size()
+
+
+func get_bleed_stack_count() -> int:
+	return _bleed_stacks.size()
+
+
+func get_bleed_stack_timers() -> Array[float]:
+	var res: Array[float] = []
+	for e in _bleed_stacks:
+		res.append(float(e.get("remaining", 0.0)))
+	return res
+
+
 func _tick_independent_stacks(delta: float) -> void:
 	var hot_arr: Array = independent_stacks.get("stone_break_hot", []) as Array
 	var dot_arr: Array = independent_stacks.get("stone_explode_dot", []) as Array
-	if hot_arr.is_empty() and dot_arr.is_empty():
+	if hot_arr.is_empty() and dot_arr.is_empty() and _bleed_stacks.is_empty():
 		_indep_tick_accumulator = 0.0
 		return
 
@@ -287,6 +346,17 @@ func _tick_independent_stacks(delta: float) -> void:
 			var dmg_amt: float = owner_max_hp * STONE_EXPLODE_DOT_PCT_PER_TICK * float(dot_arr.size())
 			if dmg_amt > 0.0:
 				dot_tick.emit("stone_explode_dot", dmg_amt)
+		if not _bleed_stacks.is_empty():
+			for b_entry in _bleed_stacks:
+				var b_dmg: float = float(b_entry.get("tick_damage", 0.0))
+				if b_dmg > 0.0:
+					_bleed_current_applier = {
+						"from_hero": bool(b_entry.get("from_hero", false)),
+						"side": str(b_entry.get("side", "enemy")),
+						"unit_id": str(b_entry.get("unit_id", "enemy_wolf")),
+						"applier_node": b_entry.get("applier_node", null),
+					}
+					dot_tick.emit("bleed", b_dmg)
 
 	# 2. 各層獨立倒數並移除過期層
 	var changed: bool = false
@@ -301,6 +371,15 @@ func _tick_independent_stacks(delta: float) -> void:
 					status_removed.emit(sid)
 			else:
 				arr[i] = next_rem
+	for i in range(_bleed_stacks.size() - 1, -1, -1):
+		var next_b_rem: float = float(_bleed_stacks[i].get("remaining", 0.0)) - delta
+		if next_b_rem <= 0.0:
+			_bleed_stacks.remove_at(i)
+			changed = true
+			if _bleed_stacks.is_empty():
+				status_removed.emit("bleed")
+		else:
+			_bleed_stacks[i]["remaining"] = next_b_rem
 	if changed:
 		statuses_changed.emit()
 
@@ -340,6 +419,29 @@ func refresh_existing_status(status_id: String, min_duration: float = -1.0) -> b
 
 func has_status(status_id: String) -> bool:
 	return active_statuses.has(status_id)
+
+
+## 記錄 DoT／狀態施加者歸屬（供 Telemetry 精準區分 hero / 友軍兵種 / env，避免誤歸入主角傷害）
+func set_status_applier(status_id: String, from_hero: bool, att_side: String, att_uid: String) -> void:
+	if not active_statuses.has(status_id):
+		return
+	var entry: Dictionary = active_statuses[status_id]
+	entry["applier_from_hero"] = from_hero
+	entry["applier_side"] = att_side
+	entry["applier_unit_id"] = att_uid
+
+
+func get_status_applier(status_id: String) -> Dictionary:
+	if status_id == "bleed":
+		return _bleed_current_applier.duplicate()
+	if not active_statuses.has(status_id):
+		return {"from_hero": false, "side": "", "unit_id": ""}
+	var entry: Dictionary = active_statuses[status_id]
+	return {
+		"from_hero": bool(entry.get("applier_from_hero", false)),
+		"side": str(entry.get("applier_side", "")),
+		"unit_id": str(entry.get("applier_unit_id", "")),
+	}
 
 
 ## 疊層型狀態支援（供細劍+盾槍弱點穿刺 pierce_mark 上限 6 層 / 8.0s 刷新使用）
@@ -385,21 +487,29 @@ func get_remaining(status_id: String) -> float:
 
 
 func is_hard_cc_locked() -> bool:
-	return active_statuses.has("stun") or active_statuses.has("freeze")
+	return active_statuses.has("stun") or active_statuses.has("freeze") or active_statuses.has("time_stasis")
 
 
-## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、物理緩速 slow_40 -40%、黏液池 slime_snare -55%、加速 +25%
+func has_death_prevention() -> bool:
+	return active_statuses.has("battle_frenzy")
+
+
+## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、物理緩速 slow_40 -40%、黏液池 slime_snare -55%、加速 +25%、戰場號令 +25%
 func get_move_speed_multiplier() -> float:
 	var mult: float = 1.0
 	if active_statuses.has("chill"):
 		var chill_scale: float = float(active_statuses["chill"]["intensity"])
 		mult *= (1.0 - 0.35 * chill_scale)
+	if active_statuses.has("slow_30"):
+		mult *= 0.70
 	if active_statuses.has("slow_40"):
 		var slow_scale: float = clampf(float(active_statuses["slow_40"]["intensity"]), 0.1, 1.5)
 		mult *= maxf(0.2, 1.0 - 0.40 * slow_scale)
 	if active_statuses.has("slime_snare"):
 		mult *= 0.45
 	if active_statuses.has("haste"):
+		mult *= 1.25
+	if active_statuses.has("battle_frenzy"):
 		mult *= 1.25
 	return maxf(0.2, mult)
 
@@ -409,13 +519,15 @@ func is_dodge_suppressed() -> bool:
 	return active_statuses.has("slime_snare")
 
 
-## 攻速倍率：冰緩 -25%（遞減半效時 -12.5%）、加速 +25%
+## 攻速倍率：冰緩 -25%（遞減半效時 -12.5%）、加速 +25%、戰場號令 +25%
 func get_attack_speed_multiplier() -> float:
 	var mult: float = 1.0
 	if active_statuses.has("chill"):
 		var chill_scale: float = float(active_statuses["chill"]["intensity"])
 		mult *= (1.0 - 0.25 * chill_scale)
 	if active_statuses.has("haste"):
+		mult *= 1.25
+	if active_statuses.has("battle_frenzy"):
 		mult *= 1.25
 	return maxf(0.25, mult)
 

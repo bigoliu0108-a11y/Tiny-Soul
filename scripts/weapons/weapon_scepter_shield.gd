@@ -46,6 +46,9 @@ var _is_channeling_r: bool = false
 var _r_channel_elapsed: float = 0.0
 var _r_target_pos: Vector3 = Vector3.ZERO
 var _r_preview_ring: MeshInstance3D = null
+var _guard_barrier_sprite: Sprite3D = null
+var _guard_barrier_elapsed: float = 0.0
+var _avatar_aura_sprite: Sprite3D = null
 
 
 func on_equip() -> void:
@@ -392,7 +395,7 @@ func _try_start_q_assault() -> void:
 		hero_sm.apply_status("cleric_shield", data.get_param("q_cleric_shield_duration", 3.0), -1.0, 1.0, false)
 	if is_instance_valid(cleric_minion):
 		cleric_minion.play_cast_visual()
-	spawn_temp_vfx_disc(hero.global_position, 1.4, Color(1.0, 0.94, 0.55, 0.60), 0.25)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_holy_barrier_loop_1x6.png", hero.global_position + Vector3(0.0, 1.0, 0.0), 6, 16.0, 0.011, Vector3.RIGHT, hero.get_parent())
 
 	add_holy_energy(data.get_param("holy_energy_q", 12.0))
 	hero.call("add_resonance", data.get_resonance_gain("skill", 5.0))
@@ -413,7 +416,8 @@ func _on_guardian_q_slam_land(slam_pos: Vector3) -> void:
 	var taunt_boss: float = data.get_param("q_boss_taunt_duration", 1.2)
 	var punish_stam: float = data.get_param("punish_stamina_restore", 5.0)
 
-	spawn_temp_vfx_disc(slam_pos, radius, Color(1.0, 0.86, 0.28, 0.72), 0.30)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/minion_guardian_leap_slam_1x6.png", slam_pos + Vector3(0.0, 0.85, 0.0), 6, 16.0, 0.014, Vector3.RIGHT, hero.get_parent())
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/minion_guardian_taunt_mark_loop_1x4.png", slam_pos + Vector3(0.0, 1.85, 0.0), 4, 10.0, 0.0095, Vector3.RIGHT, hero.get_parent(), Color.WHITE, false, 2.5)
 
 	# 優先權 2：近衛跳砸落地後強制進入 3.0s 嘲諷駐守（禁止跟隨英雄，直到倒數歸零或施放 E 召回）
 	if is_instance_valid(guardian_minion):
@@ -576,9 +580,9 @@ func _execute_r_judgment_slam() -> void:
 	var punish_stam: float = data.get_param("punish_stamina_restore", 5.0)
 	var pos: Vector3 = _r_target_pos
 
-	# 視覺：金色光柱＋3.5m 審判衝擊圈
-	spawn_temp_vfx_disc(pos, radius, Color(1.0, 0.92, 0.35, 0.82), 0.38)
-	_spawn_judgment_pillar(pos, radius * 0.45)
+	# 視覺：天降審判 Sprite 序列幀光柱＋衝擊圈（取代純色 disc 與程式光柱）
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_holy_judgment_1x8.png", pos + Vector3(0.0, 1.65, 0.0), 8, 16.0, 0.0175, Vector3.RIGHT, hero.get_parent())
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_holy_ring_wave_1x6.png", Vector3(pos.x, 0.12, pos.z), 6, 16.0, 0.018, Vector3.RIGHT, hero.get_parent(), Color(1.1, 1.0, 0.72, 0.95), true)
 
 	for e in get_enemy_targets():
 		var d: float = Vector2(e.global_position.x - pos.x, e.global_position.z - pos.z).length()
@@ -618,6 +622,7 @@ func _tick_weapon(delta: float, unscaled_dt: float) -> void:
 
 	# 雙子聖域／聖光化身基礎恢復光環結算與周身特效更新
 	_tick_sanctuary_and_avatar_auras(delta, unscaled_dt)
+	_update_guard_barrier_vfx(unscaled_dt)
 
 	if not is_busy:
 		return
@@ -659,7 +664,7 @@ func _tick_weapon(delta: float, unscaled_dt: float) -> void:
 
 func _fire_light_mace(mult: float, step_idx: int) -> void:
 	var dmg: float = get_hero_base_attack() * mult
-	spawn_temp_vfx_sector(hero.global_position, _move_dir_locked, data.primary_range + HERO_COLLISION_RADIUS, 62.0, Color(1.0, 0.90, 0.42, 0.50), 0.20)
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_SMEAR_GOLD, hero.global_position + _move_dir_locked * (data.primary_range * 0.55) + Vector3(0.0, 0.95, 0.0), _move_dir_locked, hero.get_parent())
 	var hits: Array[Node3D] = query_enemies_in_sector(hero.global_position, _move_dir_locked, data.primary_range, 62.0, true)
 	var any_hit: bool = false
 	for t in hits:
@@ -766,7 +771,7 @@ func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
 		if _regular_guard_energy_icd <= 0.0:
 			_regular_guard_energy_icd = data.get_param("regular_guard_energy_icd", 0.8)
 			add_holy_energy(data.get_param("holy_energy_regular_guard", 10.0))
-		spawn_temp_vfx_disc(hero.global_position + get_hero_aim_dir() * 0.7, 0.9, Color(0.55, 0.85, 1.0, 0.55), 0.16)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shield_guard_barrier_loop_1x6.png", hero.global_position + get_hero_aim_dir() * 0.65 + Vector3(0.0, 1.0, 0.0), 6, 20.0, 0.010, get_hero_aim_dir(), hero.get_parent())
 		return {
 			"handled": true,
 			"damage_multiplier": 1.0 - data.get_param("guard_damage_reduction", 0.80),
@@ -893,8 +898,7 @@ func _fire_perfect_guard_holy_wave() -> void:
 	var wave_dmg: float = get_hero_base_attack() * wave_mult
 	var origin: Vector3 = hero.global_position
 
-	spawn_temp_vfx_disc(origin, wave_radius, Color(1.0, 0.96, 0.58, 0.62), 0.26)
-	_spawn_expanding_holy_ring(origin, wave_radius, Color(1.0, 0.98, 0.72, 0.95), 0.26)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_holy_ring_wave_1x6.png", Vector3(origin.x, 0.12, origin.z), 6, 18.0, 0.0175, Vector3.RIGHT, hero.get_parent(), Color(1.15, 1.05, 0.75, 0.98), true)
 
 	for e in get_enemy_targets():
 		var dist: float = Vector2(e.global_position.x - origin.x, e.global_position.z - origin.z).length()
@@ -937,6 +941,36 @@ func _spawn_expanding_holy_ring(origin: Vector3, target_radius: float, col: Colo
 	tw.chain().tween_callback(ring.queue_free)
 
 
+func _update_guard_barrier_vfx(unscaled_dt: float) -> void:
+	if not _is_guarding or not is_instance_valid(hero):
+		if is_instance_valid(_guard_barrier_sprite):
+			_guard_barrier_sprite.visible = false
+		return
+	if not is_instance_valid(_guard_barrier_sprite):
+		var tex: Texture2D = load("res://assets/vfx/gapfill/vfx_holy_barrier_loop_1x6.png") as Texture2D
+		if tex == null:
+			return
+		_guard_barrier_sprite = Sprite3D.new()
+		_guard_barrier_sprite.name = "ScepterGuardBarrierVFX"
+		_guard_barrier_sprite.texture = tex
+		_guard_barrier_sprite.hframes = 6
+		_guard_barrier_sprite.vframes = 1
+		_guard_barrier_sprite.pixel_size = 0.0115
+		_guard_barrier_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_guard_barrier_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_guard_barrier_sprite.shaded = false
+		_guard_barrier_sprite.transparent = true
+		_guard_barrier_sprite.no_depth_test = true
+		_guard_barrier_sprite.render_priority = 40
+		_guard_barrier_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hero.add_child(_guard_barrier_sprite)
+	_guard_barrier_sprite.visible = true
+	_guard_barrier_sprite.position = Vector3(0.0, 1.0, 0.0) + get_hero_aim_dir() * 0.45
+	_guard_barrier_elapsed += unscaled_dt
+	_guard_barrier_sprite.frame = int(_guard_barrier_elapsed * 14.0) % 6
+	_guard_barrier_sprite.modulate = Color(1.25, 1.12, 0.72, 0.96) if _perfect_guard_timer > 0.0 else Color(0.85, 0.95, 1.0, 0.85)
+
+
 func _update_avatar_regen_ring(show_ring: bool, unscaled_dt: float = 0.016) -> void:
 	if not is_instance_valid(hero) or hero.get_parent() == null:
 		return
@@ -945,37 +979,8 @@ func _update_avatar_regen_ring(show_ring: bool, unscaled_dt: float = 0.016) -> v
 			_build_avatar_vfx()
 		_avatar_vfx_time += maxf(0.0, unscaled_dt)
 		_avatar_vfx_root.global_position = Vector3(hero.global_position.x, 0.0, hero.global_position.z)
-
-		# 雙周身金白光輪緩慢旋轉＋呼吸脈動
-		var pulse: float = 0.5 + 0.5 * sin(_avatar_vfx_time * 5.2)
-		if is_instance_valid(_avatar_halo_lower):
-			_avatar_halo_lower.rotation.y = _avatar_vfx_time * 1.8
-			var s_lo: float = 0.96 + 0.08 * pulse
-			_avatar_halo_lower.scale = Vector3(s_lo, 1.0, s_lo)
-		if is_instance_valid(_avatar_halo_mid):
-			_avatar_halo_mid.rotation.y = -_avatar_vfx_time * 2.4
-			_avatar_halo_mid.position.y = 1.05 + 0.14 * sin(_avatar_vfx_time * 3.8)
-		if is_instance_valid(_avatar_glow_col):
-			var g_mat: StandardMaterial3D = (_avatar_glow_col.mesh as CylinderMesh).material as StandardMaterial3D
-			if g_mat != null:
-				g_mat.albedo_color.a = 0.16 + 0.10 * pulse
-		if is_instance_valid(_avatar_regen_ring):
-			var r_mat: StandardMaterial3D = (_avatar_regen_ring.mesh as TorusMesh).material as StandardMaterial3D
-			if r_mat != null:
-				r_mat.albedo_color.a = 0.58 + 0.24 * pulse
-
-		# 上升金白聖光粒子環繞主角螺旋升起
-		var count: int = _avatar_particles.size()
-		for i in range(count):
-			var p: MeshInstance3D = _avatar_particles[i]
-			if not is_instance_valid(p):
-				continue
-			var phase: float = fmod(_avatar_vfx_time * 0.85 + float(i) / float(max(1, count)), 1.0)
-			var ang: float = _avatar_vfx_time * 2.2 + float(i) * (TAU / float(max(1, count)))
-			var orbit_r: float = 0.72 + 0.22 * sin(phase * PI)
-			p.position = Vector3(cos(ang) * orbit_r, 0.15 + phase * 2.15, sin(ang) * orbit_r)
-			var p_scale: float = sin(phase * PI) * 1.15
-			p.scale = Vector3.ONE * maxf(0.05, p_scale)
+		if is_instance_valid(_avatar_aura_sprite):
+			_avatar_aura_sprite.frame = int(_avatar_vfx_time * 12.0) % 6
 	else:
 		_clear_avatar_ring()
 
@@ -985,6 +990,45 @@ func _build_avatar_vfx() -> void:
 	_avatar_vfx_root.name = "HolyAvatarVFX"
 	_avatar_vfx_root.add_to_group("arena_transient_fx")
 	hero.get_parent().add_child(_avatar_vfx_root)
+
+	# 聖光化身正式 Sprite3D 循環光環（取代純色 Mesh／Torus／粒子）
+	var aura_tex: Texture2D = load("res://assets/vfx/gapfill/vfx_holy_avatar_aura_loop_1x6.png") as Texture2D
+	if aura_tex != null:
+		_avatar_aura_sprite = Sprite3D.new()
+		_avatar_aura_sprite.texture = aura_tex
+		_avatar_aura_sprite.hframes = 6
+		_avatar_aura_sprite.vframes = 1
+		_avatar_aura_sprite.pixel_size = 0.0135
+		_avatar_aura_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_avatar_aura_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_avatar_aura_sprite.shaded = false
+		_avatar_aura_sprite.transparent = true
+		_avatar_aura_sprite.no_depth_test = true
+		_avatar_aura_sprite.render_priority = 39
+		_avatar_aura_sprite.position = Vector3(0.0, 1.05, 0.0)
+		_avatar_aura_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_avatar_vfx_root.add_child(_avatar_aura_sprite)
+
+	# 地面 4.5m 恢復光環貼地 Sprite3D
+	var sanct_tex: Texture2D = load("res://assets/vfx/gapfill/minion_cleric_sanctuary_loop_1x6.png") as Texture2D
+	if sanct_tex != null:
+		var ground_sp := Sprite3D.new()
+		ground_sp.texture = sanct_tex
+		ground_sp.hframes = 6
+		ground_sp.vframes = 1
+		ground_sp.pixel_size = 0.024
+		ground_sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		ground_sp.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		ground_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		ground_sp.shaded = false
+		ground_sp.transparent = true
+		ground_sp.no_depth_test = true
+		ground_sp.render_priority = 11
+		ground_sp.position = Vector3(0.0, 0.07, 0.0)
+		ground_sp.modulate = Color(1.15, 1.02, 0.65, 0.72)
+		ground_sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_avatar_vfx_root.add_child(ground_sp)
+	return
 
 	var r: float = data.get_param("aura_radius", 4.5)
 

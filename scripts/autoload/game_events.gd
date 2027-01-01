@@ -44,8 +44,17 @@ signal unit_spawned(unit: Node3D, faction: String, unit_id: String)
 signal unit_died(unit: Node3D, faction: String, unit_id: String)
 signal boss_registered(boss: Node3D)
 
-## Phase 2 RTS 指揮與共鳴策略事件
+## Phase 2/3 RTS 指揮與共鳴策略事件
 signal rts_command_issued(command_type: String, origin: Vector3, radius: float, duration: float)
 signal rts_command_preview_changed(active: bool, origin: Vector3, radius: float)
 signal rts_resonance_selected(unit_id: String, cost: float)
+signal rts_resonance_executed(unit_id: String, target_pos: Vector3, responder_count: int)
+signal rts_resonance_targeting_changed(active: bool, info: Dictionary)
+signal rts_focus_target_issued(target_node: Node3D, world_pos: Vector3, affected_count: int)
 signal rts_magic_slot_pressed(slot_index: int)
+
+## 輸入裝置無縫切換事件（鍵鼠 ↔ 手把）
+signal input_device_changed(is_gamepad: bool, device_type: String)
+
+## M-D 戰後結算統計資料收集完成事件（供後續結算 UI／存檔掛接）
+signal battle_stats_finalized(stats: Dictionary)

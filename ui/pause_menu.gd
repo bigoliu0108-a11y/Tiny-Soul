@@ -28,11 +28,9 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey:
-		var kev: InputEventKey = event as InputEventKey
-		if kev.pressed and not kev.echo and kev.keycode == KEY_ESCAPE:
-			toggle_pause()
-			get_viewport().set_input_as_handled()
+	if event.is_action_pressed("pause") and not event.is_echo():
+		toggle_pause()
+		get_viewport().set_input_as_handled()
 
 
 func toggle_pause() -> void:
@@ -53,6 +51,8 @@ func close_menu() -> void:
 	_is_open = false
 	visible = false
 	get_tree().paused = false
+	if get_viewport() != null:
+		get_viewport().gui_release_focus()
 
 
 func _on_restart_pressed() -> void:

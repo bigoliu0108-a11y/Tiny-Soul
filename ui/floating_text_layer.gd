@@ -8,8 +8,10 @@ const COALESCE_WINDOW_SEC: float = 0.22
 const STACK_PROXIMITY_X: float = 96.0
 const STACK_PROXIMITY_Y: float = 34.0
 const STACK_STEP_Y: float = 30.0
+const MAX_LABEL_POOL: int = 96
 
 var _entries: Array[Dictionary] = []
+var _label_pool: Array[Label] = []
 
 
 func _ready() -> void:
@@ -125,6 +127,30 @@ func _compute_stack_offset_y(world_pos: Vector3) -> float:
 	return offset_y
 
 
+func _acquire_label() -> Label:
+	while not _label_pool.is_empty():
+		var cached: Label = _label_pool.pop_back() as Label
+		if is_instance_valid(cached):
+			cached.visible = true
+			cached.scale = Vector2.ONE
+			cached.modulate = Color.WHITE
+			return cached
+	var lbl := Label.new()
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(lbl)
+	return lbl
+
+
+func _release_label(lbl: Label) -> void:
+	if not is_instance_valid(lbl):
+		return
+	if _label_pool.size() < MAX_LABEL_POOL:
+		lbl.visible = false
+		_label_pool.append(lbl)
+	else:
+		lbl.queue_free()
+
+
 func _spawn_entry(
 	txt: String,
 	world_pos: Vector3,
@@ -134,14 +160,12 @@ func _spawn_entry(
 	is_emphasis: bool = false,
 	coalesce_key: String = ""
 ) -> void:
-	var lbl := Label.new()
+	var lbl: Label = _acquire_label()
 	lbl.text = txt
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.add_theme_font_size_override("font_size", font_size)
 	lbl.add_theme_color_override("font_color", col)
 	lbl.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.92))
 	lbl.add_theme_constant_override("outline_size", 5 if is_emphasis else 4)
-	add_child(lbl)
 	var stack_y: float = _compute_stack_offset_y(world_pos)
 	_entries.append({
 		"label": lbl,
@@ -166,7 +190,7 @@ func _process(delta: float) -> void:
 		var lbl: Label = e["label"] as Label
 		if t >= 1.0 or not is_instance_valid(lbl):
 			if is_instance_valid(lbl):
-				lbl.queue_free()
+				_release_label(lbl)
 			_entries.remove_at(i)
 			continue
 

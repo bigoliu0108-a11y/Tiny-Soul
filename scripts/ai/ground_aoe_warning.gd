@@ -400,9 +400,25 @@ func _apply_percent_dot_and_debuff(target: Node3D) -> void:
 	var target_inv: bool = target.has_method("is_invincible") and target.call("is_invincible") == true
 	var max_hp_val: float = _get_target_max_hp(target)
 	var tick_dmg: float = minf(dot_base_tick + max_hp_val * dot_max_hp_pct, dot_max_tick_damage)
-	sm.apply_status(dot_status_id, dot_linger_duration, tick_dmg, 1.0, target_inv)
+	if sm.apply_status(dot_status_id, dot_linger_duration, tick_dmg, 1.0, target_inv):
+		_tag_dot_applier(sm, dot_status_id)
 	if not extra_status_id.is_empty() and extra_status_duration > 0.0:
 		sm.apply_status(extra_status_id, extra_status_duration, -1.0, 1.0, target_inv)
+
+
+func _tag_dot_applier(sm: StatusManager, sid: String) -> void:
+	# DoT 施放者歸屬（hero / 友軍兵種 / 無施放者 → env），供 ArenaStageTelemetry 正確分帳
+	var hero_node: Variant = ArenaManager.hero
+	if attacker != null and is_instance_valid(attacker):
+		if (is_instance_valid(hero_node) and attacker == hero_node) or attacker.is_in_group("weapon_minions"):
+			sm.set_status_applier(sid, true, "ally", "")
+			return
+		var ad: Variant = attacker.get("data")
+		if ad != null and ad.get("unit_id") != null:
+			sm.set_status_applier(sid, false, str(ad.get("faction")), str(ad.get("unit_id")))
+			return
+	if source_faction == "player":
+		sm.set_status_applier(sid, true, "ally", "")
 
 
 func _get_target_max_hp(target: Node3D) -> float:

@@ -54,7 +54,9 @@ var _leap_end_pos: Vector3 = Vector3.ZERO
 var _leap_callback: Callable = Callable()
 
 ## E 雙子聖域 4.5m 光環顯示與外觀節點
-var _sanctuary_ring: MeshInstance3D = null
+var _sanctuary_ring: Node3D = null
+var _sanctuary_sprite: Sprite3D = null
+var _sanctuary_anim_t: float = 0.0
 var _visual_root: Node3D = null
 var _sprite_3d: AnimatedSprite3D = null
 var _sprite_is_wide: bool = false
@@ -110,8 +112,7 @@ func get_state_name() -> String:
 
 ## 無敵隨從受擊接口（嘲諷期間敵人攻擊命中固定返還 0 傷、無硬直）
 func receive_damage(_packet: DamagePacket) -> float:
-	if is_instance_valid(owner_weapon):
-		owner_weapon.spawn_temp_vfx_disc(global_position, 0.9, Color(1.0, 0.94, 0.55, 0.55), 0.14)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shield_guard_barrier_loop_1x6.png", global_position + Vector3(0.0, 0.9, 0.0), 6, 20.0, 0.0085, Vector3.RIGHT, get_parent())
 	return 0.0
 
 
@@ -123,16 +124,13 @@ func set_sanctuary_ring_visible(show_ring: bool, radius: float = 4.5, is_lone: b
 	if not is_instance_valid(_sanctuary_ring):
 		return
 	_sanctuary_ring.visible = show_ring
-	if show_ring and _sanctuary_ring.mesh is TorusMesh:
-		var torus: TorusMesh = _sanctuary_ring.mesh as TorusMesh
-		torus.inner_radius = maxf(0.2, radius - 0.14)
-		torus.outer_radius = radius
-		var mat: StandardMaterial3D = torus.material as StandardMaterial3D
-		if mat != null:
-			if role == "guardian":
-				mat.albedo_color = Color(1.0, 0.85, 0.30, 0.42) if is_lone else Color(0.45, 0.82, 1.0, 0.32)
-			else:
-				mat.albedo_color = Color(1.0, 0.92, 0.38, 0.42) if is_lone else Color(0.55, 1.0, 0.72, 0.32)
+	if show_ring and is_instance_valid(_sanctuary_sprite):
+		var sc: float = maxf(0.4, radius / 4.5)
+		_sanctuary_sprite.scale = Vector3(sc, sc, 1.0)
+		if role == "guardian":
+			_sanctuary_sprite.modulate = Color(1.15, 0.95, 0.48, 0.88) if is_lone else Color(0.62, 0.90, 1.0, 0.78)
+		else:
+			_sanctuary_sprite.modulate = Color(1.15, 1.02, 0.55, 0.88) if is_lone else Color(0.75, 1.0, 0.85, 0.78)
 
 
 func enter_skill_hold(anchor_pos: Vector3, duration: float = 3.0) -> void:
@@ -184,6 +182,9 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(hero) or not is_instance_valid(owner_weapon):
 		queue_free()
 		return
+	if is_instance_valid(_sanctuary_ring) and _sanctuary_ring.visible and is_instance_valid(_sanctuary_sprite):
+		_sanctuary_anim_t += delta
+		_sanctuary_sprite.frame = int(_sanctuary_anim_t * 10.0) % 6
 
 	# 英雄死亡時保持待機不動
 	if int(hero.get("current_state")) == 8:
@@ -446,9 +447,9 @@ func _execute_minion_attack(target: Node3D, avatar_active: bool) -> void:
 	pkt.hit_style = "crit" if punishable else "normal"
 
 	if role == "guardian":
-		owner_weapon.spawn_temp_vfx_disc(target.global_position, 1.05, Color(1.0, 0.90, 0.42, 0.55), 0.16)
+		CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_HIT_SPARK_LIGHT, target.global_position + Vector3(0.0, 0.95, 0.0), Vector3.RIGHT, get_parent())
 	else:
-		owner_weapon.spawn_temp_vfx_beam(global_position + Vector3(0.0, 0.95, 0.0), target.global_position + Vector3(0.0, 0.95, 0.0), 0.34, Color(1.0, 0.95, 0.62, 0.75), 0.18)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/minion_cleric_shockwave_1x5.png", target.global_position + Vector3(0.0, 0.85, 0.0), 5, 18.0, 0.011, Vector3.RIGHT, get_parent())
 
 	var dealt: float = 0.0
 	if target.has_method("receive_damage"):
@@ -474,7 +475,7 @@ func _execute_minion_attack(target: Node3D, avatar_active: bool) -> void:
 	# 聖光化身期：隨從普攻額外附帶 1.8m 聖光震波（is_direct_hit = false）
 	if avatar_active:
 		var wave_r: float = owner_weapon.data.get_param("avatar_minion_wave_radius", 1.8)
-		owner_weapon.spawn_temp_vfx_disc(target.global_position, wave_r, Color(1.0, 0.94, 0.45, 0.50), 0.20)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/minion_cleric_shockwave_1x5.png", target.global_position + Vector3(0.0, 0.85, 0.0), 5, 18.0, 0.013, Vector3.RIGHT, get_parent(), Color(1.15, 1.05, 0.65, 0.95))
 		var wave_dmg: float = owner_weapon.get_hero_base_attack() * 0.45
 		for e in owner_weapon.get_enemy_targets():
 			if e == target:
@@ -672,17 +673,23 @@ func _add_name_label() -> void:
 
 
 func _build_sanctuary_ring() -> void:
-	_sanctuary_ring = MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 4.36
-	torus.outer_radius = 4.50
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.55, 0.90, 1.0, 0.32)
-	torus.material = mat
-	_sanctuary_ring.mesh = torus
-	_sanctuary_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_sanctuary_ring.position = Vector3(0.0, 0.05, 0.0)
+	_sanctuary_ring = Node3D.new()
+	_sanctuary_ring.position = Vector3(0.0, 0.06, 0.0)
 	_sanctuary_ring.visible = false
 	add_child(_sanctuary_ring)
+	var tex: Texture2D = load("res://assets/vfx/gapfill/minion_cleric_sanctuary_loop_1x6.png") as Texture2D
+	if tex != null:
+		_sanctuary_sprite = Sprite3D.new()
+		_sanctuary_sprite.texture = tex
+		_sanctuary_sprite.hframes = 6
+		_sanctuary_sprite.vframes = 1
+		_sanctuary_sprite.pixel_size = 0.024
+		_sanctuary_sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		_sanctuary_sprite.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		_sanctuary_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_sanctuary_sprite.shaded = false
+		_sanctuary_sprite.transparent = true
+		_sanctuary_sprite.no_depth_test = true
+		_sanctuary_sprite.render_priority = 11
+		_sanctuary_sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_sanctuary_ring.add_child(_sanctuary_sprite)

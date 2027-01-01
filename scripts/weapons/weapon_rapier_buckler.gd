@@ -565,8 +565,7 @@ func _tick_lmb_tap_thrust() -> void:
 
 			var dmg_mult: float = data.get_move_mult("light_tap", 1.0)
 			var dmg: float = get_hero_base_attack() * dmg_mult
-			var p0: Vector3 = hero.global_position + Vector3(0.0, 0.85, 0.0)
-			spawn_temp_vfx_beam(p0, p0 + _aim_dir_locked * reach, 0.22, Color(0.88, 0.96, 1.0, 0.88), 0.16)
+			CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_spear_beat_spark_1x4.png", hero.global_position + _aim_dir_locked * (reach * 0.72) + Vector3(0.0, 0.90, 0.0), 4, 20.0, 0.010, _aim_dir_locked, hero.get_parent())
 
 			for t in hits:
 				var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, dmg, data.get_stun_mult("melee", 1.0), true, 0.0)
@@ -602,8 +601,8 @@ func _tick_lmb_pierce_dash() -> void:
 		if not hits.is_empty():
 			var dmg_mult: float = data.get_move_mult("light_pierce", 1.0)
 			var dmg: float = get_hero_base_attack() * dmg_mult
-			var p0: Vector3 = hero.global_position + Vector3(0.0, 0.85, 0.0)
-			spawn_temp_vfx_beam(p0, p0 + _aim_dir_locked * reach, 0.28, Color(0.86, 0.52, 1.0, 0.92), 0.18)
+			CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_dust_dash_1x6.png", hero.global_position - _aim_dir_locked * 0.35 + Vector3(0.0, 0.35, 0.0), 6, 18.0, 0.0085, _aim_dir_locked, hero.get_parent())
+			CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shadow_slash_1x4.png", hero.global_position + _aim_dir_locked * (reach * 0.65) + Vector3(0.0, 0.92, 0.0), 4, 20.0, 0.0115, _aim_dir_locked, hero.get_parent())
 
 			for t in hits:
 				var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.MELEE, dmg, data.get_stun_mult("melee", 1.0), true, 0.0)
@@ -650,7 +649,7 @@ func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
 	interrupt_attacker(packet.attacker, "PARRY +20耐")
 	hero.call("add_resonance", data.get_resonance_gain("parry_success", 5.0))
 	hero.call("restore_stamina", data.get_param("parry_stamina_restore", 20.0))
-	spawn_temp_vfx_disc(hero.global_position, 2.3, Color(0.55, 0.94, 1.0, 0.86), 0.26)
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_PARRY_SPARK, hero.global_position + Vector3(0.0, 1.0, 0.0), _aim_dir_locked, hero.get_parent())
 
 	# 3. 標記繞背落點生成 2.0s 迷你黑煙（於 rmb_parry_slide 完成落地瞬間在玩家背後落點生成，不消耗 Q 充能）
 	_parry_pending_landing_smoke = true
@@ -666,9 +665,9 @@ func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
 	_parry_slide_dist = minf(delta_vec.length(), 7.5)
 	_parry_slide_dir = delta_vec.normalized() if delta_vec.length_squared() > 0.0001 else _aim_dir_locked
 
-	# 視覺：青紫色殘影軌跡＋敵背落點閃環
-	spawn_temp_vfx_beam(hero.global_position + Vector3(0.0, 0.90, 0.0), behind_pos + Vector3(0.0, 0.90, 0.0), 0.36, Color(0.55, 0.90, 1.0, 0.85), 0.24)
-	spawn_temp_vfx_disc(behind_pos, 1.25, Color(0.72, 0.52, 1.0, 0.65), 0.26)
+	# 視覺：暗影斬痕與起跳塵煙
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_dust_dash_1x6.png", hero.global_position + Vector3(0.0, 0.35, 0.0), 6, 18.0, 0.0085, _parry_slide_dir, hero.get_parent())
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shadow_slash_1x4.png", behind_pos + Vector3(0.0, 0.95, 0.0), 4, 20.0, 0.0115, _parry_slide_dir, hero.get_parent())
 
 	start_action("rmb_parry_slide", &"rapier_feint_step", _parry_slide_dur, true, false)
 	is_invincible_action = true
@@ -679,8 +678,7 @@ func try_intercept_incoming_attack(packet: DamagePacket) -> Dictionary:
 ## === E 鍵原地響指：先掃描 9.0m 內帶穿刺敵人即時引爆，3～6 層觸發 2.2m AOE 並延遲 0.08s 連鎖引爆 ===
 func _execute_e_snap_initial_wave() -> void:
 	var snap_radius: float = data.get_param("e_snap_radius", 9.0)
-	spawn_temp_vfx_disc(hero.global_position, 2.4, Color(1.0, 0.72, 0.25, 0.75), 0.24)
-	spawn_temp_vfx_disc(hero.global_position, snap_radius * 0.45, Color(1.0, 0.42, 0.28, 0.38), 0.20)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_snap_blast_1x6.png", hero.global_position + Vector3(0.0, 1.0, 0.0), 6, 20.0, 0.011, Vector3.RIGHT, hero.get_parent())
 
 	_chain_seq += 1
 	var chain_id: int = _chain_seq
@@ -778,8 +776,8 @@ func _detonate_enemy_pierce(target: Node3D, chain_id: int, from_pos: Vector3, fo
 		spawn_temp_vfx_beam(from_pos + Vector3(0.0, 0.9, 0.0), blast_pos + Vector3(0.0, 0.9, 0.0), 0.16, Color(1.0, 0.72, 0.22, 0.85), 0.18)
 
 	if not is_aoe:
-		# 1～2 層：單體黑火藥爆破（不擴散、不連鎖；若為單體集中爆破套用 +50% 增傷）
-		spawn_temp_vfx_disc(blast_pos, 1.35 if focused_single else 1.15, Color(1.0, 0.68, 0.22, 0.86) if focused_single else Color(1.0, 0.56, 0.18, 0.80), 0.26)
+		# 1～2 層：單體黑火藥爆破（正式 vfx_snap_blast_1x6 Sprite）
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_snap_blast_1x6.png", blast_pos + Vector3(0.0, 0.95, 0.0), 6, 18.0, 0.0135 if focused_single else 0.0115, Vector3.RIGHT, hero.get_parent())
 		var pkt := DamagePacket.create(hero, "player", DamagePacket.AttackType.GROUND_AOE, dmg, data.get_stun_mult("snap_single", 0.8), false, 0.0)
 		pkt.set_source_position(blast_pos)
 		pkt.hit_style = "crit" if (stacks == 2 or focused_single) else "normal"
@@ -789,14 +787,11 @@ func _detonate_enemy_pierce(target: Node3D, chain_id: int, from_pos: Vector3, fo
 				var note_prefix: String = "集中爆破" if focused_single else "單體爆破"
 				target.call("set_last_hit_note", "%s(%d層) %.2fx" % [note_prefix, stacks, mult])
 	else:
-		# 3～6 層：2.2m AOE 黑火藥連鎖爆破（單體集中爆破套用 +50% 增傷），並以 0.08s 延遲連鎖引爆附近帶穿刺敵人
+		# 3～6 層：2.2m AOE 黑火藥連鎖爆破（正式 vfx_snap_blast_1x6 Sprite）
 		var aoe_r: float = data.get_param("e_aoe_radius", 2.2)
 		var chain_delay: float = data.get_param("e_chain_delay", 0.08)
 		var kb: float = 1.5 if stacks >= 5 else 0.0
-		spawn_temp_vfx_disc(blast_pos, aoe_r, Color(1.0, 0.42, 0.16, 0.82), 0.30)
-		spawn_temp_vfx_disc(blast_pos, aoe_r * (0.70 if focused_single else 0.55), Color(1.0, 0.94, 0.48, 0.95), 0.24)
-		if focused_single:
-			_spawn_waltz_ring(blast_pos, aoe_r * 0.85, Color(1.0, 0.84, 0.24, 0.95), 0.32)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_snap_blast_1x6.png", blast_pos + Vector3(0.0, 0.95, 0.0), 6, 18.0, 0.0175 if focused_single else 0.0155, Vector3.RIGHT, hero.get_parent())
 
 		for enemy in get_enemy_targets():
 			var d: float = Vector2(enemy.global_position.x - blast_pos.x, enemy.global_position.z - blast_pos.z).length()
@@ -920,7 +915,7 @@ func _tick_r_shadow_waltz(delta: float) -> void:
 
 		hero.global_position = back_pos
 		hero.call("play_weapon_animation", &"rapier_feint_step")
-		spawn_temp_vfx_disc(tgt.global_position, 1.50, Color(0.92, 0.45, 1.0, 0.72), 0.26)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shadow_slash_1x4.png", tgt.global_position + Vector3(0.0, 0.95, 0.0), 4, 20.0, 0.013, Vector3.RIGHT, hero.get_parent())
 		_spawn_waltz_blade_trail(back_pos, tgt.global_position, waltz_trail_lifetime * 0.85)
 
 		var dmg: float = get_hero_base_attack() * data.get_move_mult("r_waltz_backstab", 0.85)
@@ -1112,7 +1107,7 @@ func _get_enemy_pierce_stacks(target: Node3D) -> int:
 	return sm.get_status_stacks("pierce_mark") if sm != null else 0
 
 
-## === 3D 煙霧圈管理（Q 4.0s / 招架 2.0s 迷你煙）===
+## === 3D 煙霧圈管理（Q 4.0s / 招架 2.0s 迷你煙，改用正式 vfx_smoke_cloud_loop_1x6 Sprite3D）===
 func _spawn_smoke_zone(pos: Vector3, radius: float, duration: float, is_mini: bool) -> void:
 	if not is_instance_valid(hero) or hero.get_parent() == null:
 		return
@@ -1121,60 +1116,25 @@ func _spawn_smoke_zone(pos: Vector3, radius: float, duration: float, is_mini: bo
 	hero.get_parent().add_child(root)
 	root.global_position = Vector3(pos.x, 0.0, pos.z)
 
-	# 地面深炭黑煙霧底盤
-	var disc := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius
-	cyl.height = 0.06
-	var disc_mat := StandardMaterial3D.new()
-	disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	disc_mat.albedo_color = Color(0.11, 0.11, 0.16, 0.62 if is_mini else 0.72)
-	cyl.material = disc_mat
-	disc.mesh = cyl
-	disc.position = Vector3(0.0, 0.05, 0.0)
-	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(disc)
-
-	# 邊界光環（清楚標示隱匿有效半徑）
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = maxf(0.2, radius - 0.12)
-	torus.outer_radius = radius
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.albedo_color = Color(0.58, 0.52, 0.88, 0.68)
-	torus.material = ring_mat
-	ring.mesh = torus
-	ring.position = Vector3(0.0, 0.07, 0.0)
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(ring)
-
-	# 立體翻滾黑煙雲球（多團半透明球體營造 2.5D 煙霧厚度）
-	var puff_mats: Array[StandardMaterial3D] = []
-	var puff_count: int = 4 if is_mini else 6
-	for i in range(puff_count):
-		var puff := MeshInstance3D.new()
-		var sph := SphereMesh.new()
-		var pr: float = radius * (0.36 if i == 0 else 0.28)
-		sph.radius = pr
-		sph.height = pr * 1.45
-		var pmat := StandardMaterial3D.new()
-		pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		pmat.albedo_color = Color(0.16, 0.16, 0.22, 0.52)
-		sph.material = pmat
-		puff.mesh = sph
-		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if i == 0:
-			puff.position = Vector3(0.0, pr * 0.55, 0.0)
-		else:
-			var ang: float = TAU * float(i - 1) / float(maxi(1, puff_count - 1))
-			puff.position = Vector3(cos(ang) * radius * 0.48, pr * 0.48, sin(ang) * radius * 0.48)
-		root.add_child(puff)
-		puff_mats.append(pmat)
+	var smoke_sp := Sprite3D.new()
+	var stex: Texture2D = load("res://assets/vfx/gapfill/vfx_smoke_cloud_loop_1x6.png") as Texture2D
+	if stex != null:
+		smoke_sp.texture = stex
+		smoke_sp.hframes = 6
+		smoke_sp.vframes = 1
+		smoke_sp.frame = 0
+		smoke_sp.pixel_size = (radius / 1.8) * 0.0145
+		smoke_sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		smoke_sp.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		smoke_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		smoke_sp.shaded = false
+		smoke_sp.transparent = true
+		smoke_sp.no_depth_test = true
+		smoke_sp.render_priority = 12
+		smoke_sp.position = Vector3(0.0, 0.08, 0.0)
+		smoke_sp.modulate = Color(0.85, 0.82, 0.95, 0.82 if is_mini else 0.92)
+	smoke_sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(smoke_sp)
 
 	_smoke_zones.append({
 		"pos": Vector3(pos.x, 0.0, pos.z),
@@ -1183,9 +1143,8 @@ func _spawn_smoke_zone(pos: Vector3, radius: float, duration: float, is_mini: bo
 		"duration": duration,
 		"is_mini": is_mini,
 		"root": root,
-		"disc_mat": disc_mat,
-		"ring_mat": ring_mat,
-		"puff_mats": puff_mats,
+		"sprite": smoke_sp,
+		"anim_t": 0.0,
 	})
 
 
@@ -1203,17 +1162,18 @@ func _tick_smoke_zones(delta: float) -> void:
 		if rem <= 0.0:
 			(root_node as Node).queue_free()
 			continue
-		# 最後 0.6s 平滑淡出；英雄身在圈內時邊框亮青紫色提示隱匿生效
 		var fade: float = clampf(rem / 0.6, 0.0, 1.0)
 		var zp: Vector3 = z["pos"] as Vector3
 		var r: float = float(z["radius"])
 		var inside: bool = is_instance_valid(hero) and hp.distance_squared_to(Vector2(zp.x, zp.z)) <= r * r
-		(z["disc_mat"] as StandardMaterial3D).albedo_color.a = (0.62 if bool(z["is_mini"]) else 0.72) * fade
-		var rmat: StandardMaterial3D = z["ring_mat"] as StandardMaterial3D
-		rmat.albedo_color = (Color(0.45, 0.96, 0.88, 0.85) if inside else Color(0.58, 0.52, 0.88, 0.58))
-		rmat.albedo_color.a *= fade
-		for pm in (z["puff_mats"] as Array):
-			(pm as StandardMaterial3D).albedo_color.a = 0.52 * fade
+		var sp: Sprite3D = z.get("sprite", null) as Sprite3D
+		if is_instance_valid(sp):
+			var at: float = float(z.get("anim_t", 0.0)) + delta
+			z["anim_t"] = at
+			sp.frame = int(at * 10.0) % 6
+			var base_col: Color = Color(0.75, 0.96, 1.0, 0.94) if inside else Color(0.85, 0.82, 0.95, 0.82 if bool(z["is_mini"]) else 0.92)
+			base_col.a *= fade
+			sp.modulate = base_col
 		keep.append(z)
 	_smoke_zones = keep
 

@@ -11,6 +11,9 @@ const BOSS_CD_MULTIPLIER: float = 2.0
 var boss: AIUnit = null
 var phase: int = 1
 var is_busy: bool = false
+var _pending_phase2_after_stasis: bool = false
+var _pending_shatter: bool = false
+var _playing_shatter: bool = false
 
 var _active_skill: String = ""
 var _elapsed: float = 0.0
@@ -50,18 +53,42 @@ func is_leaping() -> bool:
 	return is_busy and _active_skill == "leap_crush" and _leap_takeoff_started and not _fired
 
 
-## 檢查是否觸發 Phase 1 → Phase 2（HP <= 50%）
+## 檢查是否觸發 Phase 1 → Phase 2（HP <= 50%；時間凝滯期間延後；出招中設 _pending_shatter 等該招結束再播完整轉場）
 func check_phase_transition() -> void:
 	if boss == null or boss.is_dead or phase >= 2:
 		return
 	if boss.current_hp <= boss.effective_max_hp * 0.5:
+		if is_instance_valid(boss.status_manager) and boss.status_manager.has_status("time_stasis"):
+			_pending_phase2_after_stasis = true
+			return
+		_pending_phase2_after_stasis = false
 		phase = 2
-		boss.switch_stone_slime_to_phase2_visual()
+		var boss_mid_action: bool = is_busy or (not boss._active_action_name.is_empty())
+		if boss_mid_action:
+			_pending_shatter = true
+			boss.switch_stone_slime_to_phase2_visual(true)
+		else:
+			_start_phase2_shatter()
 		if get_tree() != null and get_tree().root.has_node("AudioManager"):
 			get_tree().root.get_node("AudioManager").call("notify_boss_phase2")
 		_spawn_burst_ring(boss.global_position, 4.5, Color(0.95, 0.98, 1.0, 0.92), 0.55)
 		GameEvents.counter_triggered.emit("外殼崩解！黏液巨人覺醒", boss.global_position + Vector3(0.0, 3.0, 0.0))
 		ArenaManager.notify_boss_phase2_entered()
+
+
+func _start_phase2_shatter() -> void:
+	if boss == null or boss.is_dead:
+		return
+	_pending_shatter = false
+	_playing_shatter = true
+	is_busy = true
+	boss.switch_stone_slime_to_phase2_visual(false)
+
+
+func on_time_stasis_ended() -> void:
+	if _pending_phase2_after_stasis and boss != null and not boss.is_dead:
+		_pending_phase2_after_stasis = false
+		check_phase_transition()
 
 
 ## 被暈眩、冰凍或玩家反制打斷時呼叫（中斷技能 6 導引並清理白絲連線與預警）
@@ -127,10 +154,22 @@ func try_cast_skill(target: Node3D, net_dist: float) -> bool:
 
 func tick(delta: float) -> void:
 	if boss == null or boss.is_dead:
+		_playing_shatter = false
+		_pending_shatter = false
 		_finish_skill()
 		return
 	check_phase_transition()
+	if _playing_shatter:
+		# 播放 phase2_shatter 期間鎖死移動與出招（is_busy=true），播完才回 p2_idle
+		boss._move_with_velocity(Vector3.ZERO)
+		var sp_sh: AnimatedSprite3D = boss._anim_sprite if is_instance_valid(boss) else null
+		if not is_instance_valid(sp_sh) or sp_sh.animation != &"phase2_shatter" or not sp_sh.is_playing():
+			_playing_shatter = false
+			is_busy = false
+		return
 	if not is_busy:
+		if _pending_shatter and boss._active_action_name.is_empty():
+			_start_phase2_shatter()
 		return
 
 	_elapsed += delta
@@ -370,6 +409,7 @@ func _execute_stone_slam_spray() -> void:
 		var dest: Vector3 = _clamp_to_air_wall(boss.global_position + dir_i * dist_i, DestructibleStone.SMALL_RADIUS)
 		DestructibleStone.spawn_stone(parent_node, boss.global_position + _locked_dir * 0.8, dest, false, boss, randf_range(0.42, 0.64), randf_range(1.6, 2.6))
 
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_BOSS_SLAM_ARC_YELLOW, boss.global_position + _locked_dir * 1.6 + Vector3(0.0, 0.5, 0.0), _locked_dir)
 	_spawn_burst_ring(boss.global_position + _locked_dir * 1.4, rad * 0.72, Color(0.95, 0.52, 0.22, 0.75), 0.32)
 
 
@@ -454,6 +494,7 @@ func _execute_leap_crush_landing() -> void:
 			if t3.has_method("receive_damage"):
 				t3.call("receive_damage", pkt)
 
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_BOSS_SLAM_HEAVY_RED, boss.global_position + Vector3(0.0, 0.55, 0.0), _locked_dir)
 	_spawn_burst_ring(boss.global_position, rad, Color(1.0, 0.30, 0.18, 0.85), 0.36)
 
 
@@ -618,8 +659,11 @@ func _execute_slime_devour_complete() -> void:
 	var heal_hp: float = boss.effective_max_hp * total_heal_pct
 	var prev_hp: float = boss.current_hp
 	boss.current_hp = minf(boss.effective_max_hp, boss.current_hp + heal_hp)
-	if boss.current_hp - prev_hp > 0.5:
-		GameEvents.damage_number_requested.emit(boss.current_hp - prev_hp, boss.global_position + Vector3(0.0, 2.7, 0.0), "heal")
+	var actual_heal: float = boss.current_hp - prev_hp
+	if actual_heal > 0.5:
+		if ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+			ArenaManager.boss_telemetry.record_boss_heal(actual_heal)
+		GameEvents.damage_number_requested.emit(actual_heal, boss.global_position + Vector3(0.0, 2.7, 0.0), "heal")
 	if is_instance_valid(boss.status_manager):
 		boss.status_manager.apply_status("empower", 6.0)
 
@@ -663,6 +707,8 @@ func _finish_skill() -> void:
 	_clear_telegraph()
 	if is_instance_valid(boss) and is_instance_valid(boss.visual_root):
 		boss.visual_root.position.y = 0.0
+	if _pending_shatter and boss != null and not boss.is_dead and not _playing_shatter:
+		_start_phase2_shatter()
 
 
 func _clear_devour_beams() -> void:

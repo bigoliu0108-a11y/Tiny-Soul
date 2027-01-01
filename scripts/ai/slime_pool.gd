@@ -97,8 +97,9 @@ func _process(delta: float) -> void:
 	_tick_acc += delta
 
 	if is_instance_valid(_splat_sprite):
-		_splat_sprite.frame = int(_elapsed * 7.0) % 6
-		var fade_s: float = clampf((duration - _elapsed) / 0.5, 0.0, 1.0)
+		# 生成時 12fps 播一次 frame 0→5 攤開動畫，播完停在最後一格；消失前 0.3s 淡出 modulate.a
+		_splat_sprite.frame = mini(5, int(_elapsed * 12.0))
+		var fade_s: float = clampf((duration - _elapsed) / 0.3, 0.0, 1.0)
 		_splat_sprite.modulate = Color(1.0, 1.0, 1.0, 0.92 * fade_s)
 	if _fill_mat != null:
 		var pulse: float = 0.34 + 0.10 * (0.5 + 0.5 * sin(_elapsed * 5.0))

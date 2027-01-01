@@ -18,10 +18,8 @@ enum HeroState {
 const AIM_PLANE: Plane = Plane(Vector3.UP, 0.9)
 
 ## 企劃書定案數值常數
-const DODGE_DURATION: float = 0.55
-const DODGE_DISTANCE: float = 3.5
-const DODGE_IFRAME_DURATION: float = 0.30
-const DODGE_STAMINA_COST: float = 12.5
+const DODGE_DUST_TEX_PATH: String = "res://assets/fx/Dust_01.png"
+const DODGE_AFTERIMAGE_TIMES: Array[float] = [0.03, 0.08, 0.13, 0.18]
 
 const POTION_INSTANT_HEAL_RATIO: float = 0.15   # 135 HP (900 HP 基準，隨 Max HP 動態換算)
 const POTION_HOT_DURATION: float = 4.0          # 總計 8 跳合計回復 30% Max HP
@@ -53,6 +51,12 @@ var collision_tier: int = ArenaManager.COLLISION_TIER_PLAYER
 @export var stamina_regen_delay: float = 0.75   # 脫離耗耐動作 0.75s 後回復
 @export var stamina_regen_rate: float = 20.0    # 每秒回復 20 點
 @export var max_potions: int = 3                # 最多持有 3 瓶
+@export var dodge_distance: float = 5.2         # 黑帝斯式長距爆發衝刺總距離（m）
+@export var dodge_duration: float = 0.45        # 衝刺總時長（s）
+@export var dodge_dash_duration: float = 0.20   # 前段爆發衝刺時長（0.00s～0.20s）
+@export var dodge_dash_dist_ratio: float = 0.80 # 前段爆發完成位移比例（80%）
+@export var dodge_iframe_duration: float = 0.30 # 無敵幀時長（s）
+@export var dodge_stamina_cost: float = 12.5    # 單次翻滾耗耐
 @export var max_resonance: float = 100.0        # 共鳴上限 100.0
 @export var resonance_regen_rate: float = 1.5   # 每秒自動回復 +1.5
 @export var hitstun_icd_duration: float = 0.80  # 受擊硬直免疫冷卻（防群怪錯開攻速無限僵直，乘算 time_scale）
@@ -97,12 +101,16 @@ var _f_holding: bool = false
 var _f_hold_timer: float = 0.0
 var _f_wheel_open: bool = false
 var _f_open_pos: Vector2 = Vector2.ZERO
+const RTS_TACTICAL_SCRIPT: Script = preload("res://scripts/rts/rts_tactical_controller.gd")
 var _c_wheel_open: bool = false
 var _rts_command_ring: MeshInstance3D = null
+var _rts_controller: Node3D = null
 
 var stamina_regen_delay_timer: float = 0.0
 var dodge_timer: float = 0.0
 var dodge_dir: Vector3 = Vector3.RIGHT
+var _dodge_afterimage_idx: int = 0
+var _dodge_dust_tex: Texture2D = null
 var potion_stiff_timer: float = 0.0
 var hurt_timer: float = 0.0
 var hurt_flash_timer: float = 0.0
@@ -169,6 +177,10 @@ func _ready() -> void:
 		ground_facing_indicator.configure(GroundFacingIndicator.FactionStyle.PLAYER, collision_radius, aim_dir)
 
 	_build_rts_command_ring()
+	_rts_controller = RTS_TACTICAL_SCRIPT.new() as Node3D
+	_rts_controller.name = "RtsTacticalController"
+	add_child(_rts_controller)
+	_rts_controller.call("setup", self)
 	_setup_combat_components()
 	_setup_weapons()
 
@@ -319,11 +331,27 @@ func _process(delta: float) -> void:
 	if Input.is_action_just_pressed("toggle_rts"):
 		set_rts_mode(not is_rts_mode)
 
+	# 焦點隔離：戰鬥中（非暫停）禁止殘留 UI 按鈕搶焦點吃掉手把 ui_accept (A) / ui_cancel (B)
+	if not get_tree().paused and get_viewport() != null:
+		var foc: Control = get_viewport().gui_get_focus_owner()
+		if foc != null and not (foc is LineEdit) and not (foc is TextEdit) and not (foc is SpinBox):
+			get_viewport().gui_release_focus()
+
+	# R3 (lock_target)：ARPG 鎖定／解鎖最近敵人；RTS 磁吸鎖定／解鎖
+	if Input.is_action_just_pressed("lock_target"):
+		if is_rts_mode:
+			if is_instance_valid(_rts_controller) and _rts_controller.has_method("toggle_magnetic_lock"):
+				_rts_controller.call("toggle_magnetic_lock")
+		else:
+			_toggle_arpg_lock_target()
+
 	# 處理雙模式 F 輪盤（ARPG 武器切換 / RTS 共鳴轉盤）與 C 輪盤（RTS 絕對命令）
 	_handle_dual_mode_wheels(real_dt)
 
 	if is_rts_mode:
 		_handle_rts_mode_inputs()
+		if is_instance_valid(_rts_controller):
+			_rts_controller.call("tick_unscaled", real_dt, _f_wheel_open or _c_wheel_open, is_pointer_over_blocking_ui() or ArenaManager.is_placement_mode_active())
 		_update_visuals()
 	elif not _f_wheel_open and not is_pointer_over_blocking_ui() and not ArenaManager.is_placement_mode_active():
 		_capture_unscaled_input_buffer()
@@ -433,6 +461,8 @@ func set_rts_mode(enable: bool) -> void:
 		return
 	is_rts_mode = enable
 	_close_all_wheels()
+	if is_instance_valid(_rts_controller):
+		_rts_controller.call("set_rts_active", is_rts_mode)
 	if is_rts_mode and active_weapon != null:
 		active_weapon.on_rts_mode_entered()
 	Engine.time_scale = RTS_TIME_SCALE if is_rts_mode else ArenaManager.debug_time_scale
@@ -452,7 +482,7 @@ func _handle_arpg_f_weapon_wheel(unscaled_dt: float) -> void:
 		_f_holding = true
 		_f_hold_timer = 0.0
 		_f_wheel_open = false
-		_f_open_pos = get_viewport().get_mouse_position()
+		_f_open_pos = get_viewport().get_visible_rect().size * 0.5 if InputDeviceManager.is_gamepad else get_viewport().get_mouse_position()
 
 	if _f_holding:
 		_f_hold_timer += unscaled_dt
@@ -479,13 +509,17 @@ func _handle_arpg_f_weapon_wheel(unscaled_dt: float) -> void:
 				request_weapon_switch(selected_id)
 
 
-## RTS 模式：F 展開 5 格共鳴轉盤；C 展開 3 格絕對命令轉盤（含 15.0m 範圍預覽圈）
+## RTS 模式：F 展開 5 格共鳴轉盤（選完進入點地／目標瞄準，右鍵/B 取消不扣）；C 展開 3 格絕對命令轉盤（含 15.0m 範圍預覽圈）
 func _handle_rts_wheels() -> void:
-	# F 鍵：5 格兵種共鳴轉盤（即時開啟，放開確認）
+	# F 鍵：5 格兵種共鳴轉盤（即時開啟，放開確認進入點地／目標施放狀態）
 	if Input.is_action_just_pressed("switch_wheel") and not _c_wheel_open:
+		if is_instance_valid(_rts_controller) and bool(_rts_controller.call("is_targeting_resonance")):
+			_rts_controller.call("cancel_resonance_targeting", false)
+		if is_instance_valid(_rts_controller) and _rts_controller.has_method("cancel_magic_targeting"):
+			_rts_controller.call("cancel_magic_targeting", false)
 		_f_holding = true
 		_f_wheel_open = true
-		_f_open_pos = get_viewport().get_mouse_position()
+		_f_open_pos = get_viewport().get_visible_rect().size * 0.5 if InputDeviceManager.is_gamepad else get_viewport().get_mouse_position()
 		var ctx: Dictionary = {
 			"resonance": current_resonance,
 			"alive_counts": _collect_ally_unit_counts(),
@@ -500,6 +534,7 @@ func _handle_rts_wheels() -> void:
 		if not payload.is_empty():
 			var uid: String = str(payload.get("id", ""))
 			var cost: float = float(payload.get("cost", 40.0))
+			var lbl: String = str(payload.get("label", uid))
 			var counts: Dictionary = _collect_ally_unit_counts()
 			var alive: int = int(counts.get(uid, 0))
 			if alive < 1:
@@ -508,12 +543,17 @@ func _handle_rts_wheels() -> void:
 				GameEvents.counter_triggered.emit("共鳴不足 (%d)" % int(cost), global_position + Vector3(0.0, 2.2, 0.0))
 			else:
 				GameEvents.rts_resonance_selected.emit(uid, cost)
-				GameEvents.counter_triggered.emit("選取共鳴：%s" % str(payload.get("label", uid)), global_position + Vector3(0.0, 2.2, 0.0))
+				if is_instance_valid(_rts_controller):
+					_rts_controller.call("begin_resonance_targeting", uid, lbl, cost, str(payload.get("mode", "target")))
 
 	# C 鍵：3 格絕對命令轉盤（英雄周圍 15.0m，持續 8.0s）
 	if Input.is_action_just_pressed("support_action") and not _f_wheel_open:
+		if is_instance_valid(_rts_controller) and bool(_rts_controller.call("is_targeting_resonance")):
+			_rts_controller.call("cancel_resonance_targeting", false)
+		if is_instance_valid(_rts_controller) and _rts_controller.has_method("cancel_magic_targeting"):
+			_rts_controller.call("cancel_magic_targeting", false)
 		_c_wheel_open = true
-		var pos: Vector2 = get_viewport().get_mouse_position()
+		var pos: Vector2 = get_viewport().get_visible_rect().size * 0.5 if InputDeviceManager.is_gamepad else get_viewport().get_mouse_position()
 		GameEvents.radial_wheel_toggled.emit(true, pos, "rts_command", {})
 		_set_rts_command_preview(true)
 
@@ -556,6 +596,7 @@ func _collect_ally_unit_counts() -> Dictionary:
 	var counts: Dictionary = {
 		"ally_spearman": 0,
 		"ally_archer": 0,
+		"ally_holy_mage": 0,
 		"ally_shield": 0,
 		"ally_cavalry": 0,
 		"ally_assassin": 0,
@@ -565,7 +606,11 @@ func _collect_ally_unit_counts() -> Dictionary:
 			continue
 		if node.has_method("is_alive") and not bool(node.call("is_alive")):
 			continue
-		var ud: Variant = node.get("unit_data")
+		if node.has_method("is_rts_eligible") and not bool(node.call("is_rts_eligible")):
+			continue
+		var ud: Variant = node.get("data")
+		if ud == null:
+			ud = node.get("unit_data")
 		if ud != null:
 			var uid: String = str(ud.get("unit_id"))
 			if counts.has(uid):
@@ -601,17 +646,22 @@ func _query_wheel_payload() -> Dictionary:
 	return {}
 
 
-## RTS 模式下按鍵處理：Q/E/R 僅觸發預留提示（不觸發 ARPG 武器技能，不扣 CD）
+## RTS 模式下按鍵處理：嚴格讀取 magic_1/2/3（雙向互斥：RTS 下絕不讀 skill_1/2/3）
 func _handle_rts_mode_inputs() -> void:
-	if Input.is_action_just_pressed("skill_1"):
+	if _f_wheel_open or _c_wheel_open:
+		return
+	if Input.is_action_just_pressed("magic_1"):
 		GameEvents.rts_magic_slot_pressed.emit(1)
-		GameEvents.counter_triggered.emit("RTS 魔法 1（預留）", global_position + Vector3(0.0, 2.2, 0.0))
-	elif Input.is_action_just_pressed("skill_2"):
+		if is_instance_valid(_rts_controller) and _rts_controller.has_method("request_magic_slot"):
+			_rts_controller.call("request_magic_slot", 1)
+	elif Input.is_action_just_pressed("magic_2"):
 		GameEvents.rts_magic_slot_pressed.emit(2)
-		GameEvents.counter_triggered.emit("RTS 魔法 2（預留）", global_position + Vector3(0.0, 2.2, 0.0))
-	elif Input.is_action_just_pressed("skill_3"):
+		if is_instance_valid(_rts_controller) and _rts_controller.has_method("request_magic_slot"):
+			_rts_controller.call("request_magic_slot", 2)
+	elif Input.is_action_just_pressed("magic_3"):
 		GameEvents.rts_magic_slot_pressed.emit(3)
-		GameEvents.counter_triggered.emit("RTS 魔法 3（預留）", global_position + Vector3(0.0, 2.2, 0.0))
+		if is_instance_valid(_rts_controller) and _rts_controller.has_method("request_magic_slot"):
+			_rts_controller.call("request_magic_slot", 3)
 
 
 ## 武器切換防呆：僅允許於 IDLE / MOVE 立即完成切換；動作期間暫存 pending_weapon_id
@@ -649,7 +699,7 @@ func _handle_arpg_survival_and_weapon_inputs(delta: float) -> void:
 	# 翻滾期間：通知武器（供十字弓 0.25s～0.50s 翻滾戰術補滿判定）
 	if current_state == HeroState.DODGE:
 		if active_weapon != null:
-			active_weapon.on_dodge_frame(DODGE_DURATION - dodge_timer)
+			active_weapon.on_dodge_frame(dodge_duration - dodge_timer)
 		return
 
 	# 硬控場／喝藥僵直中不接受其他動作指令
@@ -685,7 +735,7 @@ func _handle_arpg_survival_and_weapon_inputs(delta: float) -> void:
 
 	# 自走棋式單點放置模式：左鍵點草地生成 1 隻單位（不觸發主角攻擊）；右鍵／ESC 退出放置模式
 	if ArenaManager.is_placement_mode_active():
-		if Input.is_key_pressed(KEY_ESCAPE):
+		if Input.is_action_just_pressed("ui_cancel"):
 			ArenaManager.clear_placement_mode()
 			return
 		if not is_pointer_over_blocking_ui():
@@ -714,6 +764,9 @@ func is_pointer_over_blocking_ui() -> bool:
 
 func _process_state_movement(delta: float) -> void:
 	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	# 手把按住 RB 開啟輪盤時攔截左蘑菇頭移動，改作輪盤選格
+	if InputDeviceManager.is_gamepad and (_f_wheel_open or _c_wheel_open or Input.is_action_pressed("switch_wheel")):
+		input_vec = Vector2.ZERO
 	move_dir = Vector3(input_vec.x, 0.0, input_vec.y).normalized() if input_vec.length_squared() > 0.0001 else Vector3.ZERO
 
 	var speed_mult: float = (status_manager.get_move_speed_multiplier() if is_instance_valid(status_manager) else 1.0) * hero_speed_mult
@@ -741,12 +794,19 @@ func _process_state_movement(delta: float) -> void:
 
 	match current_state:
 		HeroState.DODGE:
+			var prev_elapsed: float = clampf(dodge_duration - dodge_timer, 0.0, dodge_duration)
 			dodge_timer -= delta
-			var dodge_speed: float = DODGE_DISTANCE / DODGE_DURATION
-			velocity = dodge_dir * dodge_speed
+			var next_elapsed: float = clampf(dodge_duration - dodge_timer, 0.0, dodge_duration)
+			var prev_s: float = _eval_dodge_displacement(prev_elapsed)
+			var next_s: float = _eval_dodge_displacement(next_elapsed)
+			var step_speed: float = (next_s - prev_s) / maxf(delta, 0.0001)
+			velocity = dodge_dir * step_speed
 			velocity.y = 0.0
 			move_and_slide()
 			global_position.y = 0.0
+			while _dodge_afterimage_idx < DODGE_AFTERIMAGE_TIMES.size() and next_elapsed >= DODGE_AFTERIMAGE_TIMES[_dodge_afterimage_idx]:
+				_dodge_afterimage_idx += 1
+				_spawn_dodge_afterimage()
 			if dodge_timer <= 0.0:
 				_end_dodge()
 
@@ -938,7 +998,7 @@ func try_dodge() -> bool:
 	if is_instance_valid(status_manager) and status_manager.is_dodge_suppressed():
 		GameEvents.counter_triggered.emit("黏液壓制!", global_position + Vector3(0.0, 2.0, 0.0))
 		return false
-	if not spend_stamina(DODGE_STAMINA_COST):
+	if not spend_stamina(dodge_stamina_cost):
 		return false
 
 	var input_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
@@ -954,13 +1014,92 @@ func try_dodge() -> bool:
 		hurt_timer = 0.0
 		knockback_timer = 0.0
 
-	dodge_timer = DODGE_DURATION
-	invincible_timer = maxf(invincible_timer, DODGE_IFRAME_DURATION)
+	dodge_timer = dodge_duration
+	_dodge_afterimage_idx = 0
+	invincible_timer = maxf(invincible_timer, dodge_iframe_duration)
 	collision_mask = DODGE_COLLISION_MASK
 	current_state = HeroState.DODGE
+	_spawn_dodge_dust(global_position, dodge_dir)
 	if is_instance_valid(visual_sprite):
 		visual_sprite.play(&"dodge")
 	return true
+
+
+## 非線性爆發衝刺位移曲線（Ease-Out）：
+## - 0.00s～0.20s（衝刺段）：高速爆發衝出（峰值 ~22 m/s、均速 ~20.8 m/s），完成 80% 總位移
+## - 0.20s～0.45s（滑停段）：二次減速煞車至 0，完成剩餘 20% 總位移
+func _eval_dodge_displacement(elapsed: float) -> float:
+	var total_t: float = maxf(dodge_duration, 0.01)
+	var t: float = clampf(elapsed, 0.0, total_t)
+	var t1: float = clampf(dodge_dash_duration, 0.01, total_t - 0.01)
+	var t2: float = maxf(total_t - t1, 0.01)
+	var d1: float = dodge_distance * clampf(dodge_dash_dist_ratio, 0.1, 0.95)
+	var d2: float = dodge_distance - d1
+	if t <= t1:
+		var u1: float = t / t1
+		return d1 * (1.08 * u1 - 0.08 * u1 * u1)
+	var u2: float = (t - t1) / t2
+	return d1 + d2 * (1.0 - (1.0 - u2) * (1.0 - u2))
+
+
+## 起滾腳底塵煙（Dust_01.png：512x64，8 格 64x64 序列幀）
+func _spawn_dodge_dust(origin_pos: Vector3, dir: Vector3) -> void:
+	if _dodge_dust_tex == null and ResourceLoader.exists(DODGE_DUST_TEX_PATH):
+		_dodge_dust_tex = load(DODGE_DUST_TEX_PATH) as Texture2D
+	if _dodge_dust_tex == null or get_parent() == null:
+		return
+	var dust := Sprite3D.new()
+	dust.texture = _dodge_dust_tex
+	dust.hframes = 8
+	dust.frame = 0
+	dust.pixel_size = 0.022
+	dust.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	dust.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	dust.shaded = false
+	dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dust.render_priority = 4
+	dust.modulate = Color(1.0, 0.96, 0.88, 0.88)
+	dust.flip_h = dir.x < -0.01
+	get_parent().add_child(dust)
+	var start_pos: Vector3 = origin_pos - dir * 0.25 + Vector3(0.0, 0.42, 0.0)
+	dust.global_position = start_pos
+	var tw: Tween = dust.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(dust, "frame", 7, 0.28)
+	tw.tween_property(dust, "global_position", start_pos - dir * 0.45, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(dust, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(dust.queue_free)
+
+
+## 衝刺段半透明殘影（0.00s～0.20s 期間拉出 4 個殘影）
+func _spawn_dodge_afterimage() -> void:
+	if not is_instance_valid(visual_sprite) or visual_sprite.sprite_frames == null or get_parent() == null:
+		return
+	var anim_nm: StringName = visual_sprite.animation
+	if not visual_sprite.sprite_frames.has_animation(anim_nm):
+		return
+	var fc: int = visual_sprite.sprite_frames.get_frame_count(anim_nm)
+	if fc <= 0:
+		return
+	var tex: Texture2D = visual_sprite.sprite_frames.get_frame_texture(anim_nm, clampi(visual_sprite.frame, 0, fc - 1))
+	if tex == null:
+		return
+	var ghost := Sprite3D.new()
+	ghost.texture = tex
+	ghost.pixel_size = visual_sprite.pixel_size
+	ghost.offset = visual_sprite.offset
+	ghost.flip_h = visual_sprite.flip_h
+	ghost.billboard = visual_sprite.billboard
+	ghost.texture_filter = visual_sprite.texture_filter
+	ghost.shaded = false
+	ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ghost.render_priority = 2
+	ghost.modulate = Color(0.55, 0.88, 1.0, 0.52)
+	get_parent().add_child(ghost)
+	ghost.global_position = visual_sprite.global_position
+	var tw: Tween = ghost.create_tween()
+	tw.tween_property(ghost, "modulate:a", 0.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(ghost.queue_free)
 
 
 func _end_dodge() -> void:
@@ -989,6 +1128,8 @@ func try_use_potion() -> bool:
 
 	potion_stiff_timer = POTION_STIFF_DURATION
 	current_state = HeroState.POTION
+	if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+		ArenaManager.stage_telemetry.record_hero_potion_used()
 	if is_instance_valid(visual_sprite):
 		visual_sprite.play(&"use_potion")
 	return true
@@ -1071,11 +1212,22 @@ func receive_damage(packet: DamagePacket) -> float:
 		red_mult = maxf(1.0 - MAX_DAMAGE_REDUCTION_CAP, red_mult)
 	var actual_damage: float = maxf(0.0, packet.base_damage * vuln_mult * red_mult)
 
-	# 吸收護盾優先承傷（如聖光化身 30% Max HP 護盾）
+	# 吸收護盾優先承傷（如聖光化身 30% Max HP 護盾）；GAUNTLET 統計排除 overkill 但含護盾吸收
+	var effective_hero_dmg: float = minf(actual_damage, absorb_shield + current_hp)
 	var hp_damage: float = _consume_absorb_shield(actual_damage)
 	current_hp = maxf(0.0, current_hp - hp_damage)
-	if hp_damage > 0.0 and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
-		ArenaManager.boss_telemetry.record_hero_damage(hp_damage)
+	if effective_hero_dmg > 0.0 and ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+		var src_u: String = "dot" if packet.hit_style == "dot" else "env"
+		if packet.attacker != null and is_instance_valid(packet.attacker):
+			var aud: Variant = packet.attacker.get("data")
+			if aud != null and aud.get("unit_id") != null:
+				src_u = str(aud.get("unit_id"))
+		ArenaManager.stage_telemetry.record_hero_damage_taken(src_u, effective_hero_dmg)
+	if hp_damage > 0.0:
+		if ArenaManager.battle_stats != null:
+			ArenaManager.battle_stats.call("record_hero_damage_taken", hp_damage)
+		if ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+			ArenaManager.boss_telemetry.record_hero_damage(hp_damage)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
 	if hp_damage > 0.0:
 		hurt_flash_timer = maxf(hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
@@ -1218,7 +1370,65 @@ func _compute_knockback_velocity() -> Vector3:
 	return knockback_dir * (knockback_initial_speed * ratio)
 
 
+var _arpg_locked_target: Variant = null
+
+
+func _toggle_arpg_lock_target() -> void:
+	if _arpg_locked_target != null and is_instance_valid(_arpg_locked_target):
+		_arpg_locked_target = null
+		GameEvents.counter_triggered.emit("解除鎖定", global_position + Vector3(0.0, 2.1, 0.0))
+		return
+	var best: Node3D = _find_nearest_enemy_for_gamepad(14.0)
+	if best != null:
+		_arpg_locked_target = best
+		GameEvents.counter_triggered.emit("鎖定目標", best.global_position + Vector3(0.0, 2.0, 0.0))
+
+
+func _find_nearest_enemy_for_gamepad(max_range: float) -> Node3D:
+	var best: Node3D = null
+	var best_d: float = max_range
+	for node in get_tree().get_nodes_in_group("enemy_units"):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var n3: Node3D = node as Node3D
+		var d: float = Vector2(n3.global_position.x - global_position.x, n3.global_position.z - global_position.z).length()
+		if d < best_d:
+			best_d = d
+			best = n3
+	return best
+
+
 func _update_aim_from_mouse() -> void:
+	if InputDeviceManager.is_gamepad:
+		if _arpg_locked_target != null:
+			if not is_instance_valid(_arpg_locked_target) or (_arpg_locked_target.has_method("is_alive") and _arpg_locked_target.call("is_alive") != true):
+				_arpg_locked_target = null
+		var rstick: Vector2 = Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
+		if rstick.length() >= InputDeviceManager.STICK_DEADZONE:
+			aim_dir = Vector3(rstick.x, 0.0, rstick.y).normalized()
+			aim_world_point = global_position + aim_dir * 6.0 + Vector3(0.0, 0.9, 0.0)
+		elif _arpg_locked_target != null and is_instance_valid(_arpg_locked_target):
+			var lt: Node3D = _arpg_locked_target as Node3D
+			var d_vec := Vector3(lt.global_position.x - global_position.x, 0.0, lt.global_position.z - global_position.z)
+			if d_vec.length_squared() > 0.0001:
+				aim_dir = d_vec.normalized()
+			aim_world_point = Vector3(lt.global_position.x, 0.9, lt.global_position.z)
+		else:
+			var auto_tgt: Node3D = _find_nearest_enemy_for_gamepad(10.0)
+			if auto_tgt != null:
+				var ad := Vector3(auto_tgt.global_position.x - global_position.x, 0.0, auto_tgt.global_position.z - global_position.z)
+				if ad.length_squared() > 0.0001:
+					aim_dir = ad.normalized()
+				aim_world_point = Vector3(auto_tgt.global_position.x, 0.9, auto_tgt.global_position.z)
+			else:
+				if move_dir.length_squared() > 0.001:
+					aim_dir = move_dir.normalized()
+				aim_world_point = global_position + aim_dir * 6.0 + Vector3(0.0, 0.9, 0.0)
+		GameEvents.hero_aim_updated.emit(aim_world_point, aim_dir)
+		return
+
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -1437,13 +1647,24 @@ func _on_status_removed(status_id: String) -> void:
 		_return_from_interrupt()
 
 
-func _on_dot_tick(_status_id: String, amount: float) -> void:
+func _on_dot_tick(status_id: String, amount: float) -> void:
 	if current_state == HeroState.DEAD or amount <= 0.0:
 		return
+	var effective_dot: float = minf(amount, absorb_shield + current_hp)
 	var hp_damage: float = _consume_absorb_shield(amount)
 	if hp_damage > 0.0:
 		current_hp = maxf(0.0, current_hp - hp_damage)
 		GameEvents.damage_number_requested.emit(hp_damage, global_position + Vector3(0.0, 1.85, 0.0), "dot")
+	if effective_dot > 0.0 and ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+		var src_u: String = "dot"
+		if is_instance_valid(status_manager):
+			var app: Dictionary = status_manager.get_status_applier(status_id)
+			var uid: String = str(app.get("unit_id", ""))
+			if not uid.is_empty():
+				src_u = uid
+		ArenaManager.stage_telemetry.record_hero_damage_taken(src_u, effective_dot)
+		if status_id == "bleed":
+			ArenaManager.stage_telemetry.record_bleed_damage(effective_dot)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
 	if current_hp <= 0.0:
 		_die()

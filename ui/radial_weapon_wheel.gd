@@ -23,11 +23,12 @@ const WEAPON_SECTORS: Array[Dictionary] = [
 ]
 
 const RTS_RESONANCE_SECTORS: Array[Dictionary] = [
-	{"id": "ally_spearman", "label": "槍兵共鳴", "cost": 40.0, "cap": 8},
-	{"id": "ally_archer",   "label": "弓兵共鳴", "cost": 40.0, "cap": 8},
-	{"id": "ally_shield",   "label": "盾兵共鳴", "cost": 60.0, "cap": 5},
-	{"id": "ally_cavalry",  "label": "騎兵共鳴", "cost": 60.0, "cap": 5},
-	{"id": "ally_assassin", "label": "刺客共鳴", "cost": 60.0, "cap": 5},
+	{"id": "ally_spearman",  "label": "槍兵",     "cost": 30.0, "cap": 5, "mode": "target",      "mode_icon": "◎"},
+	{"id": "ally_archer",    "label": "弓兵",     "cost": 30.0, "cap": 5, "mode": "zone",        "mode_icon": "◯"},
+	{"id": "ally_holy_mage", "label": "聖焰法師", "cost": 45.0, "cap": 5, "mode": "zone",        "mode_icon": "◯"},
+	{"id": "ally_shield",    "label": "盾兵",     "cost": 45.0, "cap": 5, "mode": "path_wall",   "mode_icon": "⟶"},
+	{"id": "ally_cavalry",   "label": "騎兵",     "cost": 45.0, "cap": 5, "mode": "path_charge", "mode_icon": "⟶"},
+	{"id": "ally_assassin",  "label": "刺客",     "cost": 45.0, "cap": 5, "mode": "target",      "mode_icon": "◎"},
 ]
 
 const RTS_COMMAND_SECTORS: Array[Dictionary] = [
@@ -105,7 +106,13 @@ func _get_sector_icon(index: int) -> Texture2D:
 	if wheel_mode == "rts_command":
 		return _rts_cmd_icons[index] if index >= 0 and index < _rts_cmd_icons.size() else null
 	if wheel_mode == "rts_resonance":
-		return _rts_res_icons[index] if index >= 0 and index < _rts_res_icons.size() else null
+		# 舊 5 格圖包索引對應：0槍 1弓 2盾 3騎 4刺；新 6 格順時針為 0槍 1弓 2聖焰法師(暫代程式紋章) 3盾 4騎 5刺
+		var pack_map: Array[int] = [0, 1, -1, 2, 3, 4]
+		if index >= 0 and index < pack_map.size():
+			var pi: int = pack_map[index]
+			if pi >= 0 and pi < _rts_res_icons.size():
+				return _rts_res_icons[pi]
+		return null
 	return _weapon_icons[index] if index >= 0 and index < _weapon_icons.size() else null
 
 
@@ -173,16 +180,13 @@ func compute_sector_at_mouse() -> int:
 
 
 func _get_gamepad_stick_vector() -> Vector2:
-	var pads: Array[int] = Input.get_connected_joypads()
-	if pads.is_empty():
-		return Vector2.ZERO
-	var dev: int = pads[0]
-	var r_vec := Vector2(Input.get_joy_axis(dev, JOY_AXIS_RIGHT_X), Input.get_joy_axis(dev, JOY_AXIS_RIGHT_Y))
-	if r_vec.length() >= GAMEPAD_STICK_DEADZONE:
-		return r_vec
-	var l_vec := Vector2(Input.get_joy_axis(dev, JOY_AXIS_LEFT_X), Input.get_joy_axis(dev, JOY_AXIS_LEFT_Y))
+	# Xbox v1.1 定案：RB + 左蘑菇頭選格（左搖桿優先，右搖桿備援）
+	var l_vec: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if l_vec.length() >= GAMEPAD_STICK_DEADZONE:
 		return l_vec
+	var r_vec: Vector2 = Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
+	if r_vec.length() >= GAMEPAD_STICK_DEADZONE:
+		return r_vec
 	return Vector2.ZERO
 
 
@@ -225,16 +229,22 @@ func _draw() -> void:
 		ring_color = Color(0.42, 1.0, 0.72, 0.92)
 		center_title = "命令"
 
-	# 背景外圓底盤（優先繪製正式輪盤貼圖，缺檔時自動降級純程式圓盤）
-	var base_tex: Texture2D = _tex_base_3 if wheel_mode == "rts_command" else _tex_base_5
-	var hl_tex: Texture2D = _tex_hl_3 if wheel_mode == "rts_command" else _tex_hl_5
+	# 背景外圓底盤（6 格共鳴輪盤採精確 60° 程式底盤；5 格武器與 3 格命令沿用正式輪盤貼圖）
+	var base_tex: Texture2D = null
+	var hl_tex: Texture2D = null
+	if wheel_mode == "rts_command":
+		base_tex = _tex_base_3
+		hl_tex = _tex_hl_3
+	elif wheel_mode == "weapon":
+		base_tex = _tex_base_5
+		hl_tex = _tex_hl_5
 	var base_sz: float = OUTER_RADIUS * 2.20
 	if base_tex != null:
 		draw_texture_rect(base_tex, Rect2(wheel_center - Vector2(base_sz, base_sz) * 0.5, Vector2(base_sz, base_sz)), false, Color(1.0, 1.0, 1.0, 0.94))
 	else:
-		draw_circle(wheel_center, OUTER_RADIUS, Color(0.07, 0.09, 0.13, 0.84))
+		draw_circle(wheel_center, OUTER_RADIUS, Color(0.07, 0.09, 0.14, 0.88))
 
-	# 繪製扇區高亮（正式扇形高亮貼圖以輪盤圓心為軸旋轉：扇區 0 基準 0° = 12 點鐘正上方，每格 +72° / +120°）
+	# 繪製扇區高亮（扇區 0 基準 -90° = 12 點鐘正上方，順時針每格 +step_deg）
 	for i in range(count):
 		var def: Dictionary = defs[i]
 		var start_deg: float = -90.0 - step_deg * 0.5 + float(i) * step_deg
@@ -259,9 +269,9 @@ func _draw() -> void:
 			else:
 				var fill_col: Color
 				if not enabled:
-					fill_col = Color(0.45, 0.18, 0.18, 0.36)
+					fill_col = Color(0.45, 0.16, 0.16, 0.36)
 				elif is_hovered:
-					fill_col = Color(0.32, 0.80, 0.98, 0.45) if wheel_mode == "rts_resonance" else (
+					fill_col = Color(0.32, 0.82, 1.0, 0.48) if wheel_mode == "rts_resonance" else (
 						Color(0.32, 0.92, 0.58, 0.45) if wheel_mode == "rts_command" else Color(0.95, 0.78, 0.28, 0.46)
 					)
 				else:
@@ -272,48 +282,97 @@ func _draw() -> void:
 			var rad: float = deg_to_rad(start_deg)
 			var p_in: Vector2 = wheel_center + Vector2(cos(rad), sin(rad)) * DEADZONE_RADIUS
 			var p_out: Vector2 = wheel_center + Vector2(cos(rad), sin(rad)) * OUTER_RADIUS
-			draw_line(p_in, p_out, Color(0.85, 0.88, 0.92, 0.45), 1.5, true)
+			draw_line(p_in, p_out, Color(0.82, 0.88, 0.95, 0.45), 1.5, true)
 
-	# 外框與中心 20px 死區圓
+	# 外框與中心死區圓（共鳴模式下略放大圓心區以便單行顯示「兵種  100%/+XX%/×0」）
+	var hub_r: float = 34.0 if wheel_mode == "rts_resonance" else DEADZONE_RADIUS
 	draw_arc(wheel_center, OUTER_RADIUS, 0.0, TAU, 48, ring_color, 2.2, true)
-	draw_circle(wheel_center, DEADZONE_RADIUS, Color(0.13, 0.15, 0.20, 0.94))
-	draw_arc(wheel_center, DEADZONE_RADIUS, 0.0, TAU, 24, ring_color, 1.5, true)
+	draw_circle(wheel_center, hub_r, Color(0.11, 0.13, 0.19, 0.96))
+	draw_arc(wheel_center, hub_r, 0.0, TAU, 32, ring_color, 1.6, true)
 
 	var font: Font = ThemeDB.fallback_font
-	var c_size: Vector2 = font.get_string_size(center_title, HORIZONTAL_ALIGNMENT_CENTER, -1, 10)
-	draw_string(font, wheel_center - Vector2(c_size.x * 0.5, -c_size.y * 0.25), center_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ring_color)
+	if wheel_mode == "rts_resonance":
+		# 圓心區僅於懸停／選中顯示一行：「槍兵  100%」/「槍兵  +10%..+40%」/「槍兵  ×0」
+		if hovered_sector >= 0 and hovered_sector < count:
+			var hdef: Dictionary = defs[hovered_sector]
+			var hcounts: Dictionary = wheel_context.get("alive_counts", {}) as Dictionary
+			var halive: int = int(hcounts.get(str(hdef.get("id", "")), 0))
+			var hname: String = str(hdef.get("label", ""))
+			var hstat: String = "×0" if halive <= 0 else ("100%" if halive == 1 else "+%d%%" % (mini(halive - 1, 4) * 10))
+			var hub_line: String = "%s  %s" % [hname, hstat]
+			var hcol: Color = Color(0.65, 0.65, 0.70, 0.85) if halive <= 0 else (Color(1.0, 0.90, 0.35, 1.0) if halive >= 5 else Color(0.88, 0.97, 1.0, 1.0))
+			var hsz: Vector2 = font.get_string_size(hub_line, HORIZONTAL_ALIGNMENT_CENTER, -1, 11)
+			draw_string(font, wheel_center - Vector2(hsz.x * 0.5, -hsz.y * 0.25), hub_line, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, hcol)
+		else:
+			var c_size: Vector2 = font.get_string_size(center_title, HORIZONTAL_ALIGNMENT_CENTER, -1, 11)
+			draw_string(font, wheel_center - Vector2(c_size.x * 0.5, -c_size.y * 0.25), center_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, ring_color)
+	else:
+		var c_size: Vector2 = font.get_string_size(center_title, HORIZONTAL_ALIGNMENT_CENTER, -1, 10)
+		draw_string(font, wheel_center - Vector2(c_size.x * 0.5, -c_size.y * 0.25), center_title, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, ring_color)
 
-	# 各扇區圖示與主副標籤
+	# 各扇區繪製
 	for i in range(count):
 		var def: Dictionary = defs[i]
 		var enabled: bool = _is_sector_enabled(def)
 		var mid_rad: float = deg_to_rad(-90.0 + float(i) * step_deg)
 		var icon_tex: Texture2D = _get_sector_icon(i)
-		var pos: Vector2 = wheel_center + Vector2(cos(mid_rad), sin(mid_rad)) * (LABEL_RADIUS if icon_tex != null else 76.0)
 
+		if wheel_mode == "rts_resonance":
+			# v5.1 極簡 4 元素：① 中央高對比兵種圖示 ② 右上 ×N 徽章（N>=5 亮金框） ③ 下方消耗數字 ④ 右下操作模式小圖示
+			var counts: Dictionary = wheel_context.get("alive_counts", {}) as Dictionary
+			var res_now: float = float(wheel_context.get("resonance", 0.0))
+			var alive: int = int(counts.get(str(def.get("id", "")), 0))
+			var cost: int = int(def.get("cost", 30))
+			var mode_icon: String = str(def.get("mode_icon", "◎"))
+			var cell_center: Vector2 = wheel_center + Vector2(cos(mid_rad), sin(mid_rad)) * 82.0
+
+			# ① 中央高對比兵種圖示（聖焰法師暫以高對比雙環火焰紋章代替）
+			var isz: float = 36.0 if i == hovered_sector else 32.0
+			var imod: Color = Color(0.42, 0.44, 0.48, 0.55) if alive <= 0 else (
+				Color(0.68, 0.68, 0.72, 0.80) if res_now < float(cost) else (Color(1.16, 1.12, 0.96, 1.0) if i == hovered_sector else Color.WHITE)
+			)
+			if icon_tex != null:
+				draw_texture_rect(icon_tex, Rect2(cell_center - Vector2(isz, isz) * 0.5, Vector2(isz, isz)), false, imod)
+			else:
+				var flame_col: Color = Color(0.55, 0.56, 0.60, 0.65) if alive <= 0 else Color(0.42, 0.95, 1.0, 0.96)
+				draw_circle(cell_center, 14.0, Color(0.10, 0.16, 0.24, 0.90))
+				draw_arc(cell_center, 14.0, 0.0, TAU, 20, flame_col, 2.2, true)
+				var ftxt: String = "焰"
+				var fsz: Vector2 = font.get_string_size(ftxt, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
+				draw_string(font, cell_center - Vector2(fsz.x * 0.5, -fsz.y * 0.28), ftxt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.90, 0.35, 1.0) if alive > 0 else flame_col)
+
+			# ② 右上 ×N 徽章（N >= 5 亮金框，N == 0 灰暗 ×0）
+			var badge_pos: Vector2 = cell_center + Vector2(18.0, -16.0)
+			var badge_txt: String = "×%d" % alive
+			var badge_rect := Rect2(badge_pos - Vector2(14.0, 9.0), Vector2(28.0, 17.0))
+			var badge_bg: Color = Color(0.14, 0.14, 0.17, 0.92) if alive <= 0 else (Color(0.28, 0.20, 0.05, 0.95) if alive >= 5 else Color(0.10, 0.18, 0.26, 0.92))
+			var badge_border: Color = Color(0.42, 0.44, 0.48, 0.65) if alive <= 0 else (Color(1.0, 0.86, 0.25, 1.0) if alive >= 5 else Color(0.55, 0.85, 0.98, 0.80))
+			draw_rect(badge_rect, badge_bg, true)
+			draw_rect(badge_rect, badge_border, false, 1.8 if alive >= 5 else 1.1)
+			var bsz: Vector2 = font.get_string_size(badge_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 10)
+			draw_string(font, badge_pos - Vector2(bsz.x * 0.5, -bsz.y * 0.28), badge_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.58, 0.58, 0.62, 0.85) if alive <= 0 else (Color(1.0, 0.94, 0.45, 1.0) if alive >= 5 else Color(0.92, 0.97, 1.0, 1.0)))
+
+			# ③ 下方消耗數字（共鳴不足轉紅鎖死）
+			var cost_txt: String = "%d" % cost
+			var cost_col: Color = Color(1.0, 0.32, 0.32, 0.98) if res_now < float(cost) else (Color(0.52, 0.54, 0.58, 0.72) if alive <= 0 else Color(0.95, 0.96, 1.0, 0.96))
+			var csz: Vector2 = font.get_string_size(cost_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
+			draw_string(font, cell_center + Vector2(-csz.x * 0.5, 25.0), cost_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, cost_col)
+
+			# ④ 右下操作模式小圖示（◎ / ◯ / ⟶）
+			var mcol: Color = Color(0.50, 0.52, 0.56, 0.65) if alive <= 0 else Color(0.65, 0.95, 1.0, 0.95)
+			draw_string(font, cell_center + Vector2(13.0, 24.0), mode_icon, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, mcol)
+			continue
+
+		var pos: Vector2 = wheel_center + Vector2(cos(mid_rad), sin(mid_rad)) * (LABEL_RADIUS if icon_tex != null else 76.0)
 		if icon_tex != null:
 			var icon_pos: Vector2 = wheel_center + Vector2(cos(mid_rad), sin(mid_rad)) * ICON_RADIUS
 			var isz: float = 40.0 if i == hovered_sector else 34.0
-			var imod: Color = Color(0.45, 0.45, 0.50, 0.65) if not enabled else (Color(1.15, 1.12, 0.95, 1.0) if i == hovered_sector else Color(1.0, 1.0, 1.0, 0.95))
+			var imod: Color = Color(0.45, 0.45, 0.50, 0.65) if not enabled else (Color(1.15, 1.12, 0.95, 1.0) if i == hovered_sector else Color.WHITE)
 			draw_texture_rect(icon_tex, Rect2(icon_pos - Vector2(isz, isz) * 0.5, Vector2(isz, isz)), false, imod)
 
 		var main_txt: String = str(def.get("label", ""))
 		var sub_txt: String = str(def.get("sub", ""))
-		if wheel_mode == "rts_resonance":
-			var counts: Dictionary = wheel_context.get("alive_counts", {}) as Dictionary
-			var alive: int = int(counts.get(str(def.get("id", "")), 0))
-			var cost: int = int(def.get("cost", 40))
-			var cap: int = int(def.get("cap", 5))
-			sub_txt = "耗%d | 存%d/%d" % [cost, alive, cap]
-
-		var main_col: Color
-		if not enabled:
-			main_col = Color(0.55, 0.56, 0.60, 0.72)
-		elif i == hovered_sector:
-			main_col = Color(1.0, 0.97, 0.72, 1.0)
-		else:
-			main_col = Color(0.92, 0.95, 1.0, 0.95)
-
+		var main_col: Color = Color(0.55, 0.56, 0.60, 0.72) if not enabled else (Color(1.0, 0.97, 0.72, 1.0) if i == hovered_sector else Color(0.92, 0.95, 1.0, 0.95))
 		var main_sz: Vector2 = font.get_string_size(main_txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 		draw_string(font, pos - Vector2(main_sz.x * 0.5, 2.0), main_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, main_col)
 

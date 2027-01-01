@@ -271,8 +271,32 @@ static func get_minion_sprite_frames(minion_id: String) -> SpriteFrames:
 	_add_strip(sf, &"skill_shield_bash", "%s/skill_shield_bash.png" % base, 6, 11.0, false)
 	_add_strip(sf, &"skill_shield_raise", "%s/skill_shield_raise.png" % base, 6, 10.0, false)
 	_add_strip(sf, &"skill_heal", "%s/skill_heal.png" % base, 6, 10.0, false)
+	# 補載近衛 leap_slam（5 幀散圖）與教士 cast_aura（4 幀散圖）專屬動作
+	if minion_id == "scepter_guardian":
+		_add_frame_sequence(sf, &"leap_slam", base, "leap_slam", 5, 11.0, false)
+	elif minion_id == "scepter_cleric":
+		_add_frame_sequence(sf, &"cast_aura", base, "cast_aura", 4, 10.0, false)
 	_cache[cache_key] = sf
 	return sf
+
+
+static func _add_frame_sequence(sf: SpriteFrames, anim_name: StringName, base_dir: String, prefix: String, count: int, fps: float, loop: bool) -> void:
+	var loaded: Array[Texture2D] = []
+	for i in range(1, count + 1):
+		var p: String = "%s/%s_%02d.png" % [base_dir, prefix, i]
+		if ResourceLoader.exists(p):
+			var t: Texture2D = load(p) as Texture2D
+			if t != null:
+				loaded.append(t)
+	if loaded.is_empty():
+		return
+	if sf.has_animation(anim_name):
+		sf.remove_animation(anim_name)
+	sf.add_animation(anim_name)
+	sf.set_animation_speed(anim_name, fps)
+	sf.set_animation_loop(anim_name, loop)
+	for tex in loaded:
+		sf.add_frame(anim_name, tex)
 
 
 static func get_sprite_frames(mode: String) -> SpriteFrames:
@@ -320,6 +344,10 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 		_add_strip(sf, &"p2_slime_spray", "%s/p2_slime_spray.png" % bbase, 6, 10.0, false)
 		_add_strip(sf, &"p2_devour", "%s/p2_devour.png" % bbase, 6, 8.0, true)
 		_add_strip(sf, &"p2_attack", "%s/p2_attack.png" % bbase, 6, 11.0, false)
+		_add_strip(sf, &"p2_slam", "%s/p2_slam.png" % bbase, 6, 10.0, false)
+		_add_strip(sf, &"p2_throw", "%s/p2_throw.png" % bbase, 6, 10.0, false)
+		_add_strip(sf, &"p2_leap", "%s/p2_leap.png" % bbase, 6, 10.0, false)
+		_add_strip(sf, &"p2_roar", "%s/p2_roar.png" % bbase, 6, 10.0, false)
 		_add_strip(sf, &"die", "%s/die.png" % bbase, 6, 8.0, false)
 		# 相容別名：供通用呼叫 fallback
 		_add_strip(sf, &"idle", "%s/p1_idle.png" % bbase, 6, 8.0, true)

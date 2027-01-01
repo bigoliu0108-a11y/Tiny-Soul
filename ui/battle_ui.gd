@@ -60,6 +60,8 @@ var _potion_stiff_bar: ProgressBar
 var _mode_badge_panel: PanelContainer
 var _mode_badge_icon: TextureRect
 var _mode_badge_label: Label
+var _rts_targeting_panel: PanelContainer = null
+var _rts_targeting_label: Label = null
 var _skill_slot_panels: Array[PanelContainer] = []
 var _skill_slot_icons: Array[TextureRect] = []
 var _skill_slot_labels: Array[Label] = []
@@ -132,7 +134,15 @@ var _mode_buttons: Dictionary = {}
 var _dummy_section: Control = null
 var _moba_section: Control = null
 var _boss_section: Control = null
+var _gauntlet_section: Control = null
 var _formation_section: Control = null
+var _gauntlet_stage_opt: OptionButton = null
+var _gauntlet_status_label: Label = null
+var _gauntlet_csv_label: Label = null
+var _gauntlet_points_label: Label = null
+var _gauntlet_ignore_death_chk: CheckBox = null
+var _gauntlet_p2_delay_sb: SpinBox = null
+var _gauntlet_ally_sbs: Dictionary = {}
 var _moba_wave_label: Label = null
 var _moba_cap_label: Label = null
 var _moba_pause_btn: Button = null
@@ -193,7 +203,10 @@ func _connect_signals() -> void:
 	GameEvents.mode_changed.connect(func(is_rts: bool, _ts: float) -> void:
 		_is_rts_mode = is_rts
 		_update_mode_badge()
+		if not is_rts and is_instance_valid(_rts_targeting_panel):
+			_rts_targeting_panel.visible = false
 	)
+	GameEvents.rts_resonance_targeting_changed.connect(_on_rts_resonance_targeting_changed)
 	GameEvents.battle_started.connect(func(_enemy_total: int) -> void: _banner_panel.visible = false)
 	GameEvents.battle_cleared.connect(func() -> void: _banner_panel.visible = false)
 	GameEvents.victory_triggered.connect(func() -> void:
@@ -214,6 +227,8 @@ func _connect_signals() -> void:
 	ArenaManager.moba_wave_updated.connect(_on_moba_wave_updated)
 	ArenaManager.boss_mode_wave_updated.connect(_on_boss_mode_wave_updated)
 	ArenaManager.boss_mode_summary_ready.connect(_on_boss_mode_summary_ready)
+	ArenaManager.gauntlet_stage_updated.connect(_on_gauntlet_stage_updated)
+	ArenaManager.gauntlet_csv_written.connect(_on_gauntlet_csv_written)
 
 
 func _sync_from_hero_if_ready() -> void:
@@ -250,6 +265,7 @@ func _build_ui() -> void:
 
 	_build_bottom_left_vitals()
 	_build_bottom_center_weapons()
+	_build_bottom_rts_targeting_bar()
 	_build_top_right_resonance()
 	_build_top_center_boss_bar()
 	_build_center_banner()
@@ -451,6 +467,51 @@ func _build_bottom_left_vitals() -> void:
 
 
 ## 2. 底部中央：武器專屬狀態 + 0～4 固定橫列
+func _build_bottom_rts_targeting_bar() -> void:
+	_rts_targeting_panel = PanelContainer.new()
+	_rts_targeting_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_rts_targeting_panel.offset_left = -330.0
+	_rts_targeting_panel.offset_top = -128.0
+	_rts_targeting_panel.offset_right = 330.0
+	_rts_targeting_panel.offset_bottom = -92.0
+	_rts_targeting_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rts_targeting_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.14, 0.22, 0.92), Color(0.98, 0.84, 0.28, 0.95), 6))
+	_rts_targeting_panel.visible = false
+	add_child(_rts_targeting_panel)
+
+	_rts_targeting_label = Label.new()
+	_rts_targeting_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rts_targeting_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_rts_targeting_label.add_theme_font_size_override("font_size", 14)
+	_rts_targeting_label.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82, 1.0))
+	_rts_targeting_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rts_targeting_panel.add_child(_rts_targeting_label)
+
+
+func _on_rts_resonance_targeting_changed(active: bool, info: Dictionary) -> void:
+	if not is_instance_valid(_rts_targeting_panel) or not is_instance_valid(_rts_targeting_label):
+		return
+	_rts_targeting_panel.visible = active
+	if not active:
+		return
+	var skill_name: String = str(info.get("label", ""))
+	var stage_txt: String = str(info.get("stage_text", ""))
+	var k_ok: String = InputDeviceManager.get_action_hint("rts_confirm")
+	var k_cancel: String = InputDeviceManager.get_action_hint("rts_cancel")
+	if bool(info.get("is_magic", false)):
+		_rts_targeting_label.text = "%s  |  %s  |  [%s]確認  [%s]取消" % [
+			skill_name, stage_txt, k_ok, k_cancel
+		]
+		return
+	var alive_n: int = int(info.get("alive_n", 0))
+	var bonus_pct: int = mini(maxi(alive_n - 1, 0), 4) * 10
+	var bonus_txt: String = "×%d (+%d%%)" % [alive_n, bonus_pct] if bonus_pct > 0 else "×%d (100%%)" % alive_n
+	var cost: int = int(info.get("cost", 30))
+	_rts_targeting_label.text = "%s  %s  |  耗%d  |  %s  |  [%s]確認  [%s]取消" % [
+		skill_name, bonus_txt, cost, stage_txt, k_ok, k_cancel
+	]
+
+
 func _build_bottom_center_weapons() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -830,10 +891,11 @@ func _build_top_left_sandbox_panel() -> void:
 
 	_mode_buttons.clear()
 	var mode_defs: Array[Dictionary] = [
+		{"mode": int(ArenaManager.TestMode.GAUNTLET),  "label": "10關闖關"},
 		{"mode": int(ArenaManager.TestMode.DUMMY),     "label": "木頭人"},
 		{"mode": int(ArenaManager.TestMode.MOBA),      "label": "MOBA"},
 		{"mode": int(ArenaManager.TestMode.BOSS),      "label": "首領"},
-		{"mode": int(ArenaManager.TestMode.FORMATION), "label": "陣列配置"},
+		{"mode": int(ArenaManager.TestMode.FORMATION), "label": "陣列"},
 	]
 	for md in mode_defs:
 		var m_val: int = int(md["mode"])
@@ -880,6 +942,10 @@ func _build_top_left_sandbox_panel() -> void:
 	# --- 模式 3：首領模式（WL6）控制區 ---
 	_boss_section = _build_boss_mode_section()
 	body.add_child(_boss_section)
+
+	# --- 模式 4：Demo 10 關測試闖關模式控制區 ---
+	_gauntlet_section = _build_gauntlet_mode_section()
+	body.add_child(_gauntlet_section)
 
 	# --- 模式 3：陣列配置模式控制區（保留原有自走棋單點放置 + 12 兵種三列配置） ---
 	var formation_box := VBoxContainer.new()
@@ -1239,6 +1305,184 @@ func _build_boss_mode_section() -> Control:
 	return box
 
 
+func _build_gauntlet_mode_section() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	box.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var hdr := Label.new()
+	hdr.text = "【Demo 10 關測試闖關＋CSV Telemetry v1.1】"
+	hdr.add_theme_font_size_override("font_size", 11)
+	hdr.modulate = Color(1.0, 0.86, 0.36, 1.0)
+	box.add_child(hdr)
+
+	var stage_row := HBoxContainer.new()
+	stage_row.add_theme_constant_override("separation", 4)
+	box.add_child(stage_row)
+
+	_gauntlet_stage_opt = OptionButton.new()
+	_gauntlet_stage_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gauntlet_stage_opt.focus_mode = Control.FOCUS_NONE
+	_gauntlet_stage_opt.add_theme_font_size_override("font_size", 11)
+	for st_def in ArenaManager.GAUNTLET_STAGES:
+		_gauntlet_stage_opt.add_item(str(st_def["title"]), int(st_def["stage"]))
+	_gauntlet_stage_opt.item_selected.connect(func(idx: int) -> void:
+		var st_num: int = _gauntlet_stage_opt.get_item_id(idx)
+		_sync_gauntlet_lineup_spinboxes_from_stage(st_num)
+		ArenaManager.start_gauntlet_stage(st_num, {}, false)
+	)
+	stage_row.add_child(_gauntlet_stage_opt)
+
+	var retry_btn := Button.new()
+	retry_btn.text = "重試本關"
+	retry_btn.focus_mode = Control.FOCUS_NONE
+	retry_btn.add_theme_font_size_override("font_size", 11)
+	retry_btn.modulate = Color(0.60, 0.95, 0.72, 1.0)
+	retry_btn.pressed.connect(func() -> void: ArenaManager.retry_gauntlet_stage())
+	stage_row.add_child(retry_btn)
+
+	_gauntlet_status_label = Label.new()
+	_gauntlet_status_label.text = "第 1 關｜等待開始"
+	_gauntlet_status_label.add_theme_font_size_override("font_size", 11)
+	_gauntlet_status_label.modulate = Color(0.75, 0.96, 1.0, 1.0)
+	box.add_child(_gauntlet_status_label)
+
+	var dbg_row := HBoxContainer.new()
+	dbg_row.add_theme_constant_override("separation", 6)
+	box.add_child(dbg_row)
+
+	_gauntlet_ignore_death_chk = CheckBox.new()
+	_gauntlet_ignore_death_chk.text = "主角陣亡不判負"
+	_gauntlet_ignore_death_chk.focus_mode = Control.FOCUS_NONE
+	_gauntlet_ignore_death_chk.button_pressed = ArenaManager.ignore_hero_death
+	_gauntlet_ignore_death_chk.add_theme_font_size_override("font_size", 10)
+	_gauntlet_ignore_death_chk.toggled.connect(func(on: bool) -> void: ArenaManager.set_ignore_hero_death(on))
+	dbg_row.add_child(_gauntlet_ignore_death_chk)
+
+	var p2_lbl := Label.new()
+	p2_lbl.text = "P2延遲(s):"
+	p2_lbl.add_theme_font_size_override("font_size", 10)
+	dbg_row.add_child(p2_lbl)
+
+	_gauntlet_p2_delay_sb = SpinBox.new()
+	_gauntlet_p2_delay_sb.min_value = 0.0
+	_gauntlet_p2_delay_sb.max_value = 20.0
+	_gauntlet_p2_delay_sb.step = 0.5
+	_gauntlet_p2_delay_sb.value = ArenaManager.p2_reinforce_delay_sec
+	_gauntlet_p2_delay_sb.custom_minimum_size = Vector2(62.0, 22.0)
+	_gauntlet_p2_delay_sb.value_changed.connect(func(v: float) -> void: ArenaManager.set_p2_reinforce_delay(v))
+	dbg_row.add_child(_gauntlet_p2_delay_sb)
+
+	_gauntlet_points_label = Label.new()
+	_gauntlet_points_label.text = "我方陣容微調（槍/弓 1點、特種 3點）｜0 點"
+	_gauntlet_points_label.add_theme_font_size_override("font_size", 10)
+	_gauntlet_points_label.modulate = Color(0.92, 0.90, 0.72, 1.0)
+	box.add_child(_gauntlet_points_label)
+
+	var g_grid := GridContainer.new()
+	g_grid.columns = 3
+	g_grid.add_theme_constant_override("h_separation", 4)
+	g_grid.add_theme_constant_override("v_separation", 2)
+	box.add_child(g_grid)
+
+	_gauntlet_ally_sbs.clear()
+	var g_units: Array[Array] = [
+		["ally_spearman", "槍(1)"], ["ally_archer", "弓(1)"], ["ally_shield", "盾(3)"],
+		["ally_cavalry", "騎(3)"], ["ally_assassin", "刺(3)"], ["ally_holy_mage", "法(3)"],
+	]
+	for pair in g_units:
+		var uid: String = str(pair[0])
+		var h := HBoxContainer.new()
+		var l := Label.new()
+		l.text = str(pair[1])
+		l.add_theme_font_size_override("font_size", 10)
+		h.add_child(l)
+		var sb := SpinBox.new()
+		sb.min_value = 0
+		sb.max_value = 15
+		sb.step = 1
+		sb.custom_minimum_size = Vector2(52.0, 20.0)
+		sb.value_changed.connect(func(_v: float) -> void: _update_gauntlet_points_label())
+		h.add_child(sb)
+		g_grid.add_child(h)
+		_gauntlet_ally_sbs[uid] = sb
+
+	var apply_row := HBoxContainer.new()
+	apply_row.add_theme_constant_override("separation", 6)
+	box.add_child(apply_row)
+
+	var apply_btn := Button.new()
+	apply_btn.text = "套用自訂陣容開戰"
+	apply_btn.focus_mode = Control.FOCUS_NONE
+	apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	apply_btn.add_theme_font_size_override("font_size", 10)
+	apply_btn.pressed.connect(func() -> void:
+		var custom: Dictionary = _collect_gauntlet_spinboxes()
+		ArenaManager.set_gauntlet_custom_ally_counts(custom)
+		ArenaManager.start_gauntlet_stage(ArenaManager.current_gauntlet_stage, custom, true)
+	)
+	apply_row.add_child(apply_btn)
+
+	var def_btn := Button.new()
+	def_btn.text = "還原預設"
+	def_btn.focus_mode = Control.FOCUS_NONE
+	def_btn.add_theme_font_size_override("font_size", 10)
+	def_btn.pressed.connect(func() -> void:
+		ArenaManager.reset_gauntlet_default_lineup()
+		_sync_gauntlet_lineup_spinboxes_from_stage(ArenaManager.current_gauntlet_stage)
+		ArenaManager.start_gauntlet_stage(ArenaManager.current_gauntlet_stage, {}, false)
+	)
+	apply_row.add_child(def_btn)
+
+	_gauntlet_csv_label = Label.new()
+	_gauntlet_csv_label.text = "CSV: user://arena_logs/（結算後自動寫出）"
+	_gauntlet_csv_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gauntlet_csv_label.add_theme_font_size_override("font_size", 9)
+	_gauntlet_csv_label.modulate = Color(0.75, 0.85, 0.92, 0.88)
+	box.add_child(_gauntlet_csv_label)
+
+	_sync_gauntlet_lineup_spinboxes_from_stage(1)
+	return box
+
+
+func _collect_gauntlet_spinboxes() -> Dictionary:
+	var out: Dictionary = {}
+	for uid in _gauntlet_ally_sbs.keys():
+		var sb: SpinBox = _gauntlet_ally_sbs[uid] as SpinBox
+		var n: int = int(sb.value)
+		if n > 0:
+			out[uid] = n
+	return out
+
+
+func _sync_gauntlet_lineup_spinboxes_from_stage(stage_num: int) -> void:
+	var def_ally: Dictionary = ArenaManager.get_gauntlet_stage_def(stage_num).get("ally", {}) as Dictionary
+	for uid in _gauntlet_ally_sbs.keys():
+		var sb: SpinBox = _gauntlet_ally_sbs[uid] as SpinBox
+		sb.set_value_no_signal(float(int(def_ally.get(uid, 0))))
+	_update_gauntlet_points_label()
+
+
+func _update_gauntlet_points_label() -> void:
+	if _gauntlet_points_label == null:
+		return
+	var cur: Dictionary = _collect_gauntlet_spinboxes()
+	var pts: int = ArenaManager.compute_gauntlet_points(cur)
+	_gauntlet_points_label.text = "我方陣容微調（槍/弓 1點、特種 3點）｜目前 %d 點" % pts
+
+
+func _on_gauntlet_stage_updated(stage_num: int, status_text: String) -> void:
+	if _gauntlet_stage_opt != null and _gauntlet_stage_opt.selected != stage_num - 1:
+		_gauntlet_stage_opt.select(clampi(stage_num - 1, 0, _gauntlet_stage_opt.item_count - 1))
+	if _gauntlet_status_label != null:
+		_gauntlet_status_label.text = status_text
+
+
+func _on_gauntlet_csv_written(csv_path: String) -> void:
+	if _gauntlet_csv_label != null:
+		_gauntlet_csv_label.text = "CSV 已寫出: %s" % csv_path
+
+
 func _refresh_test_mode_ui(mode: int) -> void:
 	if _dummy_section != null:
 		_dummy_section.visible = (mode == int(ArenaManager.TestMode.DUMMY))
@@ -1246,6 +1490,8 @@ func _refresh_test_mode_ui(mode: int) -> void:
 		_moba_section.visible = (mode == int(ArenaManager.TestMode.MOBA))
 	if _boss_section != null:
 		_boss_section.visible = (mode == int(ArenaManager.TestMode.BOSS))
+	if _gauntlet_section != null:
+		_gauntlet_section.visible = (mode == int(ArenaManager.TestMode.GAUNTLET))
 	if _formation_section != null:
 		_formation_section.visible = (mode == int(ArenaManager.TestMode.FORMATION))
 	for m_key in _mode_buttons.keys():
@@ -1374,20 +1620,29 @@ func _refresh_hero_vitals() -> void:
 			var s: String = sm.get_active_status_summary()
 			status_str = "無" if s == "None" else s
 
+	var k_c: String = InputDeviceManager.get_action_hint("support_action")
+	var k_f: String = InputDeviceManager.get_action_hint("switch_wheel")
+	var k_ok: String = InputDeviceManager.get_action_hint("rts_confirm")
 	_stun_bar.modulate = Color(1.4, 1.2, 0.5, 1.0) if (is_stunned and fmod(_stun_flash_accum, 0.24) < 0.12) else Color.WHITE
-	_potion_label.text = "[C] 命令轉盤" if _is_rts_mode else "[C] 藥劑 %d/%d" % [_potions, _max_potions]
+	_potion_label.text = "[%s] 命令轉盤" % k_c if _is_rts_mode else "[%s] 藥劑 %d/%d" % [k_c, _potions, _max_potions]
 	_potion_stiff_bar.value = 0.0 if _is_rts_mode else stiff_val
 	_refresh_skill_slots(hero)
-	_hero_status_label.text = "狀態: %s  |  [F]%s" % [status_str, "共鳴轉盤" if _is_rts_mode else "切武器"]
+	if _is_rts_mode:
+		_hero_status_label.text = "RTS: [%s]集火/拆石 | [%s]共鳴 | [%s]命令" % [k_ok, k_f, k_c]
+	else:
+		_hero_status_label.text = "狀態: %s  |  [%s]切武器" % [status_str, k_f]
+	_update_mode_badge()
 
 
 func _update_mode_badge() -> void:
 	if _mode_badge_panel == null or _mode_badge_label == null:
 		return
+	var k_rts: String = InputDeviceManager.get_action_hint("toggle_rts")
+	var dev_tag: String = " [手把]" if InputDeviceManager.is_gamepad else ""
 	if _is_rts_mode:
 		if _mode_badge_icon != null:
 			_mode_badge_icon.texture = _load_ui_tex("res://assets/ui/skills/icon_mode_rts.png")
-		_mode_badge_label.text = "[Shift] RTS 0.1x"
+		_mode_badge_label.text = "[%s] RTS 0.1x%s" % [k_rts, dev_tag]
 		_mode_badge_label.modulate = Color(0.55, 0.96, 1.0, 1.0)
 		var sb := _make_panel_style(Color(0.08, 0.22, 0.28, 0.95), Color(0.35, 0.90, 1.0, 0.95), 4)
 		sb.content_margin_top = 2
@@ -1399,7 +1654,7 @@ func _update_mode_badge() -> void:
 		if _mode_badge_icon != null:
 			_mode_badge_icon.texture = _load_ui_tex("res://assets/ui/skills/icon_mode_arpg.png")
 		var arpg_pct: int = int(round(ArenaManager.debug_time_scale * 20.0)) * 5
-		_mode_badge_label.text = "[Shift] ARPG %.2fx" % (float(arpg_pct) / 100.0)
+		_mode_badge_label.text = "[%s] ARPG %.2fx%s" % [k_rts, float(arpg_pct) / 100.0, dev_tag]
 		_mode_badge_label.modulate = Color(1.0, 0.90, 0.55, 1.0)
 		var sb := _make_panel_style(Color(0.22, 0.16, 0.08, 0.90), Color(0.95, 0.78, 0.30, 0.80), 4)
 		sb.content_margin_top = 2
@@ -1609,16 +1864,47 @@ func _get_skill_strip_path(wid: int) -> String:
 
 
 func _refresh_skill_slots(hero: Node) -> void:
-	var keys: Array[String] = ["Q", "E", "R"]
+	var keys: Array[String] = [
+		InputDeviceManager.get_action_hint("skill_1"),
+		InputDeviceManager.get_action_hint("skill_2"),
+		InputDeviceManager.get_action_hint("skill_3"),
+	]
 	if _potion_icon != null:
 		_potion_icon.visible = (not _is_rts_mode) and (_potion_icon.texture != null)
 	if _is_rts_mode:
+		var m_keys: Array[String] = [
+			InputDeviceManager.get_action_hint("magic_1"),
+			InputDeviceManager.get_action_hint("magic_2"),
+			InputDeviceManager.get_action_hint("magic_3"),
+		]
+		var m_slots: Array = []
+		if is_instance_valid(hero):
+			var rts_ctrl: Variant = hero.get("_rts_controller")
+			if rts_ctrl != null and is_instance_valid(rts_ctrl) and rts_ctrl.has_method("get_magic_slot_status"):
+				m_slots = rts_ctrl.call("get_magic_slot_status") as Array
 		for i in range(mini(3, _skill_slot_panels.size())):
 			if i < _skill_slot_icons.size():
 				_skill_slot_icons[i].visible = false
-			_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.15, 0.18, 0.72), Color(0.45, 0.48, 0.52, 0.45), 4))
-			_skill_slot_labels[i].text = "[%s] 魔法%d\n預留 --s" % [keys[i], i + 1]
-			_skill_slot_labels[i].modulate = Color(0.62, 0.65, 0.70, 0.85)
+			if i < m_slots.size():
+				var mi: Dictionary = m_slots[i] as Dictionary
+				var mname: String = str(mi.get("name", "魔法%d" % (i + 1)))
+				var mrem: float = float(mi.get("remaining", 0.0))
+				var mtgt: bool = bool(mi.get("targeting", false))
+				var st_txt: String = "瞄準中" if mtgt else ("%.1fs" % mrem if mrem > 0.05 else "就緒")
+				_skill_slot_labels[i].text = "[%s] %s\n%s" % [m_keys[i], mname, st_txt]
+				if mtgt:
+					_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.18, 0.28, 0.36, 0.96), Color(0.45, 0.92, 1.0, 1.0), 4))
+					_skill_slot_labels[i].modulate = Color(0.75, 0.98, 1.0, 1.0)
+				elif mrem > 0.05:
+					_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.12, 0.12, 0.15, 0.84), Color(0.42, 0.44, 0.50, 0.52), 4))
+					_skill_slot_labels[i].modulate = Color(0.72, 0.74, 0.80, 0.88)
+				else:
+					_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.10, 0.20, 0.28, 0.94), Color(0.38, 0.82, 1.0, 0.88), 4))
+					_skill_slot_labels[i].modulate = Color(0.94, 0.98, 1.0, 1.0)
+			else:
+				_skill_slot_panels[i].add_theme_stylebox_override("panel", _make_panel_style(Color(0.14, 0.15, 0.18, 0.72), Color(0.45, 0.48, 0.52, 0.45), 4))
+				_skill_slot_labels[i].text = "[%s] 魔法%d\n就緒" % [m_keys[i], i + 1]
+				_skill_slot_labels[i].modulate = Color(0.85, 0.92, 1.0, 0.92)
 		return
 
 	var strip_path: String = _get_skill_strip_path(_current_weapon_id)
@@ -1633,7 +1919,7 @@ func _refresh_skill_slots(hero: Node) -> void:
 			_skill_slot_icons[i].visible = ico_tex != null
 		if i < slots.size():
 			var info: Dictionary = slots[i] as Dictionary
-			var k: String = str(info.get("key", keys[i]))
+			var k: String = keys[i] if InputDeviceManager.is_gamepad else str(info.get("key", keys[i]))
 			var sname: String = str(info.get("name", ""))
 			var rem: float = float(info.get("remaining", 0.0))
 			var hi: bool = bool(info.get("highlighted", false))
