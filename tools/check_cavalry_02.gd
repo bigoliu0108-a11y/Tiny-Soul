@@ -51,15 +51,15 @@ func _run_all() -> void:
 
 	# 1. 基礎數值與陣營鏡像檢查
 	var cav_res: Resource = load("res://resources/units/ally_cavalry.tres")
-	_check(absf(float(cav_res.get("max_hp")) - 550.0) < 0.1, "Base max_hp == 550.0 (got %.1f)" % float(cav_res.get("max_hp")))
+	_check(absf(float(cav_res.get("max_hp")) - 620.0) < 0.1, "Base max_hp == 620.0 (CAVALRY-02 step 5) (got %.1f)" % float(cav_res.get("max_hp")))
 	_check(bool(cav_res.get("is_tank")) == false, "Base is_tank == false")
-	_check(absf(float(cav_res.get("move_speed")) - 4.5) < 0.01, "Base move_speed == 4.5 (got %.2f)" % float(cav_res.get("move_speed")))
+	_check(absf(float(cav_res.get("move_speed")) - 4.8) < 0.01, "Base move_speed == 4.8 (CAVALRY-02 step 5) (got %.2f)" % float(cav_res.get("move_speed")))
 	_check(absf(float(cav_res.get("base_damage")) - 16.0) < 0.1, "Base base_damage == 16.0 (got %.1f)" % float(cav_res.get("base_damage")))
 
 	var ally_cav: Node3D = _spawn("res://resources/units/ally_cavalry.tres", Vector3(-6.0, 0.0, 0.0), "ally")
 	var enemy_cav: Node3D = _spawn("res://resources/units/ally_cavalry.tres", Vector3(6.0, 0.0, 4.0), "enemy")
 	await _pframes(2)
-	_check(str(enemy_cav.get("data").get("faction")) == "enemy" and absf(float(enemy_cav.get("data").get("max_hp")) - 550.0) < 0.1, "enemy_human_cavalry mirrors ally_cavalry stats")
+	_check(str(enemy_cav.get("data").get("faction")) == "enemy" and absf(float(enemy_cav.get("data").get("max_hp")) - 620.0) < 0.1, "enemy_human_cavalry mirrors ally_cavalry stats")
 
 	# 2. SpriteFrames 動畫與素材檢查
 	var anim_sp: AnimatedSprite3D = ally_cav.get("_anim_sprite") as AnimatedSprite3D
@@ -223,8 +223,9 @@ func _run_all() -> void:
 	await _pframes(15)
 	sm.call("apply_status", "slow", 3.0, 0.0, 0.5, false)
 	sm.call("apply_status", "corrupt_mire", 3.0, 0.0, 0.35, false)
-	_check(absf(float(sm.call("get_move_speed_multiplier")) - 1.50) < 0.05, "Breakthrough +50%% speed & slow_immune active (mult=%.2f)" % float(sm.call("get_move_speed_multiplier")))
-	_check(bool(ally_cav.call("_is_mire_locked")) == true, "slow_immune does NOT unlock corrupt_mire movement skill lock")
+	_check(absf(float(sm.call("get_move_speed_multiplier")) - 0.75) < 0.05, "CAVALRY-02: breakthrough +50%% speed with mire 50%% slow => 0.75 (mult=%.2f)" % float(sm.call("get_move_speed_multiplier")))
+	_check(bool(ally_cav.call("_is_mire_locked")) == false, "CAVALRY-02: cavalry is NOT locked by corrupt_mire")
+	sm.call("remove_status", "corrupt_mire") if sm.has_method("remove_status") else null
 	m1.queue_free()
 	m2.queue_free()
 
@@ -232,6 +233,125 @@ func _run_all() -> void:
 	ally_cav.global_position = Vector3(14.0, 0.0, 0.0)
 	ally_cav.call("_cavalry_charge_substep_move", Vector3(1.0, 0.0, 0.0), 6.0, 2.5, 2.0, 2.2)
 	_check(bool(_am.call("is_inside_arena_oval", ally_cav.global_position, 0.30)), "Wall clamp prevented high-speed charge from exiting arena oval (pos=%s)" % str(ally_cav.global_position))
+
+
+	# 10. CAVALRY-02 新規則
+	ally_cav.set("_counter_stagger_timer", 0.0)
+	ally_cav.set("_hurt_timer", 0.0)
+	var smc: Node = ally_cav.get("status_manager")
+	for sid in ["corrupt_mire", "slow_immune", "stun", "cavalry_haste"]:
+		if smc.has_method("remove_status"):
+			smc.call("remove_status", sid)
+	await _pframes(2)
+
+	# 10a 泥沼：騎兵緩速 50%，其他單位維持 -40% 且封鎖
+	smc.call("apply_corrupt_mire", 3.0, false, false, false, 0.30)
+	_check(absf(float(smc.call("get_move_speed_multiplier")) - 0.50) < 0.02, "CAVALRY-02 mire slows cavalry by 50%% (mult=%.2f)" % float(smc.call("get_move_speed_multiplier")))
+	_check(bool(ally_cav.call("_is_mire_locked")) == false, "CAVALRY-02 mire does not lock cavalry")
+	var cds2: Dictionary = ally_cav.get("_skill_cooldowns")
+	cds2["charge"] = 0.0
+	ally_cav.set("_active_action_name", "")
+	ally_cav.set("_cav_charge_phase", "")
+	var mire_tgt: Node3D = _spawn("res://resources/units/ally_archer.tres", ally_cav.global_position + Vector3(4.0, 0.0, 0.0), "enemy")
+	mire_tgt.set("is_dummy_passive", true)
+	await _pframes(1)
+	var started: bool = bool(ally_cav.call("_try_gap_closer_skill", mire_tgt, 4.0))
+	_check(started and str(ally_cav.get("_active_action_name")) == "charge", "CAVALRY-02 cavalry can start charge while in mire")
+	ally_cav.call("_cancel_current_action")
+	smc.call("remove_status", "corrupt_mire") if smc.has_method("remove_status") else null
+	var sp_other: Node3D = _spawn("res://resources/units/ally_spearman.tres", Vector3(-6.0, 0.0, 5.0), "ally")
+	await _pframes(1)
+	var smo: Node = sp_other.get("status_manager")
+	smo.call("apply_corrupt_mire", 3.0, false, false, false, 0.30)
+	_check(absf(float(smo.call("get_move_speed_multiplier")) - 0.60) < 0.02 and bool(sp_other.call("_is_mire_locked")) == true, "Other units keep mire -40%% slow and movement-skill lock (mult=%.2f)" % float(smo.call("get_move_speed_multiplier")))
+	sp_other.queue_free()
+	mire_tgt.queue_free()
+	await _pframes(2)
+
+	# 10b 去程霸體：一般直擊與輕硬直不打斷 leg1；PARRY 與硬控仍打斷；回程無霸體
+	ally_cav.global_position = Vector3(-6.0, 0.0, 0.0)
+	var hitter: Node3D = _spawn("res://resources/units/ally_spearman.tres", Vector3(-4.0, 0.0, 0.0), "enemy")
+	hitter.set("is_dummy_passive", true)
+	await _pframes(1)
+	ally_cav.call("_start_cavalry_v2_charge", hitter)
+	ally_cav.set("_cav_charge_phase", "leg1")
+	_check(bool(ally_cav.call("_is_cavalry_out_leg_super_armor")) == true, "Out leg (leg1) has super armor")
+	var hp_before: float = float(ally_cav.get("current_hp"))
+	var pk = dp_cls.create(hitter, "enemy", 0, 20.0, 1.0, true, 0.0)
+	ally_cav.call("receive_damage", pk)
+	await _pframes(2)
+	_check(str(ally_cav.get("_cav_charge_phase")) == "leg1", "Normal hit does not cancel out leg (phase=%s)" % str(ally_cav.get("_cav_charge_phase")))
+	_check(float(ally_cav.get("current_hp")) < hp_before, "Normal hit still deals damage during out-leg super armor")
+	ally_cav.call("apply_light_stagger", 0.5)
+	await _pframes(2)
+	_check(str(ally_cav.get("_cav_charge_phase")) == "leg1", "Light stagger (shield M3 stagger_non_player) does not cancel out leg")
+	ally_cav.call("on_counter_interrupted", "parry")
+	_check(str(ally_cav.get("_cav_charge_phase")).is_empty(), "PARRY still cancels out leg")
+	ally_cav.set("_counter_stagger_timer", 0.0)
+	await _pframes(2)
+
+	ally_cav.call("_start_cavalry_v2_charge", hitter)
+	ally_cav.set("_cav_charge_phase", "leg1")
+	smc.call("apply_status", "stun", 1.0, 0.0, 1.0, false)
+	await _pframes(2)
+	_check(str(ally_cav.get("_cav_charge_phase")).is_empty(), "Hard CC (stun) still cancels out leg")
+	smc.call("remove_status", "stun") if smc.has_method("remove_status") else null
+	ally_cav.set("_hurt_timer", 0.0)
+	await _pframes(3)
+
+	ally_cav.call("_start_cavalry_v2_charge", hitter)
+	ally_cav.set("_cav_charge_phase", "leg2")
+	_check(bool(ally_cav.call("_is_cavalry_out_leg_super_armor")) == false, "Return leg (leg2) has no super armor")
+	var pk2 = dp_cls.create(hitter, "enemy", 0, 20.0, 1.0, true, 0.0)
+	ally_cav.call("receive_damage", pk2)
+	await _pframes(2)
+	_check(str(ally_cav.get("_cav_charge_phase")).is_empty(), "Normal hit cancels return leg (no super armor)")
+	ally_cav.set("_hurt_timer", 0.0)
+	hitter.queue_free()
+	await _pframes(3)
+
+	# 10c 對遠程倍率 3.5、近戰 2.5
+	ally_cav.global_position = Vector3(-6.0, 0.0, 0.0)
+	var r_arch: Node3D = _spawn("res://resources/units/ally_archer.tres", Vector3(-5.2, 0.0, 0.0), "enemy")
+	var m_spear: Node3D = _spawn("res://resources/units/ally_spearman.tres", Vector3(-6.0, 0.0, 0.8), "enemy")
+	r_arch.set("is_dummy_passive", true)
+	m_spear.set("is_dummy_passive", true)
+	await _pframes(1)
+	ally_cav.set("_action_dir", Vector3(1.0, 0.0, 0.0))
+	ally_cav.set("_charge_hit_targets", [])
+	var ra_hp: float = float(r_arch.get("current_hp"))
+	var ms_hp: float = float(m_spear.get("current_hp"))
+	ally_cav.call("_deliver_cavalry_v2_charge_hits", 2.5, 2.0, 2.2)
+	var ra_d: float = ra_hp - float(r_arch.get("current_hp"))
+	var ms_d: float = ms_hp - float(m_spear.get("current_hp"))
+	var base_dmg: float = float(ally_cav.call("_get_effective_damage"))
+	print("  [INFO] ranged dmg=%.1f melee dmg=%.1f base=%.1f" % [ra_d, ms_d, base_dmg])
+	_check(ra_d > 0.0 and ms_d > 0.0 and absf(ra_d / ms_d - 3.5 / 2.5) < 0.08, "Charge vs ranged uses 3.5x while melee uses 2.5x (ratio %.2f)" % (ra_d / maxf(0.01, ms_d)))
+	r_arch.queue_free()
+	m_spear.queue_free()
+	ally_cav.call("_cancel_current_action")
+	await _pframes(2)
+
+	# 10d 去程路線：舉盾正面擋路時改走斜線；盾未舉或無盾時維持原方向
+	ally_cav.global_position = Vector3(-4.0, 0.0, 0.0)
+	var rsh: Node3D = _spawn("res://resources/units/ally_shield.tres", Vector3(0.0, 0.0, 0.0), "enemy")
+	var rarch: Node3D = _spawn("res://resources/units/ally_archer.tres", Vector3(3.0, 0.0, 3.2), "enemy")
+	rsh.set("is_dummy_passive", true)
+	rarch.set("is_dummy_passive", true)
+	rsh.set("_facing_dir", Vector3(-1.0, 0.0, 0.0))
+	await _pframes(1)
+	var d_noguard: Vector3 = ally_cav.call("_pick_cavalry_out_dir", Vector3(1.0, 0.0, 0.0))
+	_check(d_noguard.dot(Vector3(1.0, 0.0, 0.0)) > 0.999, "Shield not raised: out direction unchanged")
+	rsh.set("_shield_v2_guard_active", true)
+	var d_guard: Vector3 = ally_cav.call("_pick_cavalry_out_dir", Vector3(1.0, 0.0, 0.0))
+	var shields_arr: Array[Node3D] = [rsh]
+	var still_front: bool = bool(ally_cav.call("_cavalry_line_hits_shield_front", d_guard, 8.0, 1.2, shields_arr))
+	print("  [INFO] guarded out dir=%s angle=%.1f" % [str(d_guard), rad_to_deg(Vector3(1.0, 0.0, 0.0).angle_to(d_guard))])
+	_check(d_guard.dot(Vector3(1.0, 0.0, 0.0)) < 0.999 and not still_front, "Raised shield front on path: out direction reroutes off the shield front")
+	_check(d_guard.z > 0.0, "Rerouted line leans toward the archer side")
+	rsh.queue_free()
+	rarch.queue_free()
+	await _pframes(2)
 
 	# 9. CSV v1.1 輸出驗證（7 欄位）
 	var csv_path: String = str(_am.stage_telemetry.call("finalize_and_write", "victory", 1, 0))
