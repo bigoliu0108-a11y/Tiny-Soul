@@ -132,7 +132,7 @@ const ATTACK_FRAME_TABLE: Dictionary = {
 		"snap_speed": 1.60, "vfx_type": "slash", "counterable": true,
 	},
 	"enemy_lancer__skill_stab_spike_burst": {
-		"hold_frame": 0, "hold_sec": 0.38, "hit_frame": 1, "active_frames": [1, 2, 3, 4],
+		"hold_frame": 4, "hold_sec": 0.14, "hit_frame": 6, "active_frames": [5, 6, 7],
 		"snap_speed": 1.50, "vfx_type": "slash", "counterable": true,
 	},
 	"enemy_mage__skill_corrupt_burst": {
@@ -180,8 +180,8 @@ const ATTACK_FRAME_TABLE: Dictionary = {
 		"snap_speed": 1.40, "vfx_type": "none", "counterable": false,
 	},
 	"ally_assassin__skill_ambush": {
-		"hold_frame": 1, "hold_sec": 0.22, "hit_frame": 3, "active_frames": [3],
-		"snap_speed": 1.80, "vfx_type": "slash", "counterable": false,
+		"hold_frame": 1, "hold_sec": 0.22, "hit_frame": 6, "active_frames": [6, 7],
+		"snap_speed": 1.80, "vfx_type": "none", "counterable": false,
 	},
 	"ally_assassin__skill_shadowstep": {
 		"hold_frame": 1, "hold_sec": 0.20, "hit_frame": 2, "active_frames": [2],
@@ -320,7 +320,12 @@ const VFX_SHEET_SPECS: Dictionary = {
 	# 敵方可格擋黃色揮砍 / 不可格擋紅色揮砍（優先讀取 enemy_attack 專檔，未匯入前以 juice 揮砍弧精準分色）
 	"vfx_enemy_slash_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_slash_yellow_1x4.png", "fallback_path": "res://assets/vfx/juice/vfx_smear_slash_arc_gold_1x4.png", "frames": 4, "fps": 20.0, "pixel_size": 0.0095, "additive": true, "tint": Color(1.30, 1.12, 0.22, 1.0)},
 	"vfx_enemy_slash_red": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_slash_red_1x4.png", "fallback_path": "res://assets/vfx/juice/vfx_smear_slash_arc_white_cyan_1x4.png", "frames": 4, "fps": 20.0, "pixel_size": 0.0110, "additive": true, "tint": Color(1.40, 0.20, 0.18, 1.0)},
-	"vfx_enemy_timing_ring_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_timing_ring_yellow_1x6.png", "frames": 6, "fps": 18.0, "pixel_size": 0.0125, "additive": true},
+	"vfx_enemy_timing_ring_yellow": {"path": "res://assets/vfx/specials/vfx_timing_ring_yellow_3phase_1x10.png", "fallback_path": "res://assets/vfx/enemy_attack/vfx_enemy_timing_ring_yellow_1x6.png", "frames": 10, "fps": 20.0, "pixel_size": 0.00625, "additive": true},
+	# ART-SP-P0-WIRE：待玩法實作之特種兵新招特效預先登記
+	"vfx_telegraph_line_red_3phase": {"path": "res://assets/vfx/specials/vfx_telegraph_line_red_3phase_1x10.png", "frames": 10, "fps": 20.0, "pixel_size": 0.0080, "additive": true},
+	"vfx_cavalry_sweep_arc_gold": {"path": "res://assets/vfx/specials/vfx_cavalry_sweep_arc_gold_1x10.png", "frames": 10, "fps": 24.0, "pixel_size": 0.0110, "additive": true},
+	"vfx_assassin_spin_ring_gold": {"path": "res://assets/vfx/specials/vfx_assassin_spin_ring_gold_1x10.png", "frames": 10, "fps": 24.0, "pixel_size": 0.0110, "additive": true},
+	"vfx_lancer_ground_spike_erupt": {"path": "res://assets/vfx/specials/vfx_lancer_ground_spike_erupt_1x12.png", "frames": 12, "fps": 20.0, "pixel_size": 0.0110, "additive": false},
 	"vfx_boss_slam_arc_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_boss_slam_arc_yellow_1x5.png", "frames": 5, "fps": 16.0, "pixel_size": 0.0165, "additive": true},
 	"vfx_boss_slam_heavy_red": {"path": "res://assets/vfx/enemy_attack/vfx_boss_slam_heavy_red_1x6.png", "frames": 6, "fps": 16.0, "pixel_size": 0.0185, "additive": true},
 	"vfx_enemy_plant_whip_yellow": {"path": "res://assets/vfx/enemy_attack/vfx_enemy_plant_whip_yellow_1x5.png", "frames": 5, "fps": 18.0, "pixel_size": 0.0110, "additive": true},
@@ -1194,14 +1199,18 @@ func spawn_parry_timing_ring(
 	if host == null or not is_instance_valid(host):
 		return null
 	var real_dur: float = clampf(game_lead_sec / maxf(Engine.time_scale, 0.1), 0.14, 1.5)
-	var ring_path: String = "res://assets/vfx/enemy_attack/vfx_enemy_timing_ring_yellow_1x6.png"
+	var ring_path: String = "res://assets/vfx/specials/vfx_timing_ring_yellow_3phase_1x10.png"
+	var ring_frames: int = 10
+	if not ResourceLoader.exists(ring_path):
+		ring_path = "res://assets/vfx/enemy_attack/vfx_enemy_timing_ring_yellow_1x6.png"
+		ring_frames = 6
 	if ResourceLoader.exists(ring_path):
 		var tex: Texture2D = load(ring_path) as Texture2D
 		if tex != null:
 			var sp := Sprite3D.new()
 			sp.name = "ParryTimingRingSprite"
 			sp.texture = tex
-			sp.hframes = 6
+			sp.hframes = ring_frames
 			sp.vframes = 1
 			sp.frame = 0
 			sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -1211,7 +1220,7 @@ func spawn_parry_timing_ring(
 			sp.no_depth_test = true
 			sp.render_priority = 54
 			sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			var cell_w: float = maxf(1.0, float(tex.get_width()) / 6.0)
+			var cell_w: float = maxf(1.0, float(tex.get_width()) / float(ring_frames))
 			sp.pixel_size = (start_radius * 2.0) / cell_w
 			# 黃色版保留原圖色澤，紅色版同圖染紅
 			var is_red_tint: bool = col.r > 0.75 and col.g < 0.45
@@ -1221,8 +1230,8 @@ func spawn_parry_timing_ring(
 			_vfx_anims.append({
 				"kind": "sprite_sheet",
 				"node": sp,
-				"frames": 6,
-				"fps": 6.0 / real_dur,
+				"frames": ring_frames,
+				"fps": float(ring_frames) / real_dur,
 				"loop": false,
 				"elapsed": 0.0,
 				"duration": real_dur,

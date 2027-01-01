@@ -337,6 +337,72 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 			for ms in mage_specs:
 				if ResourceLoader.exists(str(ms[1])):
 					_add_strip(sf, ms[0] as StringName, str(ms[1]), int(ms[2]), float(ms[3]), bool(ms[4]))
+
+		# ART-SP-P0-WIRE：特種兵 P0 三批 512x320 技能序列幀（逐格時長精準對齊既有判定點）
+		match resolved:
+			"ally_shield":
+				# ART-SP-10: M2 270° 三連擊（判定 1.50/2.05/2.60s，總長 4.10s，命中 f7/f10/f13）
+				_add_strip_timed(sf, &"skill_cleave_270", "%s/skill_cleave_270_1x18.png" % base, 18, PackedFloat32Array([
+					0.255, 0.255, 0.255, 0.255, 0.15, 0.15, 0.18,
+					0.185, 0.185, 0.18, 0.185, 0.185, 0.18, 0.185, 0.185,
+					0.377, 0.377, 0.377
+				]), false)
+				# ART-SP-11: M3 重擊（判定 2.00s，總長 3.50s，命中 f6）
+				_add_strip_timed(sf, &"skill_heavy_slam", "%s/skill_heavy_slam_1x14.png" % base, 14, PackedFloat32Array([
+					0.25, 0.25, 0.25, 0.25, 0.50, 0.50,
+					0.15, 0.15, 0.15,
+					0.21, 0.21, 0.21, 0.21, 0.21
+				]), false)
+			"enemy_shield":
+				# ART-SP-72: M2 270° 三連擊（腐化盾舊規格判定 2.00/2.55/3.10s，總長 4.60s，命中 f7/f10/f13）
+				_add_strip_timed(sf, &"skill_cleave_270", "%s/skill_cleave_270_1x18.png" % base, 18, PackedFloat32Array([
+					0.33, 0.33, 0.33, 0.33, 0.25, 0.25, 0.18,
+					0.185, 0.185, 0.18, 0.185, 0.185, 0.18, 0.185, 0.185,
+					0.377, 0.377, 0.377
+				]), false)
+				# ART-SP-73: M3 重擊（腐化盾舊規格判定 2.50s，總長 4.00s，manifest hit_frame=7）
+				_add_strip_timed(sf, &"skill_heavy_slam", "%s/skill_heavy_slam_1x14.png" % base, 14, PackedFloat32Array([
+					0.35, 0.35, 0.35, 0.35, 0.49, 0.49, 0.12,
+					0.18, 0.18,
+					0.228, 0.228, 0.228, 0.228, 0.228
+				]), false)
+				# ART-SP-75: 腐化衝鋒 shield_slam（前搖 0.30s f0-3 + 衝刺 0.528s f4-9 + 撞擊 f10-13）
+				_add_strip_timed(sf, &"skill_shield_slam", "%s/skill_shield_slam_1x14.png" % base, 14, PackedFloat32Array([
+					0.075, 0.075, 0.075, 0.075,
+					0.088, 0.088, 0.088, 0.088, 0.088, 0.088,
+					0.06, 0.06, 0.06, 0.06
+				]), false)
+			"enemy_wolf":
+				# ART-SP-115/116/117: 狼撲三段（前搖 0.50s / 滯空 16fps loop / 落地 20fps）
+				_add_strip_timed(sf, &"skill_pounce_windup", "%s/skill_pounce_windup_1x6.png" % base, 6, PackedFloat32Array([
+					0.07, 0.07, 0.07, 0.07, 0.15, 0.07
+				]), false)
+				_add_strip(sf, &"skill_pounce_air", "%s/skill_pounce_air_1x4.png" % base, 4, 16.0, true)
+				_add_strip(sf, &"skill_pounce_land", "%s/skill_pounce_land_1x8.png" % base, 8, 20.0, false)
+			"ally_cavalry":
+				# ART-SP-29: 騎槍衝鋒（前搖 0.30s f0-4 + 衝刺 0.54s f5-10 + 收勢 f11-14）
+				_add_strip_timed(sf, &"skill_charge", "%s/skill_charge_v2_1x15.png" % base, 15, PackedFloat32Array([
+					0.06, 0.06, 0.06, 0.06, 0.06,
+					0.09, 0.09, 0.09, 0.09, 0.09, 0.09,
+					0.04, 0.04, 0.04, 0.04
+				]), false)
+				# ART-SP-26 / ART-SP-27: 素材入庫註冊，待騎兵重做玩法實作
+				_add_strip(sf, &"skill_lance_thrust", "%s/skill_lance_thrust_1x8.png" % base, 8, 20.0, false)
+				_add_strip(sf, &"skill_sweep", "%s/skill_sweep_1x12.png" % base, 12, 18.0, false)
+			"ally_assassin":
+				# ART-SP-45: 影襲背刺（12f @ 20fps，取代舊 6 幀 skill_ambush）
+				_add_strip(sf, &"skill_ambush", "%s/skill_ambush_1x12.png" % base, 12, 20.0, false)
+				# ART-SP-43 / ART-SP-44: 素材入庫註冊，待刺客重做玩法實作
+				_add_strip(sf, &"skill_twin_slash", "%s/skill_twin_slash_1x10.png" % base, 10, 22.0, false)
+				_add_strip(sf, &"skill_cross_slash", "%s/skill_cross_slash_1x12.png" % base, 12, 20.0, false)
+			"ally_holy_mage":
+				# ART-SP-57: 聖焰光束引導（15f @ 14fps，中段 f5-10 循環由 _tick_holy_flame_beam 控制）
+				_add_strip(sf, &"skill_beam_cast", "%s/skill_beam_cast_1x15.png" % base, 15, 14.0, false)
+			"enemy_lancer":
+				# ART-SP-87: 貫穿尖刺（12f @ 18fps，取代舊 6 幀 skill_stab_spike_burst）
+				_add_strip(sf, &"skill_stab_spike_burst", "%s/skill_stab_spike_burst_1x12.png" % base, 12, 18.0, false)
+				# ART-SP-88: 素材入庫註冊，待腐化刺兵 M3 玩法實作
+				_add_strip(sf, &"skill_ground_spikes", "%s/skill_ground_spikes_1x12.png" % base, 12, 16.0, false)
 		_cache[resolved] = sf
 		return sf
 
@@ -465,6 +531,8 @@ static func _add_strip(
 		count = maxi(1, roundi(float(tex.get_width()) / float(tex.get_height())))
 	if count <= 0:
 		return
+	if sf.has_animation(anim_name):
+		sf.remove_animation(anim_name)
 	sf.add_animation(anim_name)
 	sf.set_animation_speed(anim_name, fps)
 	sf.set_animation_loop(anim_name, loop)
@@ -475,3 +543,31 @@ static func _add_strip(
 		atlas.atlas = tex
 		atlas.region = Rect2(fw * float(i), 0.0, fw, fh)
 		sf.add_frame(anim_name, atlas)
+
+
+static func _add_strip_timed(
+	sf: SpriteFrames,
+	anim_name: StringName,
+	tex_path: String,
+	frame_count: int,
+	frame_durations: PackedFloat32Array,
+	loop: bool
+) -> void:
+	if not ResourceLoader.exists(tex_path) or frame_count <= 0:
+		return
+	var tex: Texture2D = load(tex_path) as Texture2D
+	if tex == null:
+		return
+	if sf.has_animation(anim_name):
+		sf.remove_animation(anim_name)
+	sf.add_animation(anim_name)
+	sf.set_animation_speed(anim_name, 1.0)
+	sf.set_animation_loop(anim_name, loop)
+	var fw: float = float(tex.get_width()) / float(frame_count)
+	var fh: float = float(tex.get_height())
+	for i in range(frame_count):
+		var atlas := AtlasTexture.new()
+		atlas.atlas = tex
+		atlas.region = Rect2(fw * float(i), 0.0, fw, fh)
+		var dur: float = frame_durations[i] if i < frame_durations.size() else 0.06
+		sf.add_frame(anim_name, atlas, maxf(0.01, dur))

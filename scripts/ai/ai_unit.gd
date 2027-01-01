@@ -124,7 +124,9 @@ var _charge_hit_targets: Array = []
 var _charge_dist_remaining: float = 0.0
 var _charge_speed_damp: float = 1.0
 var _charge_max_hits: int = -1
-var _charge_indicator: MeshInstance3D = null
+var _charge_indicator: Node3D = null
+var _charge_indicator_sprite: Sprite3D = null
+var _charge_indicator_t: float = 0.0
 var _multi_hit_remaining: int = 0
 
 ## 腐化狼專屬「指定飛撲（wolf_pounce）」狀態（前搖霸體＋起跳鎖點＋跨排躍撲＋2.0m AOE＋流血/僵直/緩速）
@@ -160,8 +162,7 @@ var _beam_tick_interval: float = 0.40
 var _beam_target: Variant = null
 var _beam_dir: Vector3 = Vector3.RIGHT
 var _beam_root: Node3D = null
-var _beam_outer_mat: StandardMaterial3D = null
-var _beam_core_mat: StandardMaterial3D = null
+var _beam_sprites: Array[Sprite3D] = []
 
 ## 腐化盾兵小範圍腐化光環（預設 3/sec，不累暈，附暗紫色地面圈圈）
 var _has_corrupt_aura: bool = false
@@ -1893,29 +1894,50 @@ func _start_assassin_ambush(target: Variant) -> bool:
 func _spawn_shadow_blink_trail(from_pos: Vector3, to_pos: Vector3) -> void:
 	if get_parent() == null:
 		return
-	var p0: Vector3 = Vector3(from_pos.x, 0.85, from_pos.z)
-	var p1: Vector3 = Vector3(to_pos.x, 0.85, to_pos.z)
+	var p0: Vector3 = Vector3(from_pos.x, 0.75, from_pos.z)
+	var p1: Vector3 = Vector3(to_pos.x, 0.75, to_pos.z)
 	var diff: Vector3 = p1 - p0
 	var length: float = diff.length()
+	var dir: Vector3 = diff.normalized() if length > 0.01 else _facing_dir
+	# ART-SP-48：刺客瞬移起點與落點煙霧（256px, 10f @ 22fps）
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/vfx_assassin_shadowstep_puff_1x10.png", p0, 10, 22.0, 0.0095, dir)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/vfx_assassin_shadowstep_puff_1x10.png", p1, 10, 22.0, 0.0095, dir)
 	if length < 0.15:
 		return
-	var mi := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.28, 0.10, length)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.45, 0.90, 1.0, 0.75)
-	box.material = mat
-	mi.mesh = box
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	get_parent().add_child(mi)
-	mi.add_to_group("arena_transient_fx")
-	mi.global_position = (p0 + p1) * 0.5
-	mi.look_at(p1, Vector3.UP)
-	var tw := mi.create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.24)
-	tw.tween_callback(mi.queue_free)
+	# ART-SP-49：刺客瞬移軌跡殘影 Sprite（256px, 8f @ 20fps，取代純色 BoxMesh）
+	var tex: Texture2D = load("res://assets/vfx/specials/vfx_assassin_blink_trail_1x8.png") as Texture2D
+	if tex == null:
+		return
+	var holder := Node3D.new()
+	holder.add_to_group("arena_transient_fx")
+	get_parent().add_child(holder)
+	holder.global_position = (p0 + p1) * 0.5
+	holder.rotation.y = atan2(dir.x, dir.z)
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.hframes = 8
+	sp.vframes = 1
+	sp.frame = 0
+	sp.axis = Vector3.AXIS_Y
+	sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	sp.shaded = false
+	sp.transparent = true
+	sp.double_sided = true
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.render_priority = 42
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fw: float = maxf(1.0, float(tex.get_width()) / 8.0)
+	sp.pixel_size = 1.0 / fw
+	# 貼圖朝 +X，旋轉 -90° 對齊 holder +Z，並沿 X 軸拉長至 length
+	sp.rotation.y = -PI * 0.5
+	sp.scale = Vector3(length, 1.0, 1.15)
+	holder.add_child(sp)
+	var tw := holder.create_tween()
+	tw.tween_method(func(f: float) -> void:
+		if is_instance_valid(sp):
+			sp.frame = clampi(int(f), 0, 7)
+	, 0.0, 7.99, 0.40)
+	tw.tween_callback(holder.queue_free)
 
 
 func _start_melee_skill(act_name: String, target: Node3D, dur: float, mult: float, stun_m: float, kb: float) -> void:
@@ -2020,35 +2042,40 @@ func _start_holy_flame_beam(target: Node3D) -> void:
 func _build_holy_flame_beam_vfx() -> void:
 	if _beam_root != null and is_instance_valid(_beam_root):
 		_beam_root.queue_free()
+	_beam_sprites.clear()
 	_beam_root = Node3D.new()
-	_beam_root.position = Vector3(0.0, 0.85, 0.0)
+	_beam_root.position = Vector3(0.0, 0.52, 0.0)
 	add_child(_beam_root)
 
-	var outer := MeshInstance3D.new()
-	var obox := BoxMesh.new()
-	obox.size = Vector3(_beam_half_width * 1.45, 0.55, _beam_range)
-	_beam_outer_mat = StandardMaterial3D.new()
-	_beam_outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_beam_outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_beam_outer_mat.albedo_color = Color(0.28, 0.86, 1.0, 0.44)
-	obox.material = _beam_outer_mat
-	outer.mesh = obox
-	outer.position = Vector3(0.0, 0.0, _beam_range * 0.5)
-	outer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_beam_root.add_child(outer)
-
-	var core := MeshInstance3D.new()
-	var cbox := BoxMesh.new()
-	cbox.size = Vector3(_beam_half_width * 0.55, 0.30, _beam_range)
-	_beam_core_mat = StandardMaterial3D.new()
-	_beam_core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_beam_core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_beam_core_mat.albedo_color = Color(1.0, 0.94, 0.56, 0.88)
-	cbox.material = _beam_core_mat
-	core.mesh = cbox
-	core.position = Vector3(0.0, 0.04, _beam_range * 0.5)
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_beam_root.add_child(core)
+	# ART-SP-61：聖焰法師光束本體 Sprite 序列幀（256px, 10f @ 16fps 循環，取代純色 BoxMesh）
+	var tex: Texture2D = load("res://assets/vfx/specials/minion_holy_mage_flame_beam_loop_1x10.png") as Texture2D
+	if tex != null:
+		var fw: float = maxf(1.0, float(tex.get_width()) / 10.0)
+		var start_z: float = 0.70
+		var usable_len: float = maxf(1.0, _beam_range - start_z)
+		var seg_count: int = maxi(1, int(ceil(usable_len / 2.2)))
+		var seg_len: float = usable_len / float(seg_count)
+		var beam_w: float = maxf(1.2, _beam_half_width * 2.1)
+		for i in range(seg_count):
+			var sp := Sprite3D.new()
+			sp.texture = tex
+			sp.hframes = 10
+			sp.vframes = 1
+			sp.frame = i % 10
+			sp.axis = Vector3.AXIS_Y
+			sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			sp.shaded = false
+			sp.transparent = true
+			sp.double_sided = true
+			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			sp.render_priority = 40
+			sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			sp.pixel_size = 1.0 / fw
+			sp.rotation.y = -PI * 0.5
+			sp.scale = Vector3(seg_len * 1.12, 1.0, beam_w)
+			sp.position = Vector3(0.0, 0.0, start_z + (float(i) + 0.5) * seg_len)
+			_beam_root.add_child(sp)
+			_beam_sprites.append(sp)
 
 	_beam_root.rotation.y = atan2(_beam_dir.x, _beam_dir.z)
 
@@ -2056,11 +2083,10 @@ func _build_holy_flame_beam_vfx() -> void:
 func _clear_holy_flame_beam() -> void:
 	_beam_channel_active = false
 	_beam_target = null
+	_beam_sprites.clear()
 	if _beam_root != null and is_instance_valid(_beam_root):
 		_beam_root.queue_free()
 	_beam_root = null
-	_beam_outer_mat = null
-	_beam_core_mat = null
 
 
 func _tick_holy_flame_beam(delta: float) -> void:
@@ -2085,11 +2111,15 @@ func _tick_holy_flame_beam(delta: float) -> void:
 
 	if _beam_root != null and is_instance_valid(_beam_root):
 		_beam_root.rotation.y = atan2(_beam_dir.x, _beam_dir.z)
-		var pulse: float = 0.5 + 0.5 * sin(_beam_elapsed * 22.0)
-		if _beam_outer_mat != null:
-			_beam_outer_mat.albedo_color = Color(0.28, 0.86, 1.0, 0.36 + 0.16 * pulse)
-		if _beam_core_mat != null:
-			_beam_core_mat.albedo_color = Color(1.0, 0.94, 0.56, 0.78 + 0.18 * pulse)
+		var base_f: int = int(_beam_elapsed * 16.0) % 10
+		for i in range(_beam_sprites.size()):
+			var bsp: Sprite3D = _beam_sprites[i]
+			if is_instance_valid(bsp):
+				bsp.frame = (base_f + i) % 10
+	# ART-SP-57：skill_beam_cast 15f 三段控制（聚焰 f0-4 → 引導循環 f5-10 → 最後 0.30s 收招 f11-14）
+	if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_beam_cast":
+		if _beam_elapsed < _beam_duration - 0.30 and _anim_sprite.frame >= 11:
+			_anim_sprite.frame = 5
 
 	while _beam_tick_acc >= _beam_tick_interval:
 		_beam_tick_acc -= _beam_tick_interval
@@ -2146,26 +2176,45 @@ func _apply_holy_flame_beam_hits() -> void:
 
 func _spawn_charge_indicator(dist: float) -> void:
 	_clear_charge_indicator()
-	var mi := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.55, 0.04, dist)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.32, 0.78, 1.0, 0.35) if data.faction == "ally" else Color(0.95, 0.26, 0.42, 0.38)
-	box.material = mat
-	mi.mesh = box
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	mi.position = _action_dir * (dist * 0.5) + Vector3(0.0, 0.06, 0.0)
-	mi.rotation.y = atan2(_action_dir.x, _action_dir.z)
-	_charge_indicator = mi
+	# ART-SP-32：騎兵衝鋒路線預警 Sprite（256px, 10f @ 20fps，取代純色藍色 BoxMesh）
+	var tex: Texture2D = load("res://assets/vfx/specials/vfx_cavalry_charge_lane_blue_1x10.png") as Texture2D
+	if tex == null:
+		return
+	var holder := Node3D.new()
+	add_child(holder)
+	holder.position = _action_dir * (dist * 0.5) + Vector3(0.0, 0.07, 0.0)
+	holder.rotation.y = atan2(_action_dir.x, _action_dir.z)
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.hframes = 10
+	sp.vframes = 1
+	sp.frame = 0
+	sp.axis = Vector3.AXIS_Y
+	sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	sp.shaded = false
+	sp.transparent = true
+	sp.double_sided = true
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.render_priority = 12
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fw: float = maxf(1.0, float(tex.get_width()) / 10.0)
+	sp.pixel_size = 1.0 / fw
+	sp.rotation.y = -PI * 0.5
+	sp.scale = Vector3(dist, 1.0, 1.25)
+	if data.faction != "ally":
+		sp.modulate = Color(1.35, 0.35, 0.45, 0.92)
+	holder.add_child(sp)
+	_charge_indicator = holder
+	_charge_indicator_sprite = sp
+	_charge_indicator_t = 0.0
 
 
 func _clear_charge_indicator() -> void:
 	if _charge_indicator != null and is_instance_valid(_charge_indicator):
 		_charge_indicator.queue_free()
 	_charge_indicator = null
+	_charge_indicator_sprite = null
+	_charge_indicator_t = 0.0
 
 
 func _start_multi_hit_skill(act_name: String, target: Node3D, hits: int, interval: float, mult: float, stun_m: float) -> void:
@@ -2242,17 +2291,25 @@ func _resolve_attack_anim_name(act_name: String) -> StringName:
 		"enemy_shield":
 			if act_name == "shield_slam":
 				desired = &"skill_shield_slam"
+			elif act_name == "shield_cleave_270":
+				desired = &"skill_cleave_270"
+			elif act_name == "shield_heavy_slam":
+				desired = &"skill_heavy_slam"
 			elif act_name == "raise_shield":
 				desired = &"skill_corrupt_guard"
 		"enemy_wolf":
 			if act_name == "wolf_pounce":
-				desired = &"skill_shuttle_slash"
+				desired = &"skill_pounce_windup"
 		"ally_shield":
-			if act_name in ["shield_bash", "shield_heavy_slam"]:
+			if act_name == "shield_heavy_slam":
+				desired = &"skill_heavy_slam"
+			elif act_name == "shield_bash":
 				desired = &"skill_shield_bash"
 			elif act_name in ["raise_shield", "raise_shield_v2"]:
 				desired = &"skill_shield_raise"
-			elif act_name in ["shield_quick_swing", "shield_cleave_270"]:
+			elif act_name == "shield_cleave_270":
+				desired = &"skill_cleave_270"
+			elif act_name == "shield_quick_swing":
 				desired = &"attack"
 		"ally_assassin":
 			if act_name == "ambush":
@@ -2630,6 +2687,10 @@ func _execute_standard_action_hit() -> void:
 		CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW, slash_pos, _action_dir)
 		_deliver_single_melee_strike(_multi_hit_mult, _multi_hit_stun, float(get_meta("_act_kb", 0.0)), reach, 75.0)
 	else:
+		if _active_action_name == "ambush":
+			# ART-SP-50：刺客背刺交叉斬特效（256px, 10f @ 24fps）
+			var slash_pos: Vector3 = global_position + _action_dir * (collision_radius + 0.65) + Vector3(0.0, data.collision_height * special_visual_scale * 0.55, 0.0)
+			CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/minion_assassin_ambush_cross_slash_1x10.png", slash_pos, 10, 24.0, 0.0110, _action_dir)
 		var angle: float = 130.0 if _active_action_name == "heavy_cleave" else 75.0
 		var reach: float = data.attack_range + 0.45
 		CombatJuice.spawn_debug_hitbox_sector(global_position, _action_dir, reach, angle * 2.0, Color(0.20, 1.0, 0.42, 0.42), 0.16)
@@ -2814,30 +2875,15 @@ func _deliver_pierce_spike() -> void:
 func _spawn_pierce_exit_burst_vfx(exit_pos: Vector3, dir: Vector3) -> void:
 	if get_tree() == null or get_tree().current_scene == null:
 		return
-	var vfx_root := Node3D.new()
-	vfx_root.add_to_group("arena_transient_fx")
-	get_tree().current_scene.add_child(vfx_root)
-	vfx_root.global_position = Vector3(exit_pos.x, 0.85, exit_pos.z)
-
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.24
-	torus.outer_radius = 0.42
-	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.albedo_color = Color(0.45, 1.0, 0.52, 0.92)
-	torus.material = rmat
-	ring.mesh = torus
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ring.rotation = Vector3(PI * 0.5, atan2(dir.x, dir.z), 0.0)
-	vfx_root.add_child(ring)
-
-	var tw := vfx_root.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(ring, "scale", Vector3(2.1, 2.1, 2.1), 0.26)
-	tw.tween_property(rmat, "albedo_color:a", 0.0, 0.26)
-	tw.chain().tween_callback(vfx_root.queue_free)
+	# ART-SP-91：腐化刺兵背後出口扇形爆裂（256px, 10f @ 22fps，取代純色綠環 TorusMesh）
+	CombatJuice.spawn_sprite_vfx(
+		"res://assets/vfx/specials/minion_enemy_lancer_rear_fan_burst_1x10.png",
+		Vector3(exit_pos.x, 0.85, exit_pos.z),
+		10,
+		22.0,
+		0.0120,
+		dir
+	)
 
 
 ## 判斷目標是否為敵對 AI 遠程單位（不含主角，支援反轉陣營）
@@ -3200,6 +3246,7 @@ func _tick_wolf_pounce(delta: float) -> void:
 			_pounce_dist_remaining = _pounce_total_dist
 			_pounce_phase = "leap"
 			_action_fired = true
+			_play_sprite_anim(&"skill_pounce_air")
 			collision_mask = GameEvents.LAYER_ENVIRONMENT  # 跨過前排單位阻擋
 			_skill_cooldowns["wolf_pounce"] = data.get_skill_float("wolf_pounce", "cd", 6.0)
 			if is_instance_valid(_pounce_telegraph_sprite):
@@ -3233,6 +3280,7 @@ func _tick_wolf_pounce(delta: float) -> void:
 
 func _execute_wolf_pounce_landing() -> void:
 	_clear_pounce_telegraph_vfx()
+	_play_sprite_anim(&"skill_pounce_land")
 	collision_mask = _normal_collision_mask
 	# 落地恢復碰撞若與單位重疊，沿最近安全方向推開避免卡模
 	ArenaManager.resolve_tier_push(self, _pounce_dir, false)
@@ -3373,6 +3421,10 @@ func _try_hit_charge_target(target: Variant, mult: float, stun_m: float, kb: flo
 	if t3.has_method("is_alive") and not bool(t3.call("is_alive")):
 		return
 	_charge_hit_targets.append(t3)
+	if data != null and data.unit_id == "ally_cavalry" and _active_action_name == "charge":
+		# ART-SP-34：騎兵衝鋒撞擊特效（256px, 10f @ 22fps）
+		var imp_pos: Vector3 = Vector3(t3.global_position.x, 0.85, t3.global_position.z)
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/minion_cavalry_charge_impact_1x10.png", imp_pos, 10, 22.0, 0.0110, _action_dir)
 	var dmg: float = _get_effective_damage() * mult
 	var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, stun_m, true, kb)
 	pkt.set_source_position(global_position)
@@ -4612,12 +4664,12 @@ func _build_corrupt_aura_if_needed() -> void:
 	_corrupt_aura_root.position = Vector3(0.0, 0.05, 0.0)
 	add_child(_corrupt_aura_root)
 
-	# SHIELD-02：純 Sprite 腐化地面光環（vfx_corrupt_aura_ground_loop_1x6.png，零純色 Mesh 佔位）
-	var tex: Texture2D = load("res://assets/vfx/gapfill/vfx_corrupt_aura_ground_loop_1x6.png") as Texture2D
+	# ART-SP-77：腐化光環地面循環 Sprite（512px, 10f @ 12fps，取代舊 6 幀版）
+	var tex: Texture2D = load("res://assets/vfx/specials/vfx_corrupt_aura_ground_loop_1x10.png") as Texture2D
 	if tex != null:
 		var sp := Sprite3D.new()
 		sp.texture = tex
-		sp.hframes = 6
+		sp.hframes = 10
 		sp.vframes = 1
 		sp.frame = 0
 		sp.axis = Vector3.AXIS_Y
@@ -4625,7 +4677,7 @@ func _build_corrupt_aura_if_needed() -> void:
 		sp.shaded = false
 		sp.double_sided = true
 		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		var fw: float = maxf(1.0, float(tex.get_width()) / 6.0)
+		var fw: float = maxf(1.0, float(tex.get_width()) / 10.0)
 		sp.pixel_size = (_corrupt_aura_radius * 2.0) / fw
 		sp.modulate = Color(1.0, 1.0, 1.0, 0.72)
 		sp.render_priority = 4
@@ -4637,7 +4689,7 @@ func _tick_corrupt_aura(delta: float) -> void:
 	_corrupt_aura_time += delta
 	if _cs_aura_sprite != null and is_instance_valid(_cs_aura_sprite):
 		_cs_aura_anim_t += delta
-		_cs_aura_sprite.frame = int(_cs_aura_anim_t * 10.0) % 6
+		_cs_aura_sprite.frame = int(_cs_aura_anim_t * 12.0) % 10
 		var stack_glow: float = 1.0 + float(_cs_aura_stacks) * 0.08
 		_cs_aura_sprite.modulate = Color(stack_glow, 1.0 - float(_cs_aura_stacks) * 0.05, stack_glow, 0.72 + float(_cs_aura_stacks) * 0.04)
 
@@ -4818,11 +4870,13 @@ func _update_visuals() -> void:
 					if _anim_sprite.animation != anim_b or not _anim_sprite.is_playing():
 						_anim_sprite.play(anim_b)
 			else:
-				var anim: StringName = &"run" if is_moving_now else &"idle"
-				if data.unit_id == "enemy_wolf":
-					_anim_sprite.speed_scale = clampf(_get_effective_move_speed() / 3.5, 0.75, 1.85) if is_moving_now else 1.0
-				if _anim_sprite.animation != anim or not _anim_sprite.is_playing():
-					_anim_sprite.play(anim)
+				var playing_pounce_land: bool = (_anim_sprite.animation == &"skill_pounce_land" and _anim_sprite.is_playing())
+				if not playing_pounce_land:
+					var anim: StringName = &"run" if is_moving_now else &"idle"
+					if data.unit_id == "enemy_wolf":
+						_anim_sprite.speed_scale = clampf(_get_effective_move_speed() / 3.5, 0.75, 1.85) if is_moving_now else 1.0
+					if _anim_sprite.animation != anim or not _anim_sprite.is_playing():
+						_anim_sprite.play(anim)
 	else:
 		if _facing_dir.length_squared() > 0.01:
 			visual_root.rotation.y = atan2(_facing_dir.x, _facing_dir.z)
@@ -4830,6 +4884,10 @@ func _update_visuals() -> void:
 			var c: Color = _placeholder_base_colors[i] * special_tint * tint
 			c.a = alpha
 			_placeholder_mats[i].albedo_color = c
+
+	if _charge_indicator_sprite != null and is_instance_valid(_charge_indicator_sprite):
+		_charge_indicator_t += get_process_delta_time()
+		_charge_indicator_sprite.frame = clampi(int(_charge_indicator_t * 20.0), 0, 9)
 
 	if is_instance_valid(ground_facing_indicator):
 		ground_facing_indicator.visible = not is_dead
@@ -5262,7 +5320,7 @@ func _start_shield_v2_m2(target: Node3D) -> void:
 			ArenaManager.stage_telemetry.record_shield_m2_cast()
 	var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.35) + Vector3(0.0, data.collision_height * special_visual_scale * 0.78, 0.0)
 	CombatJuice.spawn_parry_timing_ring(glint_pos, minf(_action_windup, 1.5), Color(1.0, 0.90, 0.20, 0.96), 1.45)
-	_play_sprite_anim(&"idle")
+	_play_sprite_anim(&"skill_cleave_270")
 
 
 func _begin_shield_m2_lunge() -> void:
@@ -5326,7 +5384,8 @@ func _step_shield_m2_lunge(delta: float) -> void:
 func _fire_shield_m2_hit(hit_idx: int) -> void:
 	_s2_hit_mask |= (1 << hit_idx)
 	_shield_v2_last_hit_times["m2_%d" % hit_idx] = _action_timer
-	_play_sprite_anim(&"attack")
+	if not (is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_cleave_270"):
+		_play_sprite_anim(&"attack")
 	var mult: float = data.get_skill_float("shield_cleave_270", "mult", 1.5)
 	var stun_m: float = data.get_skill_float("shield_cleave_270", "stun_mult", 1.0)
 	var kb: float = data.get_skill_float("shield_cleave_270", "kb", 0.8)
@@ -5445,7 +5504,7 @@ func _start_shield_v2_m3(target: Node3D) -> void:
 			ArenaManager.stage_telemetry.record_shield_m3_cast()
 	_spawn_shield_v2_m3_telegraph(_s3_center, radius)
 	GameEvents.ground_aoe_spawned.emit(_s3_aoe_id, _s3_center, radius, data.faction)
-	_play_sprite_anim(&"skill_shield_bash")
+	_play_sprite_anim(&"skill_heavy_slam")
 
 
 func _spawn_shield_v2_m3_telegraph(center: Vector3, radius: float) -> void:
@@ -6144,7 +6203,8 @@ func _fire_corrupt_shield_slam_wave() -> void:
 	var cos_lim: float = cos(deg_to_rad(w_half_deg))
 
 	var vpos: Vector3 = global_position + _action_dir * 0.9 + Vector3(0.0, data.collision_height * special_visual_scale * 0.45, 0.0)
-	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shield_bash_impact_1x6.png", vpos, 6, 18.0, 0.015, _action_dir)
+	# ART-SP-80：腐化盾兵衝鋒震擊波（256px, 10f @ 20fps，紫體黃緣可格擋，取代 vfx_shield_bash_impact_1x6）
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/vfx_corrupt_shield_slam_wave_1x10.png", vpos, 10, 20.0, 0.016, _action_dir)
 
 	var hostile_group: String = "ally_units" if data.faction == "enemy" else "enemy_units"
 	var cands: Array[Node] = get_tree().get_nodes_in_group(hostile_group)

@@ -151,7 +151,8 @@ static func spawn_magic_orb(
 	if p_faction == "ally":
 		proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_holy_mage_orb_impact_1x4.png"
 		proj.impact_vfx_frames = 4
-		proj._build_sprite_proj("res://assets/vfx/gapfill/minion_holy_mage_orb_fly_1x4.png", 4, 14.0, 0.0085, color)
+		# ART-SP-59：聖焰法師聖光彈 128x128 8f @ 16fps 循環（取代舊 4 幀版）
+		proj._build_sprite_proj("res://assets/vfx/specials/minion_holy_mage_orb_fly_1x8.png", 8, 16.0, 0.0150, Color.WHITE)
 	else:
 		proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_enemy_plant_orb_impact_1x4.png"
 		proj.impact_vfx_frames = 4
