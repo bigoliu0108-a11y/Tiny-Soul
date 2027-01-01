@@ -539,4 +539,4 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
 - 防穿牆：新增共用邊界夾制 ArenaManager.clamp_to_walkable_oval(pos, inset = 0.35)（與術士 blink 相同內縮 0.35m，供 SPITTER-01 v2 之後共用）；騎兵衝鋒以每步 ≤0.25m 分段移動並檢查 Layer 1 牆面與橢圓邊界。既有隱性剋制關係保留。
 - 美術：折返轉身 skill_charge_turn_1x8.png（8 幀 512×320、40fps、ticks 2,3,3,3,3,2,3,3＝0.55s、不循環、無命中幀、f4 之後翻面、停在 f7、pivot 160,290）；去程結束停在 ART-SP-29 f7（貼地幀），回程從 ART-SP-29 f7 起接（不是 f5）；轉身期間 sprite offset.y +2px 修正 pivot 290 與 SP-29 的 288 差異。突圍用 ART-SP-27 skill_sweep＋ART-SP-36 金色橫掃弧；普攻用 ART-SP-26 skill_lance_thrust。
 - CSV v1.1 新增 7 欄：cavalry_charge_casts、cavalry_charge_parried、cavalry_breakthrough_casts、cavalry_charge_dmg_total、cavalry_kb_units、cavalry_backline_hits、cavalry_interrupts。
-- 驗收：tools/check_cavalry_02.gd 45/45 PASS。5 槍＋2 弓鏡像 A/B（無騎兵基準、左側騎兵、右側騎兵各 5 場）結果見 STATUS.md。
+- 驗收：tools/check_cavalry_02.gd 45/45 PASS。5 槍＋2 弓鏡像 A/B（無騎兵基準、左側騎兵、右側騎兵各 5 場）結果見 docs/balance/CAVALRY02_AB.md：攜帶騎兵方 9 勝 0 負 1 平，對側弓手輸出時間與陣型分散峰值均受騎兵影響。
