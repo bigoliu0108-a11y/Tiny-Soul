@@ -13,6 +13,15 @@ const WALL_CAP_THICKNESS: float = 0.24
 const WALL_FRONT_HEIGHT: float = 0.80
 const WALL_THICKNESS: float = 1.15
 const WALL_SEGMENTS: int = 36
+const WALL_CAP_TOP_TILE_M: float = 2.4   # ENV-01：頂視石板一張（256px）對應的世界尺寸（m），對齊牆面像素密度
+const WALL_CAP_SIDE_TILE_M: float = 3.3  # ENV-01：牆帽側邊橫條一張對應的世界長度（m）
+const BOSS_GATE_PX: float = 0.0104   # 240px * 0.0104 = 2.50m <= 0.90 * 2.8m
+const SIDE_GATE_PX: float = 0.0069   # 384px * 0.0069 = 2.65m <= 0.95 * 2.8m
+const CROWD_STRIP_PX: float = 0.011
+const CROWD_STAND_OFFSET: float = 1.50     # 觀眾橫條所在橢圓相對 a/b 的外擴（m）
+const CROWD_BLEACHER_OFFSET: float = 1.62   # 空看台緊貼觀眾橫條後方
+const CROWD_STAND_BOTTOM_Y: float = 2.05    # 觀眾橫條底端高度（藏在後牆後）
+const CROWD_BLEACHER_BOTTOM_Y: float = 2.75
 
 @onready var outer_scenery_root: Node3D = $OuterScenery
 @onready var hero_node: Node3D = $Hero
@@ -256,7 +265,8 @@ func _build_ground_decals(parent: Node3D) -> void:
 
 
 func _build_textured_3d_oval_walls(parent: Node3D, a: float, b: float) -> void:
-	var face_tex: Texture2D = load("%s/walls/wall_brick_face_tile.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/walls/wall_brick_face_tile.png" % ENV_BASE) else null
+	# ENV-01：牆面改用灰石磚（去除原貼圖內的紅磚），舊 wall_brick_face_tile.png 保留但不再引用
+	var face_tex: Texture2D = load("%s/walls/wall_brick_face_tile_gray.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/walls/wall_brick_face_tile_gray.png" % ENV_BASE) else null
 	var cap_tex: Texture2D = load("%s/walls/wall_brick_cap_tile.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/walls/wall_brick_cap_tile.png" % ENV_BASE) else null
 
 	var back_mat := StandardMaterial3D.new()
@@ -291,12 +301,26 @@ func _build_textured_3d_oval_walls(parent: Node3D, a: float, b: float) -> void:
 	else:
 		front_mat.albedo_color = Color(0.52, 0.26, 0.22, 1.0)
 
+	# ENV-01：牆帽頂面改用頂視石板 wall_cap_top_tile.png（世界座標 UV，像素密度對齊牆面，不再被拉伸）；
+	# 牆帽側面（0.24m 厚的側邊）沿用舊側邊橫條 wall_brick_cap_tile.png。
+	var cap_top_path: String = "%s/walls/wall_cap_top_tile.png" % ENV_BASE
+	var cap_top_mat := StandardMaterial3D.new()
+	cap_top_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	cap_top_mat.texture_repeat = true
+	cap_top_mat.roughness = 0.82
+	if ResourceLoader.exists(cap_top_path):
+		cap_top_mat.albedo_texture = load(cap_top_path) as Texture2D
+		cap_top_mat.albedo_color = Color(0.96, 0.94, 0.90, 1.0)
+	else:
+		cap_top_mat = cap_mat
+
 	var walls_root := Node3D.new()
 	walls_root.name = "TexturedOval3DWalls"
 	parent.add_child(walls_root)
 
 	var wall_a: float = a + 0.35 + WALL_THICKNESS * 0.5
 	var wall_b: float = b + 0.35 + WALL_THICKNESS * 0.5
+	var seg_info: Array[Dictionary] = []
 	for i in range(WALL_SEGMENTS):
 		var t0: float = (float(i) / float(WALL_SEGMENTS)) * TAU
 		var t1: float = (float(i + 1) / float(WALL_SEGMENTS)) * TAU
@@ -311,6 +335,7 @@ func _build_textured_3d_oval_walls(parent: Node3D, a: float, b: float) -> void:
 		var is_boss_gap: bool = absf(mid.x) < 3.3 and mid.z < -b * 0.82
 		var is_west_gap: bool = mid.x < -a * 0.90 and absf(mid.z) < 2.8
 		var is_east_gap: bool = mid.x > a * 0.90 and absf(mid.z) < 2.8
+		seg_info.append({"i": i, "p0": p0, "p1": p1, "gap": is_boss_gap or is_west_gap or is_east_gap, "back": sin(t_mid) <= 0.10, "len": edge.length(), "dir": edge.normalized()})
 		if is_boss_gap or is_west_gap or is_east_gap:
 			continue
 
@@ -327,10 +352,8 @@ func _build_textured_3d_oval_walls(parent: Node3D, a: float, b: float) -> void:
 		walls_root.add_child(seg)
 
 		var cap := MeshInstance3D.new()
-		var cap_box := BoxMesh.new()
-		cap_box.size = Vector3(seg_len + 0.08, WALL_CAP_THICKNESS, WALL_THICKNESS + 0.16)
-		cap_box.material = cap_mat
-		cap.mesh = cap_box
+		var cap_size := Vector3(seg_len + 0.08, WALL_CAP_THICKNESS, WALL_THICKNESS + 0.16)
+		cap.mesh = _make_wall_cap_mesh(cap_size, mid, yaw, cap_top_mat, cap_mat)
 		cap.position = Vector3(mid.x, wall_h + WALL_CAP_THICKNESS * 0.5, mid.z)
 		cap.rotation.y = yaw
 		walls_root.add_child(cap)
@@ -339,29 +362,32 @@ func _build_textured_3d_oval_walls(parent: Node3D, a: float, b: float) -> void:
 			var merlon := MeshInstance3D.new()
 			var mbox := BoxMesh.new()
 			mbox.size = Vector3(seg_len * 0.48, 0.48, WALL_THICKNESS * 0.82)
-			mbox.material = cap_mat
-			merlon.mesh = mbox
+			merlon.mesh = _make_wall_cap_mesh(mbox.size, mid, yaw, cap_top_mat, cap_mat)
 			merlon.position = Vector3(mid.x, wall_h + WALL_CAP_THICKNESS + 0.24, mid.z)
 			merlon.rotation.y = yaw
 			walls_root.add_child(merlon)
 
+	_build_wall_end_pillars(parent, seg_info)
+
 
 func _build_gates_and_wall_banners(parent: Node3D, a: float, b: float) -> void:
 	# 1. 三座新版城門（嚴格低於牆高：BOSS <= 0.90*牆高 2.52m、側門 <= 0.95*牆高 2.66m，使用 bottom pivot 錨點）
-	_add_upright_sprite_pivot(parent, "BossGate12", "%s/gate/gate_boss_corrupted.png" % ENV_BASE, Vector3(0.0, 0.0, -(b + 0.75)), 0.0060, 410.0, 0)
-	_add_upright_sprite_pivot(parent, "AllyGate9", "%s/gate/gate_army_blue.png" % ENV_BASE, Vector3(-(a + 0.75), 0.0, 0.0), 0.0096, 256.0, 0)
-	_add_upright_sprite_pivot(parent, "EnemyGate3", "%s/gate/gate_army_red.png" % ENV_BASE, Vector3(a + 0.75, 0.0, 0.0), 0.0106, 230.0, 0)
-
-	# 2. 城門兩側牆端柱收頭（wall_end_cap.png，pixel_size = 0.0175 對齊牆體）
-	_add_upright_sprite(parent, "GateCapNW", "%s/walls/wall_end_cap.png" % ENV_BASE, Vector3(-3.35, 0.0, -(b + 0.45)), 0.0175, 0)
-	_add_upright_sprite(parent, "GateCapNE", "%s/walls/wall_end_cap.png" % ENV_BASE, Vector3(3.35, 0.0, -(b + 0.45)), 0.0175, 0)
+	# ENV-01：改用寬幅 BOSS 門 gate_boss_wide.png（640x240），門頂 <= 0.90 * 2.8m；舊 gate_boss_corrupted.png 保留不引用
+	var wall_a: float = a + 0.35 + WALL_THICKNESS * 0.5
+	_add_fixed_south_sprite(parent, "BossGate12", "%s/gate/gate_boss_wide.png" % ENV_BASE, Vector3(0.0, 0.0, -(b + 0.75)), BOSS_GATE_PX, 237.0, 0)
+	# ENV-01：東西側門改用側門專用圖（已是南向 50° 投影），朝南固定、不繞 Y 轉 90°；西側藍旗、東側紅旗維持不變
+	# 側門圖的縱軸是開口沿 Z 的寬度（北柱在上、南柱在下），所以直立朝南擺放時，貼圖高度對應開口的南北跨距。
+	_add_fixed_south_sprite(parent, "AllyGate9", "%s/gate/gate_side_blue.png" % ENV_BASE, Vector3(-(wall_a - 0.55), 0.0, 0.0), SIDE_GATE_PX, 372.0, 0)
+	_add_fixed_south_sprite(parent, "EnemyGate3", "%s/gate/gate_side_red.png" % ENV_BASE, Vector3(wall_a - 0.55, 0.0, 0.0), SIDE_GATE_PX, 372.0, 0)
+	# 2. 城門兩側牆端柱收頭改由 _build_wall_end_pillars()（wall_pillar_end.png）統一處理
 
 	# 3. 四面掛牆旗（FIX_PLACEMENT §12：top-anchored 於 0.92 * 牆高 = 2.58m，pixel_size = 0.0062，嚴格在牆面內）
 	var banners: Array = [
-		["walls/banner_wall_curve_left.png", Vector3(-11.82, 0.0, -8.94)],
+		# ENV-01：弧牆旗幟一律改用直式 banner_wall_straight.png（舊 curve_left/right 保留不引用）
+		["walls/banner_wall_straight.png", Vector3(-11.82, 0.0, -8.94)],
 		["walls/banner_wall_straight.png", Vector3(-4.64, 0.0, -10.97)],
 		["walls/banner_wall_straight.png", Vector3(4.64, 0.0, -10.97)],
-		["walls/banner_wall_curve_right.png", Vector3(11.82, 0.0, -8.94)],
+		["walls/banner_wall_straight.png", Vector3(11.82, 0.0, -8.94)],
 	]
 	for bn in banners:
 		var path: String = "%s/%s" % [ENV_BASE, str(bn[0])]
@@ -376,13 +402,21 @@ func _build_gates_and_wall_banners(parent: Node3D, a: float, b: float) -> void:
 		sp.name = "WallBanner"
 		sp.texture = tex
 		sp.pixel_size = px
-		sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		# ENV-01：關閉 billboard，旗面轉到該處牆面切線方向，並往牆內推 0.03m 避免 z-fighting
+		sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		sp.shaded = false
 		sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 		sp.render_priority = 1
+		var ia: float = ArenaManager.ARENA_OVAL_A + 0.35
+		var ib: float = ArenaManager.ARENA_OVAL_B + 0.35
+		var t_near: float = atan2(gp.z / ib, gp.x / ia)
+		var tang := Vector2(-ia * sin(t_near), ib * cos(t_near)).normalized()
+		var n_in := Vector2(cos(t_near) / ia, sin(t_near) / ib).normalized()  # 指向場內
+		sp.rotation.y = atan2(-tang.y, tang.x)
+		var outward: Vector2 = n_in * -0.03
 		# 整張貼圖頂端鎖在 2.58m（0.92 * 2.8m），絕不超過牆頂
-		sp.position = Vector3(gp.x, 2.58 - float(tex.get_height()) * 0.5 * px, gp.z)
+		sp.position = Vector3(gp.x + outward.x, 2.58 - float(tex.get_height()) * 0.5 * px, gp.z + outward.y)
 		parent.add_child(sp)
 
 
@@ -398,7 +432,8 @@ func _build_wall_torches_and_particles(parent: Node3D) -> void:
 	]
 	var flame_tex: Texture2D = load("%s/vfx_light/torch_flame_strip_1x6.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/vfx_light/torch_flame_strip_1x6.png" % ENV_BASE) else null
 	var halo_tex: Texture2D = load("%s/vfx_light/torch_glow_halo_a.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/vfx_light/torch_glow_halo_a.png" % ENV_BASE) else null
-	var splash_tex: Texture2D = load("%s/vfx_light/wall_light_splash.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/vfx_light/wall_light_splash.png" % ENV_BASE) else null
+	# ENV-01：地面光斑改用柔邊暖黃 wall_light_splash_warm.png（加法混合、alpha 0.2）
+	var splash_tex: Texture2D = load("%s/vfx_light/wall_light_splash_warm.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/vfx_light/wall_light_splash_warm.png" % ENV_BASE) else null
 	var ember_tex: Texture2D = load("%s/vfx_light/ember_03.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/vfx_light/ember_03.png" % ENV_BASE) else null
 
 	for i in range(torch_xz.size()):
@@ -441,13 +476,22 @@ func _build_wall_torches_and_particles(parent: Node3D) -> void:
 		if splash_tex != null:
 			var ssp := Sprite3D.new()
 			ssp.texture = splash_tex
-			ssp.pixel_size = 0.0050  # 755 * 0.0050 = 3.775m <= 4.00m
+			ssp.pixel_size = 0.0074  # 512 * 0.0074 = 3.79m <= 4.00m
 			ssp.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 			var inward: Vector3 = (-Vector3(xz.x, 0.0, xz.y)).normalized() * 0.95
 			ssp.position = Vector3(xz.x + inward.x, 0.009, xz.y + inward.z)
 			ssp.shaded = false
 			ssp.transparent = true
-			ssp.modulate = Color(1.0, 0.82, 0.48, 0.32)
+			ssp.modulate = Color(1.0, 1.0, 1.0, 0.20)
+			var splash_mat := StandardMaterial3D.new()
+			splash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			splash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			splash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			splash_mat.albedo_texture = splash_tex
+			splash_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			splash_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			splash_mat.render_priority = -18
+			ssp.material_override = splash_mat
 			ssp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 			ssp.render_priority = -18
 			ssp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -540,61 +584,76 @@ func _build_perimeter_props(parent: Node3D) -> void:
 
 
 func _build_wall_top_animated_crowd(parent: Node3D, a: float, b: float) -> void:
-	# FIX_PLACEMENT §1-2：觀眾站於後牆帽頂看台（feet_y = WALL_BACK_HEIGHT + 0.24 = 3.04m），2 排密集動畫歡呼條，parallax = 1.0
-	var tex_a: Texture2D = load("res://assets/arena/anim/anim_crowd_cheer_1x6.png") as Texture2D if ResourceLoader.exists("res://assets/arena/anim/anim_crowd_cheer_1x6.png") else null
-	var tex_b: Texture2D = load("res://assets/arena/anim/anim_crowd_cheer_b_1x6.png") as Texture2D if ResourceLoader.exists("res://assets/arena/anim/anim_crowd_cheer_b_1x6.png") else null
-	if tex_a == null and tex_b == null:
+	# ENV-01：後牆後方連續看台。空看台 bleacher_tier_strip 在後（較高、較外側），
+	# 觀眾橫條 crowd_stand_strip_1x6（6 格歡呼動畫）在前；依弧長等距排列，左右無縫相接。
+	# 橫條底部藏在後牆後面，由牆遮住，不會浮空。舊橢圓觀眾 anim_crowd_cheer_* 保留但不引用。
+	var crowd_tex: Texture2D = load("%s/crowd_bg/crowd_stand_strip_1x6.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/crowd_bg/crowd_stand_strip_1x6.png" % ENV_BASE) else null
+	var bleacher_tex: Texture2D = load("%s/crowd_bg/bleacher_tier_strip.png" % ENV_BASE) as Texture2D if ResourceLoader.exists("%s/crowd_bg/bleacher_tier_strip.png" % ENV_BASE) else null
+	if crowd_tex == null and bleacher_tex == null:
 		return
 
 	var crowd_root := Node3D.new()
-	crowd_root.name = "WallTopAnimatedCrowd"
+	crowd_root.name = "BackBleacherCrowd"
 	parent.add_child(crowd_root)
 
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261231
-	var feet_base_y: float = WALL_BACK_HEIGHT + WALL_CAP_THICKNESS  # 3.04m
-	var px: float = 0.0105
-	var pivot_offset_y: float = (127.0 - 68.0) * px  # +0.6195m（單格 320x136，腳底 y=127）
-
-	# 兩排沿後弧 200°..340° 排佈，皆嚴格維持 z >= -(b + 1.55) 站在牆頂看台上
-	var row_specs: Array = [
-		{"a": a + 0.95, "b": b + 0.95, "y_add": 0.00, "count": 15},
-		{"a": a + 1.45, "b": b + 1.45, "y_add": 0.35, "count": 15},
+	var px: float = CROWD_STRIP_PX
+	var strip_w: float = 384.0 * px
+	# 兩段弧：西側 202°..BOSS 門西側、東側 BOSS 門東側..338°
+	var arcs: Array = [[202.0, 250.0], [290.0, 338.0]]
+	var tiers: Array = [
+		{"tex": bleacher_tex, "frames": 1, "off": CROWD_BLEACHER_OFFSET, "bottom": CROWD_BLEACHER_BOTTOM_Y, "name": "Bleacher"},
+		{"tex": crowd_tex, "frames": 6, "off": CROWD_STAND_OFFSET, "bottom": CROWD_STAND_BOTTOM_Y, "name": "CrowdStand"},
 	]
-	for r_idx in range(row_specs.size()):
-		var rs: Dictionary = row_specs[r_idx] as Dictionary
-		var ra: float = float(rs["a"])
-		var rb: float = float(rs["b"])
-		var y_add: float = float(rs["y_add"])
-		var cnt: int = int(rs["count"])
-		for i in range(cnt):
-			var deg: float = lerpf(202.0, 338.0, float(i) / float(maxi(1, cnt - 1)))
-			var rad: float = deg_to_rad(deg)
-			var cx: float = cos(rad) * ra
-			var cz: float = sin(rad) * rb
-			if absf(cx) < 3.6:
-				continue  # 避開 12 點鐘 BOSS 城門正後方
-
-			var use_b: bool = (tex_b != null) and (tex_a == null or rng.randi() % 2 == 1)
-			var tex: Texture2D = tex_b if use_b else tex_a
-			var start_frame: int = rng.randi_range(0, 5)
-			var sp := Sprite3D.new()
-			sp.name = "CrowdCheer_r%d_%d" % [r_idx, i]
-			sp.texture = tex
-			sp.hframes = 6
-			sp.vframes = 1
-			sp.frame = start_frame
-			sp.flip_h = (rng.randi() % 2 == 1)
-			sp.pixel_size = px
-			sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-			sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			sp.shaded = false
-			sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-			sp.modulate = Color(0.80, 0.78, 0.76, 1.0)  # 降飽和至 HSV S <= 0.45
-			sp.render_priority = -28
-			sp.position = Vector3(cx, feet_base_y + y_add + pivot_offset_y, cz)
-			crowd_root.add_child(sp)
-			_arena_anims.append({"sprite": sp, "frames": 6, "fps": 6.0, "acc": float(start_frame)})
+	for arc_i in range(arcs.size()):
+		var d0: float = float(arcs[arc_i][0])
+		var d1: float = float(arcs[arc_i][1])
+		for tier in tiers:
+			var td: Dictionary = tier as Dictionary
+			var tex: Texture2D = td["tex"] as Texture2D
+			if tex == null:
+				continue
+			var off: float = float(td["off"])
+			var ea: float = a + off
+			var eb: float = b + off
+			# 弧長取樣表
+			var steps: int = 400
+			var cum: Array[float] = [0.0]
+			var prev := Vector2(cos(deg_to_rad(d0)) * ea, sin(deg_to_rad(d0)) * eb)
+			for k in range(1, steps + 1):
+				var dg: float = lerpf(d0, d1, float(k) / float(steps))
+				var pt := Vector2(cos(deg_to_rad(dg)) * ea, sin(deg_to_rad(dg)) * eb)
+				cum.append(cum[k - 1] + prev.distance_to(pt))
+				prev = pt
+			var total: float = cum[steps]
+			var cnt: int = maxi(1, int(round(total / strip_w)))
+			var spacing: float = total / float(cnt)
+			var fit: float = spacing / strip_w  # 微調寬度讓整段剛好無縫填滿
+			for j in range(cnt):
+				var target: float = (float(j) + 0.5) * spacing
+				var kk: int = 1
+				while kk < steps and cum[kk] < target:
+					kk += 1
+				var frac: float = float(kk - 1) + (target - cum[kk - 1]) / maxf(0.0001, cum[kk] - cum[kk - 1])
+				var deg: float = lerpf(d0, d1, frac / float(steps))
+				var rad: float = deg_to_rad(deg)
+				var sp := Sprite3D.new()
+				sp.name = "%s_%d_%d" % [str(td["name"]), arc_i, j]
+				sp.texture = tex
+				sp.hframes = int(td["frames"])
+				sp.vframes = 1
+				sp.frame = 0
+				sp.pixel_size = px
+				sp.scale = Vector3(fit, 1.0, 1.0)
+				sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+				sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+				sp.shaded = false
+				sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+				sp.render_priority = -28 if int(td["frames"]) == 6 else -29
+				var h: float = float(tex.get_height())
+				sp.position = Vector3(cos(rad) * ea, float(td["bottom"]) + h * 0.5 * px, sin(rad) * eb)
+				crowd_root.add_child(sp)
+				if int(td["frames"]) > 1:
+					_arena_anims.append({"sprite": sp, "frames": int(td["frames"]), "fps": 6.0, "acc": 0.0})
 
 
 func _build_foreground_silhouette_layer() -> void:
@@ -725,3 +784,143 @@ func _build_oval_collision_ring(a: float, b: float) -> void:
 		cs.position = Vector3(mid.x, 2.25, mid.z)
 		cs.rotation.y = -atan2(edge.z, edge.x)
 		body.add_child(cs)
+
+## ENV-01：牆帽／牆垛網格。頂面與底面用頂視石板（世界座標 XZ 投影 UV），四個側面用側邊橫條。
+## 以世界座標取 UV，相鄰牆段的頂面紋理連續，且不會因牆段長度不同而被拉伸。
+func _make_wall_cap_mesh(size: Vector3, mid: Vector3, yaw: float, top_mat: Material, side_mat: Material) -> ArrayMesh:
+	var hx: float = size.x * 0.5
+	var hy: float = size.y * 0.5
+	var hz: float = size.z * 0.5
+	var c: float = cos(yaw)
+	var sn: float = sin(yaw)
+	var mesh := ArrayMesh.new()
+
+	# 頂面（+Y）與底面（-Y）
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tb: Array = [
+		[Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz), Vector3.UP],
+		[Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz), Vector3.DOWN],
+	]
+	for f in tb:
+		var q: Array = f as Array
+		for idx in [0, 1, 2, 0, 2, 3]:
+			var v: Vector3 = q[idx] as Vector3
+			var wx: float = mid.x + v.x * c + v.z * sn
+			var wz: float = mid.z - v.x * sn + v.z * c
+			st.set_normal(q[4] as Vector3)
+			st.set_uv(Vector2(wx, wz) / WALL_CAP_TOP_TILE_M)
+			st.add_vertex(v)
+	st.commit(mesh)
+	mesh.surface_set_material(0, top_mat)
+
+	# 側面：u 沿牆長、v 沿高度
+	var ss := SurfaceTool.new()
+	ss.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var faces: Array = [
+		[Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz), Vector3(0, 0, 1)],
+		[Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(0, 0, -1)],
+		[Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(1, 0, 0)],
+		[Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(-1, 0, 0)],
+	]
+	for f2 in faces:
+		var q2: Array = f2 as Array
+		var uvs: Array = [Vector2(0, 1), Vector2(size.x / WALL_CAP_SIDE_TILE_M, 1), Vector2(size.x / WALL_CAP_SIDE_TILE_M, 0), Vector2(0, 0)]
+		for idx2 in [0, 1, 2, 0, 2, 3]:
+			ss.set_normal(q2[4] as Vector3)
+			ss.set_uv(uvs[idx2] as Vector2)
+			ss.add_vertex(q2[idx2] as Vector3)
+	ss.commit(mesh)
+	mesh.surface_set_material(1, side_mat)
+	return mesh
+
+
+## ENV-01：門口牆端與高低牆交界補端柱，避免牆以平切斷面收尾。
+## 端柱用有厚度的 3D 方柱（牆面灰磚 + 頂視石板），尺寸與牆同高、略寬於牆厚。
+## wall_pillar_end.png 是正面圖，直立擺在側向牆端時只看得到頂蓋、變成一塊平板，所以保留素材但不引用。
+func _build_wall_end_pillars(parent: Node3D, seg_info: Array[Dictionary]) -> void:
+	if seg_info.size() != WALL_SEGMENTS:
+		return
+	var face_path: String = "%s/walls/wall_brick_face_tile_gray.png" % ENV_BASE
+	var top_path: String = "%s/walls/wall_cap_top_tile.png" % ENV_BASE
+	var face_mat := StandardMaterial3D.new()
+	face_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	face_mat.texture_repeat = true
+	face_mat.roughness = 0.88
+	if ResourceLoader.exists(face_path):
+		face_mat.albedo_texture = load(face_path) as Texture2D
+		face_mat.albedo_color = Color(0.95, 0.92, 0.90, 1.0)
+		face_mat.uv1_scale = Vector3(0.45, 1.4, 1.0)
+	var top_mat := StandardMaterial3D.new()
+	top_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	top_mat.texture_repeat = true
+	top_mat.roughness = 0.82
+	if ResourceLoader.exists(top_path):
+		top_mat.albedo_texture = load(top_path) as Texture2D
+		top_mat.albedo_color = Color(0.96, 0.94, 0.90, 1.0)
+	var root := Node3D.new()
+	root.name = "WallEndPillars"
+	parent.add_child(root)
+	var n: int = seg_info.size()
+	var count: int = 0
+	for k in range(n):
+		var cur: Dictionary = seg_info[k]
+		var nxt: Dictionary = seg_info[(k + 1) % n]
+		var cur_gap: bool = bool(cur["gap"])
+		var nxt_gap: bool = bool(nxt["gap"])
+		var cur_back: bool = bool(cur["back"])
+		var nxt_back: bool = bool(nxt["back"])
+		var at_gap_edge: bool = cur_gap != nxt_gap
+		var at_height_step: bool = (not cur_gap) and (not nxt_gap) and (cur_back != nxt_back)
+		if not at_gap_edge and not at_height_step:
+			continue
+		var kept: Dictionary = cur if not cur_gap else nxt
+		var kept_h: float = WALL_BACK_HEIGHT if bool(kept["back"]) else WALL_FRONT_HEIGHT
+		var joint: Vector3 = cur["p1"] as Vector3
+		var d: Vector3 = (kept["dir"] as Vector3).normalized()
+		# 方柱沿牆方向的長度
+		var along: float = 0.72
+		var shift := Vector3.ZERO
+		if at_gap_edge:
+			# 往開口內推半個柱寬，讓柱身蓋住端面
+			shift = (d if not cur_gap else -d) * (along * 0.35)
+		var yaw: float = -atan2(d.z, d.x)
+		var body_h: float = kept_h + WALL_CAP_THICKNESS + 0.10
+		var body := MeshInstance3D.new()
+		body.name = "WallEndPillar_%d" % count
+		var box := BoxMesh.new()
+		box.size = Vector3(along, body_h, WALL_THICKNESS + 0.30)
+		box.material = face_mat
+		body.mesh = box
+		body.position = Vector3(joint.x + shift.x, body_h * 0.5, joint.z + shift.z)
+		body.rotation.y = yaw
+		root.add_child(body)
+		var cap := MeshInstance3D.new()
+		cap.name = "WallEndPillarCap_%d" % count
+		var cap_size := Vector3(along + 0.18, 0.20, WALL_THICKNESS + 0.48)
+		cap.mesh = _make_wall_cap_mesh(cap_size, Vector3(joint.x + shift.x, 0.0, joint.z + shift.z), yaw, top_mat, face_mat)
+		cap.position = Vector3(joint.x + shift.x, body_h + 0.10, joint.z + shift.z)
+		cap.rotation.y = yaw
+		root.add_child(cap)
+		count += 1
+
+
+## ENV-01：朝南固定方向的直立 Sprite3D（不 billboard、不繞 Y 旋轉）。bottom_px 為貼圖內容底端所在列，對齊 ground_pos.y。
+func _add_fixed_south_sprite(parent: Node3D, node_name: String, tex_path: String, ground_pos: Vector3, px_size: float, bottom_px: float, priority: int) -> Sprite3D:
+	if not ResourceLoader.exists(tex_path):
+		return null
+	var tex: Texture2D = load(tex_path) as Texture2D
+	if tex == null:
+		return null
+	var sp := Sprite3D.new()
+	sp.name = node_name
+	sp.texture = tex
+	sp.pixel_size = px_size
+	sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.shaded = false
+	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	sp.render_priority = priority
+	sp.position = Vector3(ground_pos.x, ground_pos.y + (bottom_px - float(tex.get_height()) * 0.5) * px_size, ground_pos.z)
+	parent.add_child(sp)
+	return sp
