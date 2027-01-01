@@ -1197,8 +1197,9 @@ func receive_damage(packet: DamagePacket) -> float:
 				return 0.0
 
 	# 通用精準格擋（Perfect Parry / Deflect）：按下右鍵後 parry_window_sec = 0.20s（Unscaled）內受擊觸發
-	if universal_parry_timer > 0.0 and packet.is_counterable():
+	if universal_parry_timer > 0.0 and packet.is_counterable() and packet.allow_parry:
 		universal_parry_timer = 0.0
+		packet.was_parried = true
 		realtime_invincible_timer = maxf(realtime_invincible_timer, 0.35)
 		var spark_pos: Vector3 = global_position + aim_dir * 0.95 + Vector3(0.0, 1.15, 0.0)
 		CombatJuice.trigger_perfect_mechanic("PARRY", spark_pos, self, packet.attacker)

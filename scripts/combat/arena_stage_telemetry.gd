@@ -75,6 +75,13 @@ var cavalry_charge_dmg_total: float = 0.0
 var cavalry_kb_units: int = 0
 var cavalry_backline_hits: int = 0
 var cavalry_interrupts: int = 0
+var spitter_pierce_casts: int = 0
+var spitter_pierce_parried: int = 0
+var spitter_kb_units: int = 0
+var spitter_interrupts: int = 0
+var spitter_retreat_casts: int = 0
+var spitter_isolations: int = 0
+var spitter_pin_kills: int = 0
 
 ## hero_uptime_pct (matches BossModeTelemetry)
 var _hero_uptime_sec: float = 0.0
@@ -157,6 +164,13 @@ func start_stage(cfg: Dictionary) -> void:
 	cavalry_kb_units = 0
 	cavalry_backline_hits = 0
 	cavalry_interrupts = 0
+	spitter_pierce_casts = 0
+	spitter_pierce_parried = 0
+	spitter_kb_units = 0
+	spitter_interrupts = 0
+	spitter_retreat_casts = 0
+	spitter_isolations = 0
+	spitter_pin_kills = 0
 	_hero_uptime_sec = 0.0
 	_hero_recent_dmg_timer = 0.0
 
@@ -340,6 +354,41 @@ func record_cavalry_backline_hit() -> void:
 func record_cavalry_interrupt() -> void:
 	if active:
 		cavalry_interrupts += 1
+
+
+func record_spitter_pierce_cast() -> void:
+	if active:
+		spitter_pierce_casts += 1
+
+
+func record_spitter_pierce_parried() -> void:
+	if active:
+		spitter_pierce_parried += 1
+
+
+func record_spitter_kb_unit() -> void:
+	if active:
+		spitter_kb_units += 1
+
+
+func record_spitter_interrupt() -> void:
+	if active:
+		spitter_interrupts += 1
+
+
+func record_spitter_retreat_cast() -> void:
+	if active:
+		spitter_retreat_casts += 1
+
+
+func record_spitter_isolation() -> void:
+	if active:
+		spitter_isolations += 1
+
+
+func record_spitter_pin_kill() -> void:
+	if active:
+		spitter_pin_kills += 1
 
 
 ## MAGE-02：敵方單位對主角造成之 DoT 同步計入該單位 [unit_stats].dmg_dealt（不動 hero_dmg_dealt / ally_dmg_dealt，不影響 hero_dmg_share_pct 分母）
@@ -584,6 +633,13 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,cavalry_kb_units,%d" % cavalry_kb_units)
 	f.store_line("result,cavalry_backline_hits,%d" % cavalry_backline_hits)
 	f.store_line("result,cavalry_interrupts,%d" % cavalry_interrupts)
+	f.store_line("result,spitter_pierce_casts,%d" % spitter_pierce_casts)
+	f.store_line("result,spitter_pierce_parried,%d" % spitter_pierce_parried)
+	f.store_line("result,spitter_kb_units,%d" % spitter_kb_units)
+	f.store_line("result,spitter_interrupts,%d" % spitter_interrupts)
+	f.store_line("result,spitter_retreat_casts,%d" % spitter_retreat_casts)
+	f.store_line("result,spitter_isolations,%d" % spitter_isolations)
+	f.store_line("result,spitter_pin_kills,%d" % spitter_pin_kills)
 	f.store_line("")
 
 	f.store_line("[unit_stats]")

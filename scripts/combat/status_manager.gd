@@ -60,6 +60,7 @@ const DEFAULT_SPECS: Dictionary = {
 	"sanctuary_guard":    {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"haste":              {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"cavalry_haste":      {"duration": 2.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"spitter_retreat_haste": {"duration": 1.8, "tick_damage": 0.0, "tick_heal": 0.0,   "is_negative": false},
 	"slow_immune":        {"duration": 1.5, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"special_parry_vuln": {"duration": 1.8, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"empower":            {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
@@ -545,6 +546,9 @@ func get_move_speed_multiplier() -> float:
 	if active_statuses.has("cavalry_haste"):
 		var ch_bonus: float = clampf(float(active_statuses["cavalry_haste"].get("intensity", 0.50)), 0.05, 1.50)
 		mult *= (1.0 + ch_bonus)
+	if active_statuses.has("spitter_retreat_haste"):
+		var sr_bonus: float = clampf(float(active_statuses["spitter_retreat_haste"].get("intensity", 0.40)), 0.05, 1.50)
+		mult *= (1.0 + sr_bonus)
 	if active_statuses.has("battle_frenzy"):
 		mult *= 1.25
 	return maxf(0.2, mult)

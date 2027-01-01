@@ -24,6 +24,16 @@ var impact_vfx_fps: float = 18.0
 var apply_corrupt_bolt_dot: bool = false
 var corrupt_bolt_dot_duration: float = 4.0
 var applier_unit_id: String = ""
+## SPITTER-01 v2：主刺與背後扇形骨刺屬性
+var knockback_dist: float = 0.0
+var cannot_guard_break_front: bool = false
+var charge_interrupt_dur: float = 0.0
+var allow_parry: bool = true
+var is_spitter_main_spike: bool = false
+var is_spitter_fan_spike: bool = false
+var spitter_fan_spec: Dictionary = {}
+var spitter_fan_shared_hits: Array = []
+var spitter_isolation_flag: Array = []
 
 const MAX_PROJECTILE_POOL: int = 48
 static var _pool: Array[AiProjectile] = []
@@ -72,6 +82,15 @@ static func _acquire(parent: Node) -> AiProjectile:
 	proj.apply_corrupt_bolt_dot = false
 	proj.corrupt_bolt_dot_duration = 4.0
 	proj.applier_unit_id = ""
+	proj.knockback_dist = 0.0
+	proj.cannot_guard_break_front = false
+	proj.charge_interrupt_dur = 0.0
+	proj.allow_parry = true
+	proj.is_spitter_main_spike = false
+	proj.is_spitter_fan_spike = false
+	proj.spitter_fan_spec.clear()
+	proj.spitter_fan_shared_hits = []
+	proj.spitter_isolation_flag = []
 	proj._traveled = 0.0
 	proj._hit_targets.clear()
 	proj._anim_elapsed = 0.0
@@ -96,6 +115,15 @@ func _recycle() -> void:
 	impact_pool_spec.clear()
 	apply_corrupt_bolt_dot = false
 	applier_unit_id = ""
+	knockback_dist = 0.0
+	cannot_guard_break_front = false
+	charge_interrupt_dur = 0.0
+	allow_parry = true
+	is_spitter_main_spike = false
+	is_spitter_fan_spike = false
+	spitter_fan_spec.clear()
+	spitter_fan_shared_hits = []
+	spitter_isolation_flag = []
 	if get_parent() != null:
 		get_parent().remove_child(self)
 	if _pool.size() < MAX_PROJECTILE_POOL:
@@ -228,8 +256,8 @@ static func spawn_corrupt_pool_orb(
 	return proj
 
 
-## 腐化刺兵「隔山打牛」背後散射骨刺／毒綠投射物（排除剛受擊的前排主目標，直線飛行打擊後排弓兵／遠程）
-static func spawn_bone_spike(
+## SPITTER-01 v2 主刺投射物（速度 22 m/s、上限 7.5m、2.0x 無擊退、0.4s 蓄力打斷；命中或常規格擋後於目標背後觸發 4 發扇形骨刺，被 PARRY 取消整段且不吐骨刺）
+static func spawn_pierce_main_spike(
 	parent: Node,
 	start_pos: Vector3,
 	dir: Vector3,
@@ -237,9 +265,10 @@ static func spawn_bone_spike(
 	p_faction: String,
 	p_damage: float,
 	p_stun_mult: float = 1.0,
-	p_excluded_target: Variant = null,
-	p_speed: float = 16.5,
-	p_max_range: float = 9.5
+	p_speed: float = 22.0,
+	p_max_range: float = 7.5,
+	p_interrupt_dur: float = 0.40,
+	p_fan_spec: Dictionary = {}
 ) -> AiProjectile:
 	var proj: AiProjectile = _acquire(parent)
 	proj.attacker = p_attacker
@@ -251,6 +280,51 @@ static func spawn_bone_spike(
 	proj.max_range = p_max_range
 	proj.damage = p_damage
 	proj.stun_multiplier = p_stun_mult
+	proj.knockback_dist = 0.0
+	proj.charge_interrupt_dur = p_interrupt_dur
+	proj.allow_parry = true
+	proj.is_spitter_main_spike = true
+	proj.spitter_fan_spec = p_fan_spec.duplicate(true)
+	proj.hit_style = "crit"
+	proj.global_position = Vector3(start_pos.x, 0.90, start_pos.z)
+	proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_enemy_lancer_bone_spike_impact_1x4.png"
+	proj.impact_vfx_frames = 4
+	proj._build_sprite_proj("res://assets/vfx/gapfill/minion_enemy_lancer_bone_spike_fly_1x4.png", 4, 18.0, 0.0120, Color.WHITE)
+	return proj
+
+
+## SPITTER-01 v2 背後扇形散射骨刺（±20°/±50°、14 m/s、4.5m、0.8x、擊退 2.5m、排除主目標、每名其他目標最多吃 1 發、可格擋不可 PARRY）
+static func spawn_bone_spike(
+	parent: Node,
+	start_pos: Vector3,
+	dir: Vector3,
+	p_attacker: Variant,
+	p_faction: String,
+	p_damage: float,
+	p_stun_mult: float = 1.0,
+	p_excluded_target: Variant = null,
+	p_speed: float = 14.0,
+	p_max_range: float = 4.5,
+	p_knockback: float = 2.5,
+	p_shared_hits: Array = [],
+	p_iso_flag: Array = []
+) -> AiProjectile:
+	var proj: AiProjectile = _acquire(parent)
+	proj.attacker = p_attacker
+	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
+	proj.source_faction = p_faction
+	var flat_dir := Vector3(dir.x, 0.0, dir.z)
+	proj.direction = flat_dir.normalized() if flat_dir.length_squared() > 0.0001 else Vector3.LEFT
+	proj.speed = p_speed
+	proj.max_range = p_max_range
+	proj.damage = p_damage
+	proj.stun_multiplier = p_stun_mult
+	proj.knockback_dist = p_knockback
+	proj.cannot_guard_break_front = true
+	proj.allow_parry = false
+	proj.is_spitter_fan_spike = true
+	proj.spitter_fan_shared_hits = p_shared_hits
+	proj.spitter_isolation_flag = p_iso_flag
 	proj.hit_style = "crit"
 	proj.excluded_target = p_excluded_target
 	proj.global_position = Vector3(start_pos.x, 0.90, start_pos.z)
@@ -285,44 +359,6 @@ func _build_sprite_proj(tex_path: String, frames: int, fps: float, ps: float, ti
 			_anim_fps = maxf(1.0, fps)
 			return
 	_build_orb_visual(tint)
-
-
-func _build_bone_spike_visual() -> void:
-	var root := Node3D.new()
-	root.rotation.y = atan2(direction.x, direction.z)
-	add_child(root)
-
-	# 核心骨刺錐體（尖端朝前進方向 +Z）
-	var core := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.015
-	cone.bottom_radius = 0.11
-	cone.height = 0.88
-	var cmat := StandardMaterial3D.new()
-	cmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	cmat.albedo_color = Color(0.86, 1.0, 0.72, 1.0)
-	cone.material = cmat
-	core.mesh = cone
-	core.rotation.x = PI * 0.5
-	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(core)
-
-	# 外層毒綠螢光拖尾（便於混戰辨識 4 發扇形飛行軌跡）
-	var glow := MeshInstance3D.new()
-	var gcone := CylinderMesh.new()
-	gcone.top_radius = 0.04
-	gcone.bottom_radius = 0.18
-	gcone.height = 1.15
-	var gmat := StandardMaterial3D.new()
-	gmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	gmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	gmat.albedo_color = Color(0.28, 0.96, 0.42, 0.58)
-	gcone.material = gmat
-	glow.mesh = gcone
-	glow.position = Vector3(0.0, 0.0, -0.14)
-	glow.rotation.x = PI * 0.5
-	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(glow)
 
 
 func _build_arrow_visual(is_fire: bool) -> void:
@@ -374,6 +410,8 @@ func _physics_process(delta: float) -> void:
 			continue
 		if excluded_target != null and is_instance_valid(excluded_target) and node == excluded_target:
 			continue
+		if is_spitter_fan_spike and spitter_fan_shared_hits.has(node):
+			continue
 		if node.has_method("is_alive") and node.call("is_alive") != true:
 			continue
 		var t3 := node as Node3D
@@ -381,6 +419,8 @@ func _physics_process(delta: float) -> void:
 		var target_r: float = float(tr_val) if tr_val != null else 0.45
 		if _point_segment_dist_xz(t3.global_position, old_pos, new_pos) <= target_r + 0.28:
 			_hit_targets.append(t3)
+			if is_spitter_fan_spike:
+				spitter_fan_shared_hits.append(t3)
 			var pkt := DamagePacket.create(
 				attacker if is_instance_valid(attacker) else null,
 				source_faction,
@@ -388,18 +428,46 @@ func _physics_process(delta: float) -> void:
 				damage,
 				stun_multiplier,
 				true,
-				0.0
+				knockback_dist,
+				direction
 			)
 			pkt.set_source_position(old_pos)
 			pkt.hit_style = hit_style
 			pkt.causes_hitstun = causes_hitstun
 			pkt.allow_stun_accumulation = allow_stun_accumulation
+			pkt.cannot_guard_break_front = cannot_guard_break_front
+			pkt.charge_interrupt_dur = charge_interrupt_dur
+			pkt.allow_parry = allow_parry
 			if attacker_tier > 0:
 				pkt.attacker_tier = attacker_tier
 			pkt.statuses_to_apply = statuses_to_apply.duplicate(true)
+			var was_alive_before: bool = not bool(t3.get("is_dead")) if t3.get("is_dead") != null else true
+			var prev_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
 			var dealt_dmg: float = 0.0
 			if t3.has_method("receive_damage"):
 				dealt_dmg = float(t3.call("receive_damage", pkt))
+			if is_spitter_main_spike:
+				if pkt.was_parried:
+					if attacker != null and is_instance_valid(attacker) and attacker.has_method("on_spitter_main_spike_parried"):
+						attacker.call("on_spitter_main_spike_parried")
+					_recycle()
+					return
+				else:
+					t3.set_meta("_spitter_pinned_until", Time.get_ticks_msec() + 3000)
+					_spawn_spitter_rear_fan(t3)
+					if was_alive_before and t3.get("is_dead") != null and bool(t3.get("is_dead")):
+						t3.remove_meta("_spitter_pinned_until")
+						if ArenaManager.is_stage_telemetry_active():
+							ArenaManager.stage_telemetry.record_spitter_pin_kill()
+			if is_spitter_fan_spike and ArenaManager.is_stage_telemetry_active():
+				var post_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
+				if post_kb_t > prev_kb_t + 0.01:
+					ArenaManager.stage_telemetry.record_spitter_kb_unit()
+					if spitter_isolation_flag.size() > 0 and not bool(spitter_isolation_flag[0]):
+						spitter_isolation_flag[0] = true
+						ArenaManager.stage_telemetry.record_spitter_isolation()
+				if was_alive_before and t3.get("is_dead") != null and bool(t3.get("is_dead")):
+					ArenaManager.stage_telemetry.record_spitter_pin_kill()
 			if apply_corrupt_bolt_dot and dealt_dmg > 0.0:
 				var sm: Variant = t3.get("status_manager")
 				if sm != null and is_instance_valid(sm) and sm.has_method("apply_corrupt_dot_bolt"):
@@ -415,6 +483,49 @@ func _physics_process(delta: float) -> void:
 	var out_of_arena: bool = absf(new_pos.x) >= ArenaManager.ARENA_HALF_EXTENT or absf(new_pos.z) >= ArenaManager.ARENA_HALF_EXTENT
 	if _traveled >= max_range or out_of_arena:
 		_recycle()
+
+
+func _spawn_spitter_rear_fan(primary_target: Node3D) -> void:
+	var parent_node: Node = get_parent()
+	if parent_node == null or primary_target == null or not is_instance_valid(primary_target):
+		return
+	var tr_val: Variant = primary_target.get("collision_radius")
+	var target_r: float = float(tr_val) if tr_val != null else 0.45
+	var exit_origin: Vector3 = primary_target.global_position + direction * (target_r + 0.30)
+	# ART-SP-91：背後扇形爆裂特效
+	CombatJuice.spawn_sprite_vfx(
+		"res://assets/vfx/specials/minion_enemy_lancer_rear_fan_burst_1x10.png",
+		Vector3(exit_origin.x, 0.85, exit_origin.z),
+		10,
+		22.0,
+		0.0110,
+		direction,
+		parent_node
+	)
+	var fan_dmg: float = float(spitter_fan_spec.get("damage", damage * 0.4))
+	var fan_spd: float = float(spitter_fan_spec.get("speed", 14.0))
+	var fan_rng: float = float(spitter_fan_spec.get("range", 4.5))
+	var fan_kb: float = float(spitter_fan_spec.get("kb", 2.5))
+	var fan_stun: float = float(spitter_fan_spec.get("stun_mult", 1.0))
+	var shared_hits: Array = []
+	var iso_flag: Array = [false]
+	for deg in [-50.0, -20.0, 20.0, 50.0]:
+		var ldir: Vector3 = direction.rotated(Vector3.UP, deg_to_rad(deg)).normalized()
+		AiProjectile.spawn_bone_spike(
+			parent_node,
+			exit_origin,
+			ldir,
+			attacker,
+			source_faction,
+			fan_dmg,
+			fan_stun,
+			primary_target,
+			fan_spd,
+			fan_rng,
+			fan_kb,
+			shared_hits,
+			iso_flag
+		)
 
 
 func _spawn_impact_pool(hit_pos: Vector3) -> void:

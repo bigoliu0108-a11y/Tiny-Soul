@@ -134,6 +134,11 @@ var _cav_return_dir: Vector3 = Vector3.LEFT
 var _cav_turn_glint_fired: bool = false
 var _cav_turn_flipped: bool = false
 var _cav_last_melee_dmg_age: float = 999.0
+## SPITTER-01 v2：腐化刺兵貫穿主刺與撤退狀態
+var _spitter_pierce_target: Variant = null
+var _spitter_pierce_glint_fired: bool = false
+var _spitter_retreat_dir: Vector3 = Vector3.ZERO
+var _spitter_retreat_timer: float = 0.0
 var _charge_indicator_t: float = 0.0
 var _multi_hit_remaining: int = 0
 
@@ -1049,6 +1054,13 @@ func _physics_process(delta: float) -> void:
 			_update_visuals()
 			return
 
+	# SPITTER-01 v2：撤退移動期沿安全脫離方向以 +40% 移速拉開距離（不穿牆）
+	if _spitter_retreat_timer > 0.0 and _active_action_name.is_empty() and data != null and data.unit_id == "enemy_lancer":
+		var retreat_spd: float = data.move_speed * (status_manager.get_move_speed_multiplier() if is_instance_valid(status_manager) else 1.0)
+		_facing_dir = _spitter_retreat_dir
+		_move_with_velocity(_spitter_retreat_dir * retreat_spd + _compute_knockback_velocity())
+		_update_visuals()
+		return
 	# 狀態優先權 4：AUTO_ENGAGE（預設自主接戰）
 	current_state = AIState.AUTO_ENGAGE
 	_tick_auto_engage(delta)
@@ -1123,6 +1135,8 @@ func _tick_timers(delta: float) -> void:
 	if _breakthrough_speed_timer > 0.0:
 		_breakthrough_speed_timer = maxf(0.0, _breakthrough_speed_timer - delta)
 	_cav_last_melee_dmg_age = minf(999.0, _cav_last_melee_dmg_age + delta)
+	if _spitter_retreat_timer > 0.0:
+		_spitter_retreat_timer = maxf(0.0, _spitter_retreat_timer - delta)
 	if _hurt_timer > 0.0:
 		_hurt_timer = maxf(0.0, _hurt_timer - delta)
 	if _counter_stagger_timer > 0.0:
@@ -1444,6 +1458,13 @@ func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
 			if (not _is_mire_locked()) and _skill_ready("charge") and net_dist >= 1.5 and net_dist <= 8.0:
 				_start_cavalry_v2_charge(target)
 				return true
+		"enemy_lancer":
+			if _can_cast_spitter_retreat():
+				_start_spitter_v2_retreat()
+				return true
+			if _skill_ready("pierce_spike") and net_dist <= data.get_skill_float("pierce_spike", "range", 6.5):
+				_start_spitter_v2_pierce(target)
+				return true
 		"enemy_shield":
 			if _skill_ready("shield_slam") and net_dist >= 1.5 and net_dist <= 5.5:
 				_start_directional_charge(
@@ -1535,11 +1556,11 @@ func _try_attack_or_skill(target: Node3D) -> void:
 				return
 
 		"enemy_lancer":
+			if _can_cast_spitter_retreat():
+				_start_spitter_v2_retreat()
+				return
 			if _skill_ready("pierce_spike"):
-				var p_mult: float = data.get_skill_float("pierce_spike", "primary_mult", 1.2)
-				var p_stun: float = data.get_skill_float("pierce_spike", "stun_mult", 1.0)
-				_start_melee_skill("pierce_spike", target, 0.45, p_mult, p_stun, 0.0)
-				_set_skill_cd("pierce_spike")
+				_start_spitter_v2_pierce(target)
 				return
 
 		"enemy_mage":
@@ -2270,6 +2291,8 @@ func _resolve_attack_anim_name(act_name: String) -> StringName:
 		"enemy_lancer":
 			if act_name == "pierce_spike":
 				desired = &"skill_stab_spike_burst"
+			elif act_name == "spike_retreat":
+				desired = &"skill_ground_spikes"
 		"enemy_mage":
 			if act_name == "corrupt_bolt":
 				desired = &"skill_corrupt_bolt"
@@ -2512,6 +2535,12 @@ func _tick_active_action(delta: float) -> void:
 		return
 	if _active_action_name == "breakthrough" and data != null and data.unit_id == "ally_cavalry":
 		_tick_cavalry_v2_breakthrough(delta)
+		return
+	if _active_action_name == "pierce_spike" and data != null and data.unit_id == "enemy_lancer":
+		_tick_spitter_v2_pierce(delta)
+		return
+	if _active_action_name == "spike_retreat" and data != null and data.unit_id == "enemy_lancer":
+		_tick_spitter_v2_retreat(delta)
 		return
 
 	# 腐化狼指定飛撲（前搖霸體＋起跳鎖點＋跨排躍撲＋2.0m AOE）
@@ -3530,18 +3559,22 @@ func on_counter_interrupted(_counter_label: String, stagger_sec: float = -1.0) -
 	var was_shield_m2: bool = (_active_action_name == "shield_cleave_270")
 	var was_cs_slam: bool = (_active_action_name == "shield_slam" and _is_corrupt_shield_v2())
 	var was_cav_charge: bool = (_active_action_name == "charge" and not _cav_charge_phase.is_empty())
+	var was_spitter_pierce: bool = (_active_action_name == "pierce_spike" and data != null and data.unit_id == "enemy_lancer")
 	if _active_action_name == "wolf_pounce":
 		_pounce_cancelled_by_parry = true
 	_cancel_current_action()
 	if was_cav_charge and data != null:
 		if ArenaManager.is_stage_telemetry_active():
 			ArenaManager.stage_telemetry.record_cavalry_charge_parried()
-		_apply_special_parry_override(
+		special_parry_override(
 			"charge",
 			data.get_skill_float("charge", "parry_stagger", 1.8),
 			data.get_skill_float("charge", "parry_vuln", 0.30),
 			data.get_skill_float("charge", "cd", 7.0)
 		)
+		return
+	if was_spitter_pierce and data != null:
+		on_spitter_main_spike_parried()
 		return
 	if was_shield_m2 and data != null:
 		if ArenaManager.is_stage_telemetry_active() and _is_shield_v2():
@@ -3875,8 +3908,12 @@ func receive_damage(packet: DamagePacket) -> float:
 			_cancel_current_action()
 			if ArenaManager.is_stage_telemetry_active() and packet.attacker != null and is_instance_valid(packet.attacker):
 				var att_d: Variant = packet.attacker.get("data")
-				if att_d is UnitData and (att_d as UnitData).unit_id == "ally_cavalry":
-					ArenaManager.stage_telemetry.record_cavalry_interrupt()
+				if att_d is UnitData:
+					var int_att_uid: String = (att_d as UnitData).unit_id
+					if int_att_uid == "ally_cavalry":
+						ArenaManager.stage_telemetry.record_cavalry_interrupt()
+					elif int_att_uid == "enemy_lancer":
+						ArenaManager.stage_telemetry.record_spitter_interrupt()
 		_hurt_timer = maxf(_hurt_timer, packet.charge_interrupt_dur)
 	# 一般直擊硬直 0.2s（首領、基礎小兵、腐化狼飛撲與 SHIELD-01 M2/M3 蓄力霸體期皆不觸發一般硬直）
 	elif not (packet.charge_interrupt_dur > 0.0 and not can_be_charge_interrupted()) and not basic_minion and not triggered_stun and not data.is_boss and not _has_action_super_armor() and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
@@ -3945,6 +3982,11 @@ func _count_nearby_hostile_melee() -> int:
 func _die() -> void:
 	if is_dead:
 		return
+	if has_meta("_spitter_pinned_until"):
+		var pin_until: int = int(get_meta("_spitter_pinned_until"))
+		remove_meta("_spitter_pinned_until")
+		if Time.get_ticks_msec() <= pin_until and ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_spitter_pin_kill()
 	is_dead = true
 	# 首領最後一擊死亡瞬間觸發斬殺衝擊幀（黑白高對比閃＋放射集中線＋0.2x 慢動作 0.5s）
 	if data != null and data.is_boss:
@@ -4416,7 +4458,7 @@ func _move_with_velocity(vel: Vector3, is_charging: bool = false) -> Dictionary:
 	move_and_slide()
 	global_position.y = 0.0
 	var push_res: Dictionary = ArenaManager.resolve_tier_push(self, vel, is_charging)
-	global_position = ArenaManager.clamp_to_arena_oval(global_position, collision_radius + 0.25)
+	global_position = ArenaManager.clamp_to_walkable_oval(global_position, ArenaManager.UNIT_WALL_INSET)
 	return push_res
 
 
@@ -6977,7 +7019,7 @@ func _update_unit_corrupt_dot_vfx(delta: float) -> void:
 # ==============================================================================
 
 ## 共用特種兵精準看破（PARRY）覆寫：走 StatusManager（不動盾兵／全域 1.2s + 20%），供 CAVALRY-01 v2 與 SPITTER-01 v2 共用
-func _apply_special_parry_override(skill_name: String, stagger_sec: float = 1.8, vuln_bonus: float = 0.30, full_cd: float = 7.0) -> void:
+func special_parry_override(skill_name: String, stagger_sec: float = 1.8, vuln_bonus: float = 0.30, full_cd: float = 7.0) -> void:
 	_counter_stagger_timer = maxf(_counter_stagger_timer, stagger_sec)
 	if is_instance_valid(status_manager):
 		status_manager.apply_status("special_parry_vuln", stagger_sec, 0.0, vuln_bonus, false)
@@ -7413,4 +7455,214 @@ func _tick_cavalry_v2_breakthrough(_delta: float) -> void:
 					ArenaManager.stage_telemetry.record_cavalry_kb_unit()
 	if _action_timer >= _action_total:
 		_skill_cooldowns["breakthrough"] = data.get_skill_float("breakthrough", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
+		_finish_current_action(true)
+
+
+# ==============================================================================
+# SPITTER-01 v2：腐化刺兵（enemy_lancer）貫穿主刺＋背後 4 發分海骨刺＋撤退整隊
+# ==============================================================================
+
+func on_spitter_main_spike_parried() -> void:
+	if data == null or data.unit_id != "enemy_lancer":
+		return
+	if _active_action_name == "pierce_spike":
+		_cancel_current_action()
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_spitter_pierce_parried()
+	special_parry_override(
+		"pierce_spike",
+		data.get_skill_float("pierce_spike", "parry_stagger", 1.8),
+		data.get_skill_float("pierce_spike", "parry_vuln", 0.30),
+		data.get_skill_float("pierce_spike", "cd", 6.5)
+	)
+
+
+func _can_cast_spitter_retreat() -> bool:
+	if not _skill_ready("spike_retreat"):
+		return false
+	var min_m: int = int(data.get_skill_float("spike_retreat", "min_melee", 2.0))
+	var rad: float = data.get_skill_float("spike_retreat", "radius", 2.5)
+	var recent_sec: float = data.get_skill_float("spike_retreat", "recent_melee_sec", 1.0)
+	return _cav_last_melee_dmg_age <= recent_sec and _count_nearby_hostile_melee_within(rad) >= min_m
+
+
+func _start_spitter_v2_pierce(target: Node3D) -> void:
+	_active_action_name = "pierce_spike"
+	_spitter_pierce_target = target
+	_spitter_pierce_glint_fired = false
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("pierce_spike", "windup", 0.70)
+	_action_total = _action_windup + data.get_skill_float("pierce_spike", "recovery", 0.40)
+	_action_fired = false
+	_use_frame_driven_attack = false
+	_action_dir = _dir_to(target) if (target != null and is_instance_valid(target)) else _facing_dir
+	if _action_dir.length_squared() < 0.0001:
+		_action_dir = Vector3.LEFT if data.faction == "enemy" else Vector3.RIGHT
+	_action_dir = Vector3(_action_dir.x, 0.0, _action_dir.z).normalized()
+	_facing_dir = _action_dir
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_spitter_pierce_cast()
+	_play_sprite_anim(&"skill_stab_spike_burst")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.pause()
+		_anim_sprite.frame = 0
+
+
+func _tick_spitter_v2_pierce(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	var windup: float = _action_windup
+	var flash_lead: float = data.get_skill_float("pierce_spike", "flash_lead", 0.30)
+	var main_range: float = data.get_skill_float("pierce_spike", "main_range", 7.5)
+
+	if not _action_fired:
+		# 前搖期間若鎖定目標死亡或閃出有效範圍（> 7.5m）：提前收手進入 1.5s 短冷卻
+		if _spitter_pierce_target != null:
+			var t_dead_or_gone: bool = not is_instance_valid(_spitter_pierce_target)
+			if not t_dead_or_gone:
+				var tn: Node3D = _spitter_pierce_target as Node3D
+				if (tn.has_method("is_alive") and tn.call("is_alive") != true) or Vector2(tn.global_position.x - global_position.x, tn.global_position.z - global_position.z).length() > main_range + 0.5:
+					t_dead_or_gone = true
+				else:
+					_action_dir = _dir_to(tn)
+					_facing_dir = _action_dir
+			if t_dead_or_gone:
+				_skill_cooldowns["pierce_spike"] = data.get_skill_float("pierce_spike", "short_cd", 1.5) + randf_range(0.0, mob_attack_cd_jitter_max)
+				_finish_current_action(false)
+				return
+
+		# ART-SP-87 拉伸 hold 對齊 0.70s 前搖（f0..f3 起勢，f4 蓄力停幀，f5 準備刺出）
+		if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_stab_spike_burst":
+			var ratio: float = clampf(_action_timer / maxf(0.01, windup), 0.0, 1.0)
+			if ratio < 0.32:
+				_anim_sprite.frame = clampi(int((ratio / 0.32) * 4.0), 0, 3)
+			elif ratio < 0.90:
+				_anim_sprite.frame = 4
+			else:
+				_anim_sprite.frame = 5
+
+		# 最後 0.30s 黃色閃光＋時機圈
+		if not _spitter_pierce_glint_fired and _action_timer >= maxf(0.0, windup - flash_lead):
+			_spitter_pierce_glint_fired = true
+			var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.38) + Vector3(0.0, data.collision_height * special_visual_scale * 0.78, 0.0)
+			CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, _facing_dir)
+			CombatJuice.spawn_parry_timing_ring(glint_pos, flash_lead, Color(1.0, 0.90, 0.22, 1.0), 1.35)
+
+		if _action_timer >= windup:
+			_action_fired = true
+			if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_stab_spike_burst":
+				_anim_sprite.frame = 6
+			var parent_node: Node = get_parent()
+			if parent_node != null:
+				var eff_dmg: float = _get_effective_damage()
+				var p_mult: float = data.get_skill_float("pierce_spike", "primary_mult", 2.0)
+				var f_mult: float = data.get_skill_float("pierce_spike", "fan_mult", 0.8)
+				var fan_spec: Dictionary = {
+					"damage": eff_dmg * f_mult,
+					"speed": data.get_skill_float("pierce_spike", "fan_speed", 14.0),
+					"range": data.get_skill_float("pierce_spike", "fan_range", 4.5),
+					"kb": data.get_skill_float("pierce_spike", "fan_kb", 2.5),
+					"stun_mult": data.get_skill_float("pierce_spike", "stun_mult", 1.0),
+				}
+				var launch_pos: Vector3 = global_position + _action_dir * (collision_radius + 0.35)
+				AiProjectile.spawn_pierce_main_spike(
+					parent_node,
+					launch_pos,
+					_action_dir,
+					self,
+					data.faction,
+					eff_dmg * p_mult,
+					data.get_skill_float("pierce_spike", "stun_mult", 1.0),
+					data.get_skill_float("pierce_spike", "main_speed", 22.0),
+					main_range,
+					data.get_skill_float("pierce_spike", "interrupt_dur", 0.40),
+					fan_spec
+				)
+	else:
+		# 收招 0.40s（f7..f11）
+		if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_stab_spike_burst":
+			var rec_dur: float = maxf(0.01, _action_total - windup)
+			var rf: float = clampf((_action_timer - windup) / rec_dur, 0.0, 1.0)
+			_anim_sprite.frame = clampi(7 + int(rf * 5.0), 7, 11)
+		if _action_timer >= _action_total:
+			_skill_cooldowns["pierce_spike"] = data.get_skill_float("pierce_spike", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
+			_finish_current_action(true)
+
+
+func _pick_spitter_retreat_dir() -> Vector3:
+	var sum_pos := Vector3.ZERO
+	var cnt: int = 0
+	for t3 in _collect_hostile_targets():
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d <= 4.5:
+			sum_pos += t3.global_position
+			cnt += 1
+	var away := Vector3.ZERO
+	if cnt > 0:
+		var centroid: Vector3 = sum_pos / float(cnt)
+		away = Vector3(global_position.x - centroid.x, 0.0, global_position.z - centroid.z)
+	if away.length_squared() < 0.0001:
+		away = -_facing_dir
+	away = Vector3(away.x, 0.0, away.z).normalized() if away.length_squared() > 0.0001 else Vector3.RIGHT
+	# 撞牆時依序嘗試 0° → ±45° → ±90°
+	var best_dir: Vector3 = away
+	var best_walk: float = -1.0
+	for deg in [0.0, 45.0, -45.0, 90.0, -90.0]:
+		var cand: Vector3 = away.rotated(Vector3.UP, deg_to_rad(deg)).normalized()
+		var wd: float = _measure_walkable_dist(global_position, cand, 4.0, ArenaManager.UNIT_WALL_INSET)
+		if wd >= 2.0:
+			return cand
+		if wd > best_walk:
+			best_walk = wd
+			best_dir = cand
+	return best_dir
+
+
+func _start_spitter_v2_retreat() -> void:
+	_active_action_name = "spike_retreat"
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("spike_retreat", "windup", 0.20)
+	_action_total = _action_windup + 0.24
+	_action_fired = false
+	_use_frame_driven_attack = false
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_spitter_retreat_cast()
+	_play_sprite_anim(&"skill_ground_spikes")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.speed_scale = 1.4
+		_anim_sprite.play()
+
+
+func _tick_spitter_v2_retreat(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	if not _action_fired and _action_timer >= _action_windup:
+		_action_fired = true
+		var rad: float = data.get_skill_float("spike_retreat", "radius", 2.5)
+		var mult: float = data.get_skill_float("spike_retreat", "mult", 1.0)
+		var kb: float = data.get_skill_float("spike_retreat", "kb", 1.5)
+		var stun_m: float = data.get_skill_float("spike_retreat", "stun_mult", 1.0)
+		var spd_bonus: float = data.get_skill_float("spike_retreat", "speed_bonus", 0.40)
+		var spd_dur: float = data.get_skill_float("spike_retreat", "speed_duration", 1.8)
+		# ART-SP-94：地面骨刺破土特效
+		CombatJuice.spawn_vfx_slot("vfx_lancer_ground_spike_erupt", global_position + Vector3(0.0, 0.25, 0.0), _facing_dir)
+		var dmg: float = _get_effective_damage() * mult
+		for t3 in _collect_hostile_targets():
+			var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+			if d > rad:
+				continue
+			var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, stun_m, true, kb)
+			pkt.cannot_guard_break_front = true
+			pkt.set_source_position(global_position)
+			var prev_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
+			if t3.has_method("receive_damage"):
+				t3.call("receive_damage", pkt)
+			if ArenaManager.is_stage_telemetry_active():
+				var post_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
+				if post_kb_t > prev_kb_t + 0.01:
+					ArenaManager.stage_telemetry.record_spitter_kb_unit()
+		_spitter_retreat_dir = _pick_spitter_retreat_dir()
+		_spitter_retreat_timer = spd_dur
+		if is_instance_valid(status_manager):
+			status_manager.apply_status("spitter_retreat_haste", spd_dur, 0.0, spd_bonus, false)
+	if _action_timer >= _action_total:
+		_skill_cooldowns["spike_retreat"] = data.get_skill_float("spike_retreat", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
 		_finish_current_action(true)

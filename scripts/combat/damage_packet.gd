@@ -30,6 +30,8 @@ var is_unblockable: bool = false                # SHIELD-01 Mode 3 等不可格�
 var cannot_guard_break_front: bool = false      # CAVALRY-01 v2 / SPITTER-01 v2：命中舉盾正面(<=105°)免疫破盾與擊退
 var charge_interrupt_dur: float = 0.0           # 獨立 0.4s 蓄力打斷旗標（不共用 is_hard_cc，可斷普通蓄力／術士 burst，不可斷盾 M2/M3 與 Boss）
 var explicit_knockback_dir: bool = false        # true 時 compute_knockback_dir 直接沿用 knockback_dir（供騎兵橫向分海擊飛）
+var allow_parry: bool = true                    # false 時仍可常規格擋，但不可觸發 PARRY（供腐化刺兵背後扇形骨刺使用）
+var was_parried: bool = false                   # 命中時若被主角 PARRY，由 hero_controller 寫回 true
 var causes_hitstun: bool = true                 # 長矛內圈懲罰設為 false
 var hit_style: String = "normal"                # "normal" / "crit" / "weak" / "dot" / "heal"
 var damage_cause: String = ""                   # 死因／來源標籤（boss_melee / leap_crush / boulder_throw / stone_explode / slime_pool / dot / other）
