@@ -74,7 +74,7 @@ func _ge() -> Node:
 func _ready() -> void:
 	name = "ArenaMenu"
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	unit_counts = FormationController.get_default_counts()
@@ -382,19 +382,20 @@ func _adjust_selected_item(step: int) -> void:
 
 func _build_ui() -> void:
 	_dim_bg = ColorRect.new()
-	_dim_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dim_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dim_bg.color = Color(0.02, 0.03, 0.06, 0.72)
 	_dim_bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_dim_bg)
 
+	var center_wrap := CenterContainer.new()
+	center_wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dim_bg.add_child(center_wrap)
+
 	_panel = PanelContainer.new()
-	_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_panel.offset_left = -390.0
-	_panel.offset_top = -275.0
-	_panel.offset_right = 390.0
-	_panel.offset_bottom = 275.0
+	_panel.custom_minimum_size = Vector2(780.0, 540.0)
 	_panel.add_theme_stylebox_override("panel", _make_style(Color(0.07, 0.09, 0.14, 0.96), Color(0.55, 0.72, 0.98, 0.75), 10, 2))
-	add_child(_panel)
+	center_wrap.add_child(_panel)
 
 	var root_vbox := VBoxContainer.new()
 	root_vbox.add_theme_constant_override("separation", 8)
