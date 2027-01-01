@@ -990,7 +990,10 @@ func _physics_process(delta: float) -> void:
 	var hard_cc: bool = (is_instance_valid(status_manager) and status_manager.is_hard_cc_locked()) or _counter_stagger_timer > 0.0 or _hurt_timer > 0.0
 	if hard_cc:
 		current_state = AIState.DISABLED
-		_cancel_current_action()
+		# CAVALRY-02：去程霸體期間，僅由一般硬直（_hurt_timer）造成的停頓不取消衝鋒；硬控與 PARRY 失衡照常取消
+		var cav_hurt_only: bool = _hurt_timer > 0.0 and _counter_stagger_timer <= 0.0 and not (is_instance_valid(status_manager) and status_manager.is_hard_cc_locked()) and _is_cavalry_out_leg_super_armor()
+		if not cav_hurt_only:
+			_cancel_current_action()
 		if _stone_slime_behavior != null:
 			_stone_slime_behavior.on_interrupted()
 		_move_with_velocity(_compute_knockback_velocity())
@@ -3608,6 +3611,10 @@ func on_counter_interrupted(_counter_label: String, stagger_sec: float = -1.0) -
 func apply_light_stagger(duration: float) -> void:
 	if is_dead or (data != null and data.is_boss):
 		return
+	if _is_cavalry_out_leg_super_armor():
+		# CAVALRY-02：去程霸體期間輕硬直（如盾兵 M3 stagger_non_player）不打斷，仍照常受傷
+		_hurt_flash_timer = maxf(_hurt_flash_timer, 0.16)
+		return
 	_cancel_current_action()
 	_hurt_timer = maxf(_hurt_timer, duration)
 	_hurt_flash_timer = maxf(_hurt_flash_timer, 0.16)
@@ -5188,7 +5195,12 @@ func _is_shield_v2_super_armor() -> bool:
 
 
 func _has_action_super_armor() -> bool:
-	return _is_wolf_pounce_super_armor() or _is_shield_v2_super_armor() or _is_mage_burst_super_armor()
+	return _is_wolf_pounce_super_armor() or _is_shield_v2_super_armor() or _is_mage_burst_super_armor() or _is_cavalry_out_leg_super_armor()
+
+
+## CAVALRY-02：騎兵僅在去程（leg1）具霸體；一般直擊與輕硬直不打斷，PARRY 與硬控（暈眩／冰凍／時停）仍可打斷
+func _is_cavalry_out_leg_super_armor() -> bool:
+	return data != null and data.unit_id == "ally_cavalry" and _active_action_name == "charge" and _cav_charge_phase == "leg1"
 
 
 func _angle_to_target_deg(tgt: Node3D) -> float:
@@ -6501,6 +6513,9 @@ func _is_mage_burst_super_armor() -> bool:
 
 
 func _is_mire_locked() -> bool:
+	# CAVALRY-02：騎兵（含敵方人類騎兵，unit_id 同為 ally_cavalry）不再被泥沼封鎖移動或技能，改由 StatusManager 施加 50% 移速緩速
+	if data != null and data.unit_id == "ally_cavalry":
+		return false
 	return is_instance_valid(status_manager) and status_manager.is_movement_skill_locked()
 
 
@@ -7333,6 +7348,135 @@ func _pick_cavalry_return_dir(out_dir: Vector3) -> Vector3:
 	return best_dir
 
 
+
+## CAVALRY-02 去程路線選擇：
+## 候選＝朝目前目標方向、朝 12m 內各敵對單位方向、以及目標方向 ±20/±35/±50/±70°。
+## 若某路線走廊會撞上「舉盾中」盾兵的正面（盾兵面向與「盾兵→騎兵」夾角 ≤105°），視為撞盾正面。
+## 目前目標方向未撞盾正面時維持原路線；撞到時改選不撞盾正面的路線，優先命中遠程（弓兵／術士／聖焰法師），
+## 其次後排，其次命中數，再其次偏離原方向較小。全部候選都撞盾正面時，仍優先遠程命中。
+func _pick_cavalry_out_dir(base_dir: Vector3) -> Vector3:
+	var base := Vector3(base_dir.x, 0.0, base_dir.z)
+	if base.length_squared() < 0.0001:
+		return base_dir
+	base = base.normalized()
+	var dash_dist: float = data.get_skill_float("charge", "dash_dist", 8.0)
+	var half_w: float = data.get_skill_float("charge", "corridor_half_width", 1.2)
+	var hostiles: Array[Node3D] = _collect_hostile_targets()
+	var shields: Array[Node3D] = []
+	for t3 in hostiles:
+		if _is_raised_shield_unit(t3):
+			shields.append(t3)
+	if shields.is_empty():
+		return base
+
+	var candidates: Array[Vector3] = [base]
+	for deg in [20.0, -20.0, 35.0, -35.0, 50.0, -50.0, 70.0, -70.0]:
+		candidates.append(base.rotated(Vector3.UP, deg_to_rad(deg)).normalized())
+	for t3 in hostiles:
+		var v := Vector3(t3.global_position.x - global_position.x, 0.0, t3.global_position.z - global_position.z)
+		var l: float = v.length()
+		if l > 0.05 and l <= 12.0:
+			var dn: Vector3 = v / l
+			if dn.dot(base) >= cos(deg_to_rad(80.0)):
+				candidates.append(dn)
+
+	var base_blocked: bool = _cavalry_line_hits_shield_front(base, dash_dist, half_w, shields)
+	if not base_blocked:
+		return base
+
+	var best: Vector3 = base
+	var best_clear: bool = false
+	var best_ranged: int = -1
+	var best_back: int = -1
+	var best_hits: int = -1
+	var best_dot: float = -2.0
+	var found: bool = false
+	for cdir in candidates:
+		var walk_d: float = _measure_walkable_dist(global_position, cdir, dash_dist, ArenaManager.UNIT_WALL_INSET)
+		if walk_d < 2.0:
+			continue
+		var clear: bool = not _cavalry_line_hits_shield_front(cdir, dash_dist, half_w, shields)
+		var corr_len: float = minf(dash_dist, walk_d)
+		var hits: int = 0
+		var ranged_hits: int = 0
+		var back_hits: int = 0
+		for t3 in hostiles:
+			var rel := Vector3(t3.global_position.x - global_position.x, 0.0, t3.global_position.z - global_position.z)
+			var along: float = rel.dot(cdir)
+			if along < -0.3 or along > corr_len + 0.35:
+				continue
+			var perp: float = absf(cdir.cross(rel).y)
+			var tr: float = float(t3.get("collision_radius")) if t3.get("collision_radius") != null else 0.35
+			if perp <= half_w + tr:
+				hits += 1
+				if _is_cavalry_ranged_target(t3):
+					ranged_hits += 1
+				if _is_cavalry_backline_target(t3):
+					back_hits += 1
+		var d: float = cdir.dot(base)
+		var better: bool = false
+		if not found:
+			better = true
+		elif clear != best_clear:
+			better = clear
+		elif ranged_hits != best_ranged:
+			better = ranged_hits > best_ranged
+		elif back_hits != best_back:
+			better = back_hits > best_back
+		elif hits != best_hits:
+			better = hits > best_hits
+		else:
+			better = d > best_dot
+		if better:
+			found = true
+			best = cdir
+			best_clear = clear
+			best_ranged = ranged_hits
+			best_back = back_hits
+			best_hits = hits
+			best_dot = d
+	return best
+
+
+func _is_raised_shield_unit(t3: Node3D) -> bool:
+	if t3 == null or not is_instance_valid(t3):
+		return false
+	if t3.get("is_dead") == true:
+		return false
+	return t3.get("_shield_v2_guard_active") == true or t3.get("_cs_guard_active") == true
+
+
+func _cavalry_line_hits_shield_front(cdir: Vector3, dash_dist: float, half_w: float, shields: Array[Node3D]) -> bool:
+	var front_cos: float = cos(deg_to_rad(105.0))
+	for sh in shields:
+		var rel := Vector3(sh.global_position.x - global_position.x, 0.0, sh.global_position.z - global_position.z)
+		var along: float = rel.dot(cdir)
+		if along < -0.3 or along > dash_dist + 0.6:
+			continue
+		var perp: float = absf(cdir.cross(rel).y)
+		var tr: float = float(sh.get("collision_radius")) if sh.get("collision_radius") != null else 0.45
+		if perp > half_w + tr:
+			continue
+		var fv: Variant = sh.get("_facing_dir")
+		if not (fv is Vector3):
+			return true
+		var facing := Vector3((fv as Vector3).x, 0.0, (fv as Vector3).z)
+		var to_cav := Vector3(global_position.x - sh.global_position.x, 0.0, global_position.z - sh.global_position.z)
+		if facing.length_squared() < 0.0001 or to_cav.length_squared() < 0.01:
+			return true
+		if facing.normalized().dot(to_cav.normalized()) >= front_cos:
+			return true
+	return false
+
+
+func _is_cavalry_ranged_target(t3: Node3D) -> bool:
+	if t3 == null or not is_instance_valid(t3):
+		return false
+	var ud: Variant = t3.get("data")
+	if ud is UnitData:
+		return (ud as UnitData).is_ranged
+	return false
+
 func _is_cavalry_backline_target(t3: Node3D) -> bool:
 	if t3 == null or not is_instance_valid(t3):
 		return false
@@ -7364,6 +7508,8 @@ func _start_cavalry_v2_charge(target: Node3D) -> void:
 	if _action_dir.length_squared() < 0.0001:
 		_action_dir = Vector3.RIGHT if data.faction == "ally" else Vector3.LEFT
 	_action_dir = Vector3(_action_dir.x, 0.0, _action_dir.z).normalized()
+	# CAVALRY-02：去程路線選擇——避開會撞進舉盾正面（≤105°）的路線，優先斜切後排弓兵／術士
+	_action_dir = _pick_cavalry_out_dir(_action_dir)
 	_cav_out_dir = _action_dir
 	_facing_dir = _action_dir
 	_spawn_charge_indicator(_charge_dist_remaining, _action_dir)
@@ -7426,7 +7572,11 @@ func _deliver_cavalry_v2_charge_hits(mult: float, stun_m: float, kb: float) -> v
 		var cross_y: float = _action_dir.cross(rel).y
 		var right_vec := Vector3(-_action_dir.z, 0.0, _action_dir.x).normalized()
 		var kb_vec: Vector3 = right_vec if (absf(cross_y) < 0.001 or cross_y >= 0.0) else (-right_vec)
-		var dmg: float = _get_effective_damage() * mult
+		# CAVALRY-02：對遠程單位（弓兵／術士／聖焰法師等 is_ranged）衝鋒倍率 3.5，其餘維持 mult（2.5）
+		var hit_mult: float = mult
+		if _is_cavalry_ranged_target(t3):
+			hit_mult = data.get_skill_float("charge", "ranged_mult", 3.5)
+		var dmg: float = _get_effective_damage() * hit_mult
 		var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, stun_m, true, kb, kb_vec)
 		pkt.explicit_knockback_dir = true
 		pkt.cannot_guard_break_front = true

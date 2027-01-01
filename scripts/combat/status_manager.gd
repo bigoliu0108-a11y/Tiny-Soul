@@ -520,6 +520,14 @@ func has_death_prevention() -> bool:
 
 
 ## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、物理緩速 slow_40 -40%、黏液池 slime_snare -55%、加速 +25%、戰場號令 +25%
+func _owner_is_cavalry() -> bool:
+	var p: Node = get_parent()
+	if p == null or not is_instance_valid(p):
+		return false
+	var d: Variant = p.get("data")
+	return d is UnitData and (d as UnitData).unit_id == "ally_cavalry"
+
+
 func get_move_speed_multiplier() -> float:
 	var slow_mult: float = 1.0
 	if active_statuses.has("chill"):
@@ -546,6 +554,9 @@ func get_move_speed_multiplier() -> float:
 	# CAVALRY-01 v2：slow_immune 僅豁免移速減緩，絕不解除 corrupt_mire 的 is_movement_skill_locked()
 	if active_statuses.has("slow_immune"):
 		slow_mult = 1.0
+	# CAVALRY-02：騎兵在泥沼中不再被封鎖，改為 50% 移速緩速（突圍 slow_immune 亦不免除）
+	if active_statuses.has("corrupt_mire") and _owner_is_cavalry():
+		slow_mult = minf(slow_mult, 0.5)
 	var mult: float = slow_mult
 	if active_statuses.has("haste"):
 		mult *= 1.25
