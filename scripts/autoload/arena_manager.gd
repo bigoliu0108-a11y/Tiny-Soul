@@ -142,6 +142,7 @@ const ENEMY_GATE_SPAWN: Vector3 = Vector3(16.0, 0.0, 0.0)    # 3 點鐘敵方出
 const WEST_SPAWN_X: float = -10.5  # 英雄出生點（西側出口前方）
 const EAST_SPAWN_X: float = 10.0   # 敵側基準
 const UNIT_SPACING: float = 1.5    # 同列間隔 1.5m
+const ENEMY_HUMAN_PREFIX: String = "enemy_human_"  # FORM-HUMAN-01 陣列模式敵方人類軍 key 前綴
 
 const UNIT_SCENE_PATH: String = "res://scenes/ai/ai_unit.tscn"
 const UNIT_RESOURCE_PATHS: Dictionary = {
@@ -1596,16 +1597,28 @@ func _spawn_faction_formation(faction: String, counts: Dictionary) -> void:
 		return
 
 	var rows: Dictionary = {"front": [], "mid": [], "back": []}
+	var enemy_human_rows: Dictionary = {"front": [], "mid": [], "back": []}
 	for uid in counts.keys():
 		var n: int = maxi(0, int(counts[uid]))
-		if n <= 0 or not _unit_data_cache.has(uid):
+		if n <= 0:
 			continue
-		var ud: UnitData = _unit_data_cache[uid] as UnitData
-		if ud.faction != faction:
+		# FORM-HUMAN-01：敵方人類軍 enemy_human_<兵種> → ally_<兵種>，沿用對應 ally_* 的列位（近戰前／中排、遠程後排）
+		var is_enemy_human: bool = faction == "enemy" and str(uid).begins_with(ENEMY_HUMAN_PREFIX)
+		var data_id: String = ("ally_" + str(uid).trim_prefix(ENEMY_HUMAN_PREFIX)) if is_enemy_human else str(uid)
+		if not _unit_data_cache.has(data_id):
+			continue
+		var ud: UnitData = _unit_data_cache[data_id] as UnitData
+		if is_enemy_human:
+			if ud.faction != "ally":
+				continue
+		elif ud.faction != faction:
 			continue
 		var row_key: String = ud.formation_row if rows.has(ud.formation_row) else "front"
 		for _i in range(n):
-			(rows[row_key] as Array).append(ud)
+			if is_enemy_human:
+				(enemy_human_rows[row_key] as Array).append(ud)
+			else:
+				(rows[row_key] as Array).append(ud)
 
 	var row_x: Dictionary = (
 		{"front": -8.5, "mid": -10.5, "back": -12.5}
@@ -1634,6 +1647,32 @@ func _spawn_faction_formation(faction: String, counts: Dictionary) -> void:
 				1.8 if ud.is_boss else 1.2
 			)
 			_spawn_single_unit(ud, spawn_pos)
+
+	# FORM-HUMAN-01：敵方人類軍接在同列怪物之後，沿用該列 x 座標，複用 GAUNTLET 反轉陣營生成
+	if faction == "enemy":
+		for row_key in ["front", "mid", "back"]:
+			var eh_list: Array = enemy_human_rows[row_key] as Array
+			if eh_list.is_empty():
+				continue
+			var eh_base_x: float = float(row_x[row_key])
+			# 該列沒有怪物：敵方人類軍自行置中；該列已有怪物：接在怪物最後一個站位之後，不移動既有怪物
+			var eh_existing: Array = rows[row_key] as Array
+			var eh_first_z: float = -float(eh_list.size() - 1) * UNIT_SPACING * 0.5
+			if not eh_existing.is_empty():
+				var eh_has_boss: bool = false
+				for e_ud in eh_existing:
+					if (e_ud as UnitData).is_boss:
+						eh_has_boss = true
+						break
+				var eh_spacing: float = 2.2 if eh_has_boss else UNIT_SPACING
+				var eh_exist_start: float = -float(eh_existing.size() - 1) * eh_spacing * 0.5
+				eh_first_z = eh_exist_start + float(eh_existing.size()) * eh_spacing
+			for idx in range(eh_list.size()):
+				var eh_ud: UnitData = eh_list[idx] as UnitData
+				var eh_pos: Vector3 = clamp_to_arena_oval(
+					Vector3(eh_base_x, 0.0, eh_first_z + float(idx) * UNIT_SPACING), 1.2
+				)
+				_spawn_gauntlet_enemy_unit(eh_ud.unit_id, eh_pos, true)
 
 
 func _spawn_single_unit(ud: UnitData, pos: Vector3) -> void:

@@ -14,6 +14,16 @@ const WEAPON_SLOTS: Array[String] = [
 	"4: 細劍+盾槍",
 ]
 
+## 陣列模式「敵方人類軍」：獨立 key（enemy_human_<兵種>），生成時由 ArenaManager 去掉前綴換回 ally_* 並複用 GAUNTLET 反轉陣營機制
+const ENEMY_HUMAN_UNIT_DEFS: Array[Dictionary] = [
+	{"id": "enemy_human_spearman",  "label": "敵方 槍兵",     "short": "敵方槍兵",     "faction": "enemy_human", "default": 0},
+	{"id": "enemy_human_archer",    "label": "敵方 弓兵",     "short": "敵方弓兵",     "faction": "enemy_human", "default": 0},
+	{"id": "enemy_human_shield",    "label": "敵方 盾兵",     "short": "敵方盾兵",     "faction": "enemy_human", "default": 0},
+	{"id": "enemy_human_cavalry",   "label": "敵方 騎兵",     "short": "敵方騎兵",     "faction": "enemy_human", "default": 0},
+	{"id": "enemy_human_assassin",  "label": "敵方 刺客",     "short": "敵方刺客",     "faction": "enemy_human", "default": 0},
+	{"id": "enemy_human_holy_mage", "label": "敵方 聖焰法師", "short": "敵方聖焰法師", "faction": "enemy_human", "default": 0},
+]
+
 const ALL_UNIT_DEFS: Array[Dictionary] = [
 	{"id": "ally_spearman",  "label": "我方 槍兵",     "short": "槍兵",     "faction": "ally",  "default": 2},
 	{"id": "ally_archer",    "label": "我方 弓兵",     "short": "弓兵",     "faction": "ally",  "default": 1},
@@ -122,6 +132,7 @@ var _panel_body: Control
 var _placement_status_label: Label
 var _placement_buttons: Dictionary = {}
 var _unit_spinboxes: Dictionary = {}
+var _enemy_human_toggle: Button = null
 
 ## 三種測試模式切換與獨立浮動 Debug Window 參照
 const PAUSE_MENU_SCRIPT := preload("res://ui/pause_menu.gd")
@@ -1051,6 +1062,49 @@ func _build_top_left_sandbox_panel() -> void:
 		spin_grid.add_child(row)
 		_unit_spinboxes[uid] = sb
 
+	# --- C-2. 敵方人類軍（反轉陣營，FORM-HUMAN-01）：獨立 key enemy_human_*，摺疊區塊避免擠爆面板 ---
+	var eh_toggle := Button.new()
+	eh_toggle.text = "▶ 敵方人類軍（反轉陣營）"
+	eh_toggle.toggle_mode = true
+	eh_toggle.focus_mode = Control.FOCUS_NONE
+	eh_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	eh_toggle.add_theme_font_size_override("font_size", 11)
+	eh_toggle.modulate = Color(1.0, 0.55, 0.72, 1.0)
+	formation_box.add_child(eh_toggle)
+
+	var eh_grid := GridContainer.new()
+	eh_grid.columns = 2
+	eh_grid.add_theme_constant_override("h_separation", 8)
+	eh_grid.add_theme_constant_override("v_separation", 3)
+	eh_grid.visible = false
+	formation_box.add_child(eh_grid)
+	eh_toggle.toggled.connect(func(on: bool) -> void:
+		eh_grid.visible = on
+		eh_toggle.text = ("▼ " if on else "▶ ") + "敵方人類軍（反轉陣營）"
+	)
+	_enemy_human_toggle = eh_toggle
+
+	for def in ENEMY_HUMAN_UNIT_DEFS:
+		var eh_uid: String = def["id"] as String
+		var eh_row := HBoxContainer.new()
+		eh_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var eh_lbl := Label.new()
+		eh_lbl.text = def["short"] as String
+		eh_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		eh_lbl.add_theme_font_size_override("font_size", 11)
+		eh_lbl.modulate = Color(1.0, 0.55, 0.72, 1.0)
+		eh_row.add_child(eh_lbl)
+
+		var eh_sb := SpinBox.new()
+		eh_sb.min_value = 0
+		eh_sb.max_value = 30
+		eh_sb.step = 1
+		eh_sb.value = int(def["default"])
+		eh_sb.custom_minimum_size = Vector2(68.0, 22.0)
+		eh_row.add_child(eh_sb)
+		eh_grid.add_child(eh_row)
+		_unit_spinboxes[eh_uid] = eh_sb
+
 	var action_row := HBoxContainer.new()
 	action_row.add_theme_constant_override("separation", 8)
 	formation_box.add_child(action_row)
@@ -1557,6 +1611,11 @@ func _on_start_battle_pressed() -> void:
 			allies[uid] = cnt
 		else:
 			enemies[uid] = cnt
+	for def in ENEMY_HUMAN_UNIT_DEFS:
+		var eh_uid: String = def["id"] as String
+		var eh_cnt: int = int((_unit_spinboxes[eh_uid] as SpinBox).value)
+		if eh_cnt > 0:
+			enemies[eh_uid] = eh_cnt
 	ArenaManager.start_battle(allies, enemies)
 
 
