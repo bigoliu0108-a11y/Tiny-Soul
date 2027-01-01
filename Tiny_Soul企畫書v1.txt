@@ -261,7 +261,7 @@
 | **我方小兵** | **槍兵** | 中距離近戰 | `360` | `72` | `15` | `3.5 m/s` | `0.35m / 1.5m` | 基礎近戰普攻（`1.0x`）。 |
 | **我方小兵** | **弓兵** | 遠距離輸出 | `195` | `39` | `23` | `3.5 m/s` | `0.35m / 1.5m` | 基礎遠程射擊（`1.0x`）。 |
 | **我方特種** | **盾兵**（`ally_shield`） | 前線防護守點 | `1380` | `276` | `15` | `3.5 m/s` | `0.58m / 1.9m` | **M1 `shield_quick_swing`** `0.85x`；**M2 `shield_cleave_270`** 三段每段 `1.5x`（CD `6.0s`）；**M3 `shield_heavy_slam`** `4.0x`（CD `7.0s`）；**`raise_shield_v2`**：正面 `±105°` 減傷 `80%`（`4.0s`，CD `10.0s`），自然結束釋放盾擊波（詳見下方「人類盾兵 `SHIELD-01`」）。 |
-| **我方特種** | **騎兵** | 高速突擊切後 | `465` | `93` | `16` | `3.5 m/s` | `0.35m / 1.5m` | **指向衝鋒**：`1.6x`（固定方向 `6.5m`，遵守物理碰撞等級，CD `6.0s`）；**突圍**：`1.0x` 加速 `+40%` `2.5s`（CD `8.0s`）。 |
+| **我方特種** | **騎兵** | 高速突擊切後 | `550` | `93` | `16` | `4.5 m/s` | `0.35m / 1.5m` | **CAVALRY-01 v2 二連折返破陣衝鋒**：`2.5x`、`12 m/s`、每段 `8m`、無限穿透、橫向擊飛 `2.2m`（CD `7.0s`）；**突圍整隊**：`1.0x`、擊退 `1.5m`、`+50%` 移速 `2.0s`、免減速 `1.5s`（CD `6.5s`）。`is_tank = false`。詳見文末【CAVALRY-01 v2】。 |
 | **我方特種** | **刺客** | 偷襲部隊／切後排 | `540` | `108` | `25` | `3.5 m/s` | `0.35m / 1.5m` | **鎖敵範圍 `1.3x`**；開戰前潛行跟隨我方側後方 `3.0m～4.0m`；滿足交戰／遠程施法／孤立 `1.5s` 時以 **突襲 `1.5x`**（CD `10.0s`）瞬移切敵後排；受擊或敵進 `3.5m` 破隱；維持 `30%` 影步閃避與 `80%` 紅圈單次側步閃避。 |
 | **我方特種** | **聖焰法師** | 遠程破甲破坦 | `420` | `84` | `27` | `3.5 m/s` | `0.35m / 1.5m` | **引導型追蹤火焰噴槍**：`4.0s` 直線貫穿破甲＋破坦百分比 DoT。 |
 | **敵方小兵** | **腐化村民** | 近距離快速兵 | `231` | `46.2` | `8.8` | `3.5 m/s` | `0.35m / 1.5m` | **撲擊**：`0.3x` 蓄力前搖撲擊，CD `3.5s`。 |
@@ -524,3 +524,19 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
 - corrupt_mire：半徑 2.8m、射程 8.5m 不變；新增 AI 減攻速 30%（泥沼內敵方 AI 攻速 ×0.70，含盾兵 M1 與普攻冷卻；主角不吃，Boss 免疫），走 StatusManager 取最強來源不疊加。
 - 遙測統計：修復 StatusManager corrupt_dot 歸屬並同步累計主角所受 corrupt_dot，使 mage_dot_dmg_total 完整併入 [unit_stats] enemy_mage 的 dmg_dealt，不影響 hero_dmg_share_pct 分母（hero_dmg_dealt + ally_dmg_dealt）；mage_dot_* 欄位照舊保留。
 - 交叉對照紀錄（2027-01-01）：見 docs/balance/MAGE02_MATRIX.md。我方盾兵對術士 5/5 勝，原版術士對照亦為 5/5；未因該測試修改數值。
+
+【CAVALRY-01 v2 騎兵衝散重做同步（2027-01-01）】
+- 適用單位：騎兵只有 resources/units/ally_cavalry.tres 一份資源；敵方人類騎兵 enemy_human_cavalry 由同一資源以 faction = "enemy" 生成，因此基礎數值與技能同時套用於我方騎兵與敵方人類騎兵，邏輯依 data.faction 區分敵我（零友傷）。
+- 基礎數值：max_hp 465 → 550、is_tank false、move_speed 3.5 → 4.5、base_damage 16 不變。
+- 技能 1 charge（二連折返破陣衝鋒）：CD 7.0s（完成或被取消／硬控／死亡／PARRY 後才開始計，另加 0～0.35s 隨機錯峰，不會 CD 一好就立刻施放）、12 m/s、每段 8m、無限穿透、倍率 2.5x。時間軸：前搖 0.65s（最後 0.30s 黃色閃光＋時機圈）→ 去程 → 折返轉身 0.55s（最後 0.30s 閃光＋時機圈）→ 回程 → 收招 0.35s，全程約 2.88s（實測 2.91s）；撞牆時該段提前結束進入下一階段。硬控或死亡取消整段衝鋒並進入完整 CD。
+- 回程方向：限制在去程反方向 ±60° 內；候選為反方向每 15° 與 10m 內敵方方向，排除到牆／邊界（內縮 0.35m）可行距離 < 2.0m 的方向；以 8m × 半寬 1.2m 走廊評分：① 命中敵數多 → ② 後排／遠程多 → ③ 最近目標距離短 → ④ 最接近 180° 反向。
+- 地面預警線：去程前搖與折返轉身期間（回程路線）貼地顯示；我方用 ART-SP-32 藍線，敵方用 ART-SP-03 紅線。
+- 橫向分海擊飛：命中單位沿衝鋒方向的垂直方向被擊退 2.2m（位於衝鋒線右側或正中央往右、左側往左）。舉盾中且攻擊來源在正面 ±105° 內的人類盾兵／腐化盾兵免疫破盾與擊退（仍吃減傷後傷害）；側背面 >105° 照常擊退。
+- PARRY：任一階段被 PARRY 即取消整段衝鋒，騎兵硬直 1.8s 並受到 +30% 傷害（StatusManager special_parry_vuln），進入完整 7.0s CD；盾兵 1.2s／+20% 與全域 PARRY 不變。
+- 0.4s 蓄力打斷：獨立旗標 can_be_charge_interrupted（不共用 is_hard_cc），可打斷術士 corrupt_burst、聖焰引導與一般蓄力；不可打斷盾兵 M2/M3 霸體、舉盾中單位與 Boss。
+- 技能 2 breakthrough（突圍整隊）：CD 6.5s（同樣加隨機錯峰）、倍率 1.0x、半徑 2.5m、擊退 1.5m（不破正面舉盾）、+50% 移速 2.0s（cavalry_haste）、免減速 1.5s（slow_immune，只免疫移速減緩，不解 corrupt_mire 的位移技封鎖）。觸發條件：2.5m 內有 ≥2 名敵方近戰，且最近 1.0s 內受到過近戰傷害。
+- 泥沼：_try_attack_or_skill 的騎兵 charge 補上 not _is_mire_locked()，泥沼中不起手衝鋒。
+- 防穿牆：新增共用邊界夾制 ArenaManager.clamp_to_walkable_oval(pos, inset = 0.35)（與術士 blink 相同內縮 0.35m，供 SPITTER-01 v2 之後共用）；騎兵衝鋒以每步 ≤0.25m 分段移動並檢查 Layer 1 牆面與橢圓邊界。既有隱性剋制關係保留。
+- 美術：折返轉身 skill_charge_turn_1x8.png（8 幀 512×320、40fps、ticks 2,3,3,3,3,2,3,3＝0.55s、不循環、無命中幀、f4 之後翻面、停在 f7、pivot 160,290）；去程結束停在 ART-SP-29 f7（貼地幀），回程從 ART-SP-29 f7 起接（不是 f5）；轉身期間 sprite offset.y +2px 修正 pivot 290 與 SP-29 的 288 差異。突圍用 ART-SP-27 skill_sweep＋ART-SP-36 金色橫掃弧；普攻用 ART-SP-26 skill_lance_thrust。
+- CSV v1.1 新增 7 欄：cavalry_charge_casts、cavalry_charge_parried、cavalry_breakthrough_casts、cavalry_charge_dmg_total、cavalry_kb_units、cavalry_backline_hits、cavalry_interrupts。
+- 驗收：tools/check_cavalry_02.gd 45/45 PASS。5 槍＋2 弓鏡像 A/B（無騎兵基準、左側騎兵、右側騎兵各 5 場）結果見 STATUS.md。

@@ -494,6 +494,13 @@ func get_hero_spawn_position() -> Vector3:
 	return clamp_to_arena_oval(Vector3(WEST_SPAWN_X, 0.0, 0.0), 1.0)
 
 
+## 共用可行走邊界內縮常數（供 MAGE-01 閃現、CAVALRY-01 v2 衝鋒／擊退、SPITTER-01 v2 擊退共用）
+const UNIT_WALL_INSET: float = 0.35
+
+## 共用邊界夾制函式（內縮 0.35m，防高速位移與擊退出界穿牆）
+func clamp_to_walkable_oval(pos: Vector3, inset: float = UNIT_WALL_INSET) -> Vector3:
+	return clamp_to_arena_oval(pos, inset)
+
 ## 數學橢圓邊界約束：(x / (a - margin))^2 + (z / (b - margin))^2 <= 1.0
 func clamp_to_arena_oval(pos: Vector3, margin: float = 0.8) -> Vector3:
 	var ea: float = maxf(2.0, ARENA_OVAL_A - margin)

@@ -455,3 +455,4 @@
 | `BOSS-VFX-07` | 技能 6：黏液吞噬連線 | `_devour_beams` 純色方條 `MeshInstance3D` | 脈動白絲牽引光束貼圖＋吸收完成回血／強化爆裂特效 | `[ ]` 待補 |
 | `BOSS-VFX-08` | 可破壞石頭（`DestructibleStone`） | 3 態切換＋`_spawn_ring_vfx` 純色圓環 | 破石碎裂石塊粒子、破石 HoT 4.0m 綠光擴散波、引爆紅火爆炸特效（註：`assets/vfx/gapfill/vfx_rock_warning_pulse_1x6.png` 已有貼圖尚未接線） | `[ ]` 待補／接線 |
 | `BOSS-VFX-09` | 首領專屬狀態回饋 | 僅 `modulate` 疊色 | `stone_break_hot`（回血綠光）、`stone_explode_dot`（爆石灼傷）、`slime_snare`（腳底白絲纏繞＋禁閃避提示） | `[ ]` 待補 |
+| V-CAV2 | ally_cavalry | 折返轉身（CAVALRY-01 v2） | AI | skill_charge_turn_1x8（8f 512×320，40fps，ticks 2,3,3,3,3,2,3,3＝0.55s，不循環，pivot 160,290） | 轉身期間回程線：我方 ART-SP-32 藍／敵方 ART-SP-03 紅 | cavalry_v2/cavalry_charge_turn.zip | assets/units/ally_cavalry/skill_charge_turn_1x8.png | Sprite 序列幀 | ✅ | — | ✅ CAVALRY-01 v2 已接線；ART-SP-26 普攻、ART-SP-27＋36 突圍、ART-SP-03 敵方預警線同步接線 |

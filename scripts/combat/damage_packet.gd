@@ -27,6 +27,9 @@ var has_source_position: bool = false
 var aoe_id: int = -1                            # GROUND_AOE 唯一識別碼（AI 單次擲骰防抖用）
 var is_boss_aoe: bool = false                   # 僅首領「腐化守將」的 GROUND_AOE 不可反制；一般小兵／特種兵紅圈可反制
 var is_unblockable: bool = false                # SHIELD-01 Mode 3 等不可格擋／不可 PARRY 攻擊
+var cannot_guard_break_front: bool = false      # CAVALRY-01 v2 / SPITTER-01 v2：命中舉盾正面(<=105°)免疫破盾與擊退
+var charge_interrupt_dur: float = 0.0           # 獨立 0.4s 蓄力打斷旗標（不共用 is_hard_cc，可斷普通蓄力／術士 burst，不可斷盾 M2/M3 與 Boss）
+var explicit_knockback_dir: bool = false        # true 時 compute_knockback_dir 直接沿用 knockback_dir（供騎兵橫向分海擊飛）
 var causes_hitstun: bool = true                 # 長矛內圈懲罰設為 false
 var hit_style: String = "normal"                # "normal" / "crit" / "weak" / "dot" / "heal"
 var damage_cause: String = ""                   # 死因／來源標籤（boss_melee / leap_crush / boulder_throw / stone_explode / slime_pool / dot / other）
@@ -94,6 +97,10 @@ func set_source_position(pos: Vector3) -> DamagePacket:
 
 ## 統一擊退方向計算：優先依 (受擊者位置 - 攻擊來源位置) 之 X/Z 水平向量正規化，絕不使用受擊者 aim_dir
 func compute_knockback_dir(victim_pos: Vector3) -> Vector3:
+	if explicit_knockback_dir and knockback_dir.length_squared() > 0.0001:
+		var ed := Vector3(knockback_dir.x, 0.0, knockback_dir.z)
+		if ed.length_squared() > 0.0001:
+			return ed.normalized()
 	var dir := Vector3.ZERO
 	if attacker != null and is_instance_valid(attacker) and attacker is Node3D:
 		dir = victim_pos - (attacker as Node3D).global_position

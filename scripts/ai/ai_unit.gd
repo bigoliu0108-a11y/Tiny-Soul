@@ -126,6 +126,14 @@ var _charge_speed_damp: float = 1.0
 var _charge_max_hits: int = -1
 var _charge_indicator: Node3D = null
 var _charge_indicator_sprite: Sprite3D = null
+## CAVALRY-01 v2：二連折返破陣衝鋒狀態機與近戰受擊追蹤
+var _cav_charge_phase: String = ""            # "" / "windup1" / "leg1" / "turn" / "leg2" / "recovery"
+var _cav_phase_timer: float = 0.0
+var _cav_out_dir: Vector3 = Vector3.RIGHT
+var _cav_return_dir: Vector3 = Vector3.LEFT
+var _cav_turn_glint_fired: bool = false
+var _cav_turn_flipped: bool = false
+var _cav_last_melee_dmg_age: float = 999.0
 var _charge_indicator_t: float = 0.0
 var _multi_hit_remaining: int = 0
 
@@ -1114,6 +1122,7 @@ func _tick_timers(delta: float) -> void:
 				_magic_spring_tick_timer = 0.0
 	if _breakthrough_speed_timer > 0.0:
 		_breakthrough_speed_timer = maxf(0.0, _breakthrough_speed_timer - delta)
+	_cav_last_melee_dmg_age = minf(999.0, _cav_last_melee_dmg_age + delta)
 	if _hurt_timer > 0.0:
 		_hurt_timer = maxf(0.0, _hurt_timer - delta)
 	if _counter_stagger_timer > 0.0:
@@ -1429,17 +1438,11 @@ func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
 			if _skill_ready("ambush") and _is_ranged_enemy_target(target) and net_dist <= blink_rng:
 				return _start_assassin_ambush(target)
 		"ally_cavalry":
-			if (not _is_mire_locked()) and _skill_ready("charge") and net_dist >= 1.5 and net_dist <= 7.5:
-				_start_directional_charge(
-					"charge",
-					target,
-					data.get_skill_float("charge", "dash_speed", 12.0),
-					data.get_skill_float("charge", "dash_dist", 6.5),
-					data.get_skill_float("charge", "mult", 1.6),
-					data.get_skill_float("charge", "stun_mult", 2.0),
-					data.get_skill_float("charge", "kb", 1.5)
-				)
-				_set_skill_cd("charge")
+			if _can_cast_cavalry_breakthrough():
+				_start_cavalry_v2_breakthrough()
+				return true
+			if (not _is_mire_locked()) and _skill_ready("charge") and net_dist >= 1.5 and net_dist <= 8.0:
+				_start_cavalry_v2_charge(target)
 				return true
 		"enemy_shield":
 			if _skill_ready("shield_slam") and net_dist >= 1.5 and net_dist <= 5.5:
@@ -1487,22 +1490,11 @@ func _try_attack_or_skill(target: Node3D) -> void:
 			return
 
 		"ally_cavalry":
-			if _skill_ready("charge"):
-				_start_directional_charge(
-					"charge",
-					target,
-					data.get_skill_float("charge", "dash_speed", 12.0),
-					data.get_skill_float("charge", "dash_dist", 6.5),
-					data.get_skill_float("charge", "mult", 1.6),
-					data.get_skill_float("charge", "stun_mult", 2.0),
-					data.get_skill_float("charge", "kb", 1.5)
-				)
-				_set_skill_cd("charge")
+			if _can_cast_cavalry_breakthrough():
+				_start_cavalry_v2_breakthrough()
 				return
-			if _skill_ready("breakthrough"):
-				_breakthrough_speed_timer = data.get_skill_float("breakthrough", "duration", 2.5)
-				_start_melee_skill("breakthrough", target, 0.42, 1.0, 1.0, 1.5)
-				_set_skill_cd("breakthrough")
+			if (not _is_mire_locked()) and _skill_ready("charge"):
+				_start_cavalry_v2_charge(target)
 				return
 
 		"ally_assassin":
@@ -2174,16 +2166,19 @@ func _apply_holy_flame_beam_hits() -> void:
 					sm.apply_status("armor_break", ab_dur, -1.0, 1.0, target_inv)
 
 
-func _spawn_charge_indicator(dist: float) -> void:
+func _spawn_charge_indicator(dist: float, dir_override: Vector3 = Vector3.ZERO) -> void:
 	_clear_charge_indicator()
-	# ART-SP-32：騎兵衝鋒路線預警 Sprite（256px, 10f @ 20fps，取代純色藍色 BoxMesh）
-	var tex: Texture2D = load("res://assets/vfx/specials/vfx_cavalry_charge_lane_blue_1x10.png") as Texture2D
+	var lane_dir: Vector3 = dir_override if dir_override.length_squared() > 0.0001 else _action_dir
+	lane_dir = Vector3(lane_dir.x, 0.0, lane_dir.z).normalized() if lane_dir.length_squared() > 0.0001 else Vector3.RIGHT
+	# 我方用 ART-SP-32 藍線、敵方用 ART-SP-03 紅直線預警（均為 10f Sprite 序列幀）
+	var tex_path: String = "res://assets/vfx/specials/vfx_cavalry_charge_lane_blue_1x10.png" if data.faction == "ally" else "res://assets/vfx/specials/vfx_telegraph_line_red_3phase_1x10.png"
+	var tex: Texture2D = load(tex_path) as Texture2D
 	if tex == null:
 		return
 	var holder := Node3D.new()
 	add_child(holder)
-	holder.position = _action_dir * (dist * 0.5) + Vector3(0.0, 0.07, 0.0)
-	holder.rotation.y = atan2(_action_dir.x, _action_dir.z)
+	holder.position = lane_dir * (dist * 0.5) + Vector3(0.0, 0.07, 0.0)
+	holder.rotation.y = atan2(lane_dir.x, lane_dir.z)
 	var sp := Sprite3D.new()
 	sp.texture = tex
 	sp.hframes = 10
@@ -2195,14 +2190,12 @@ func _spawn_charge_indicator(dist: float) -> void:
 	sp.transparent = true
 	sp.double_sided = true
 	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	sp.render_priority = 12
+	sp.render_priority = -3
 	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var fw: float = maxf(1.0, float(tex.get_width()) / 10.0)
 	sp.pixel_size = 1.0 / fw
 	sp.rotation.y = -PI * 0.5
-	sp.scale = Vector3(dist, 1.0, 1.25)
-	if data.faction != "ally":
-		sp.modulate = Color(1.35, 0.35, 0.45, 0.92)
+	sp.scale = Vector3(dist, 1.0, 1.35)
 	holder.add_child(sp)
 	_charge_indicator = holder
 	_charge_indicator_sprite = sp
@@ -2318,9 +2311,11 @@ func _resolve_attack_anim_name(act_name: String) -> StringName:
 				desired = &"skill_shadowstep"
 		"ally_cavalry":
 			if act_name == "breakthrough":
-				desired = &"skill_breakout"
+				desired = &"skill_sweep"
 			elif act_name == "charge":
 				desired = &"skill_charge"
+			elif act_name == "basic" or act_name == "attack":
+				desired = &"skill_lance_thrust"
 		"ally_holy_mage":
 			if act_name == "holy_flame_beam":
 				desired = &"skill_beam_cast"
@@ -2511,6 +2506,12 @@ func _tick_active_action(delta: float) -> void:
 		return
 	if _active_action_name == "corrupt_mire" and _is_mage_v2():
 		_tick_mage_mire(delta)
+		return
+	if _active_action_name == "charge" and not _cav_charge_phase.is_empty():
+		_tick_cavalry_v2_charge(delta)
+		return
+	if _active_action_name == "breakthrough" and data != null and data.unit_id == "ally_cavalry":
+		_tick_cavalry_v2_breakthrough(delta)
 		return
 
 	# 腐化狼指定飛撲（前搖霸體＋起跳鎖點＋跨排躍撲＋2.0m AOE）
@@ -3448,6 +3449,11 @@ func _finish_current_action(apply_recovery_pause: bool = true) -> void:
 		_anim_sprite.speed_scale = 1.0
 	_action_dash_speed = 0.0
 	_is_directional_charge = false
+	_cav_charge_phase = ""
+	_cav_phase_timer = 0.0
+	_cav_turn_glint_fired = false
+	_cav_turn_flipped = false
+	_clear_charge_indicator()
 	_charge_hit_targets.clear()
 	_charge_dist_remaining = 0.0
 	_charge_speed_damp = 1.0
@@ -3501,6 +3507,9 @@ func _cancel_current_action() -> void:
 		_skill_cooldowns["corrupt_burst"] = data.get_skill_float("corrupt_burst", "cd", 6.5)
 	elif _active_action_name == "corrupt_blink" and _is_mage_v2() and not _action_fired:
 		_skill_cooldowns["corrupt_blink"] = data.get_skill_float("corrupt_blink", "cd", 11.0)
+	elif _active_action_name == "charge" and not _cav_charge_phase.is_empty() and data != null:
+		_clear_charge_indicator()
+		_skill_cooldowns["charge"] = data.get_skill_float("charge", "cd", 7.0) + randf_range(0.0, mob_attack_cd_jitter_max)
 	_s2_pending_action = ""
 	_s2_turn_timer = 0.0
 	# 腐化狼指定飛撲打斷 CD 分流：前搖被打斷設 CD 1.0s；滯空被打斷設 CD 6.0s 且不觸發落地 AOE
@@ -3520,9 +3529,20 @@ func on_counter_interrupted(_counter_label: String, stagger_sec: float = -1.0) -
 		return
 	var was_shield_m2: bool = (_active_action_name == "shield_cleave_270")
 	var was_cs_slam: bool = (_active_action_name == "shield_slam" and _is_corrupt_shield_v2())
+	var was_cav_charge: bool = (_active_action_name == "charge" and not _cav_charge_phase.is_empty())
 	if _active_action_name == "wolf_pounce":
 		_pounce_cancelled_by_parry = true
 	_cancel_current_action()
+	if was_cav_charge and data != null:
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_cavalry_charge_parried()
+		_apply_special_parry_override(
+			"charge",
+			data.get_skill_float("charge", "parry_stagger", 1.8),
+			data.get_skill_float("charge", "parry_vuln", 0.30),
+			data.get_skill_float("charge", "cd", 7.0)
+		)
+		return
 	if was_shield_m2 and data != null:
 		if ArenaManager.is_stage_telemetry_active() and _is_shield_v2():
 			ArenaManager.stage_telemetry.record_shield_m2_parried()
@@ -3628,18 +3648,27 @@ func receive_damage(packet: DamagePacket) -> float:
 	var was_v2_guarding: bool = _shield_v2_guard_active
 	var v2_is_front: bool = true
 	var v2_bypass_guard: bool = (not packet.is_direct_hit) or packet.ignore_damage_reduction or (not packet.is_counterable())
+	var to_attacker_xz := Vector3.ZERO
+	if packet.attacker != null and is_instance_valid(packet.attacker) and packet.attacker is Node3D:
+		to_attacker_xz = (packet.attacker as Node3D).global_position - global_position
+	elif packet.has_source_position:
+		to_attacker_xz = packet.source_position - global_position
+	else:
+		to_attacker_xz = -packet.compute_knockback_dir(global_position)
+	to_attacker_xz.y = 0.0
 	if was_v2_guarding:
-		var to_src_v2 := -packet.compute_knockback_dir(global_position)
 		var half_deg: float = data.get_skill_float("raise_shield_v2", "front_half_angle_deg", 105.0)
-		v2_is_front = (to_src_v2.length_squared() < 0.01) or (_facing_dir.dot(to_src_v2.normalized()) >= cos(deg_to_rad(half_deg)))
+		v2_is_front = (to_attacker_xz.length_squared() < 0.01) or (_facing_dir.dot(to_attacker_xz.normalized()) >= cos(deg_to_rad(half_deg)))
 		if not v2_bypass_guard and v2_is_front:
 			var front_dr: float = data.get_skill_float("raise_shield_v2", "front_dr", 0.80)
 			guard_mult = 1.0 - front_dr
 			_shield_v2_raw_taken += maxf(0.0, packet.base_damage)
-	# SHIELD-02：腐化盾兵 raise_shield 360° 周身直接傷害 -60%（DoT／穿透／不可格擋穿透減傷）
+	# SHIELD-02：腐化盾兵 raise_shield 360° 周身直接傷害 -60%（DoT／穿透／不可格擋穿透減傷）；正面 ±105° 供 cannot_guard_break_front 判定
 	var was_cs_guarding: bool = _cs_guard_active
+	var cs_is_front: bool = true
 	var cs_bypass_guard: bool = (not packet.is_direct_hit) or packet.ignore_damage_reduction or (not packet.is_counterable())
 	if was_cs_guarding:
+		cs_is_front = (to_attacker_xz.length_squared() < 0.01) or (_facing_dir.dot(to_attacker_xz.normalized()) >= cos(deg_to_rad(105.0)))
 		if not cs_bypass_guard:
 			var cs_dr: float = data.get_skill_float("raise_shield", "dr", 0.60)
 			guard_mult = 1.0 - cs_dr
@@ -3670,6 +3699,8 @@ func receive_damage(packet: DamagePacket) -> float:
 
 	if actual > 0.0:
 		_ooc_timer = 0.0
+		if packet.attack_type == DamagePacket.AttackType.MELEE:
+			_cav_last_melee_dmg_age = 0.0
 		if data != null and data.faction == "ally":
 			if not packet.damage_cause.is_empty():
 				last_damage_cause = packet.damage_cause
@@ -3765,15 +3796,19 @@ func receive_damage(packet: DamagePacket) -> float:
 				if status_manager.apply_status(sid, float(st.get("duration", -1.0)), float(st.get("tick_amount", -1.0)), float(st.get("intensity", 1.0)), false):
 					status_manager.set_status_applier(sid, from_hero_g, att_side, att_uid)
 
-	# SHIELD-01 舉盾擊退規則：強擊退(>=2.0m)不分角度直接破盾並擊退；輕擊退(<2.0m)正面免位移、背面照常擊退
+	# SHIELD-01 / CAVALRY-01 v2 舉盾擊退規則：掛 cannot_guard_break_front 時正面(<=105°)免疫破盾與擊退，側背(>105°)照常擊退
 	var v2_skip_kb: bool = false
 	var v2_strong_kb_break: bool = false
 	if was_v2_guarding and packet.knockback_dist > 0.0:
 		var strong_th: float = data.get_skill_float("raise_shield_v2", "strong_kb_threshold", 2.0)
-		if packet.knockback_dist >= strong_th:
+		if packet.cannot_guard_break_front and v2_is_front:
+			v2_skip_kb = true
+		elif packet.knockback_dist >= strong_th:
 			v2_strong_kb_break = true
 		elif v2_is_front:
 			v2_skip_kb = true
+	if was_cs_guarding and packet.cannot_guard_break_front and cs_is_front and packet.knockback_dist > 0.0:
+		v2_skip_kb = true
 
 	# 擊退：首領「腐化守將」與木頭人站樁模式免疫位移
 	if packet.knockback_dist > 0.0 and not v2_skip_kb and not data.is_boss and not is_dummy_passive:
@@ -3795,7 +3830,7 @@ func receive_damage(packet: DamagePacket) -> float:
 	# SHIELD-02 腐化盾兵舉盾破盾與疊層（判定順序：先累計原始直傷檢查 >=144 或強擊退 >=2.0m → 達標直接破盾不疊層不刷新；未達標才 +1 層並刷新 6s）
 	if _cs_guard_active:
 		var cs_strong_th: float = data.get_skill_float("raise_shield", "strong_kb_threshold", 2.0)
-		var cs_hit_strong_kb: bool = (packet.knockback_dist >= cs_strong_th)
+		var cs_hit_strong_kb: bool = (packet.knockback_dist >= cs_strong_th) and not (packet.cannot_guard_break_front and cs_is_front)
 		if packet.is_direct_hit and packet.base_damage > 0.0:
 			_cs_guard_raw_cumul += packet.base_damage
 			var cs_break_th: float = effective_max_hp * data.get_skill_float("raise_shield", "break_cumul_raw_pct", 0.10)
@@ -3833,8 +3868,18 @@ func receive_damage(packet: DamagePacket) -> float:
 	if not basic_minion and not v2_skip_stun and is_instance_valid(stun_component):
 		triggered_stun = stun_component.add_stun_from_damage(actual, packet.get_effective_stun_multiplier(), packet.is_direct_hit, false, packet.allow_stun_accumulation)
 
+	# CAVALRY-01 v2 / SPITTER-01 v2：獨立 0.4s 蓄力打斷分級（可斷普通蓄力／術士 corrupt_burst／聖焰引導，不可斷盾兵 M2/M3 霸體與 Boss）
+	if packet.charge_interrupt_dur > 0.0 and can_be_charge_interrupted():
+		var was_casting: bool = not _active_action_name.is_empty()
+		if was_casting:
+			_cancel_current_action()
+			if ArenaManager.is_stage_telemetry_active() and packet.attacker != null and is_instance_valid(packet.attacker):
+				var att_d: Variant = packet.attacker.get("data")
+				if att_d is UnitData and (att_d as UnitData).unit_id == "ally_cavalry":
+					ArenaManager.stage_telemetry.record_cavalry_interrupt()
+		_hurt_timer = maxf(_hurt_timer, packet.charge_interrupt_dur)
 	# 一般直擊硬直 0.2s（首領、基礎小兵、腐化狼飛撲與 SHIELD-01 M2/M3 蓄力霸體期皆不觸發一般硬直）
-	if not basic_minion and not triggered_stun and not data.is_boss and not _has_action_super_armor() and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
+	elif not (packet.charge_interrupt_dur > 0.0 and not can_be_charge_interrupted()) and not basic_minion and not triggered_stun and not data.is_boss and not _has_action_super_armor() and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
 		_cancel_current_action()
 		_hurt_timer = HURT_STUN_DURATION
 
@@ -4856,7 +4901,8 @@ func _update_visuals() -> void:
 		var is_moving_now: bool = velocity.length_squared() > 0.09 or frame_moved_sq > 0.0001
 		_anim_sprite.flip_h = _facing_dir.x < -0.01
 		if _sprite_is_wide:
-			_anim_sprite.offset = Vector2(-_sprite_offset_x if _anim_sprite.flip_h else _sprite_offset_x, _sprite_offset_y)
+			var y_pivot_fix: float = 2.0 if _anim_sprite.animation == &"skill_charge_turn" else 0.0
+			_anim_sprite.offset = Vector2(-_sprite_offset_x if _anim_sprite.flip_h else _sprite_offset_x, _sprite_offset_y + y_pivot_fix)
 		var base_mod: Color = Color(0.88, 0.68, 0.72, 1.0) if (data.unit_id == "enemy_villager" and data.visual_mode == "red_warrior") else Color.WHITE
 		var final_mod: Color = base_mod * special_tint * tint
 		final_mod.a = alpha
@@ -6924,3 +6970,447 @@ func _update_unit_corrupt_dot_vfx(delta: float) -> void:
 	_corrupt_dot_vfx_sprite.visible = true
 	_corrupt_dot_vfx_elapsed += delta
 	_corrupt_dot_vfx_sprite.frame = int(_corrupt_dot_vfx_elapsed * 10.0) % 8
+
+
+# ==============================================================================
+# CAVALRY-01 v2：過動干擾／二連折返破陣衝鋒 ＋ 突圍整隊 ＋ 共用特種兵 PARRY 覆寫
+# ==============================================================================
+
+## 共用特種兵精準看破（PARRY）覆寫：走 StatusManager（不動盾兵／全域 1.2s + 20%），供 CAVALRY-01 v2 與 SPITTER-01 v2 共用
+func _apply_special_parry_override(skill_name: String, stagger_sec: float = 1.8, vuln_bonus: float = 0.30, full_cd: float = 7.0) -> void:
+	_counter_stagger_timer = maxf(_counter_stagger_timer, stagger_sec)
+	if is_instance_valid(status_manager):
+		status_manager.apply_status("special_parry_vuln", stagger_sec, 0.0, vuln_bonus, false)
+	if not skill_name.is_empty():
+		_skill_cooldowns[skill_name] = full_cd + randf_range(0.0, mob_attack_cd_jitter_max)
+
+
+## 獨立蓄力打斷分級旗標（不共用 is_hard_cc）：可斷普通蓄力／術士 corrupt_burst／聖焰引導，不可斷盾兵 M2/M3 霸體、舉盾與 Boss
+func can_be_charge_interrupted() -> bool:
+	if is_dead or data == null or data.is_boss:
+		return false
+	if _active_action_name in ["shield_cleave_270", "shield_heavy_slam"]:
+		return false
+	if _shield_v2_guard_active or _cs_guard_active:
+		return false
+	return true
+
+
+## 統計指定半徑內存活敵方近戰數（供騎兵突圍觸發條件判定）
+func _count_nearby_hostile_melee_within(radius: float) -> int:
+	var cnt: int = 0
+	for t3 in _collect_hostile_targets():
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d > radius:
+			continue
+		var ud: Variant = t3.get("data")
+		if ud is UnitData and (ud as UnitData).is_ranged:
+			continue
+		cnt += 1
+	return cnt
+
+
+func _can_cast_cavalry_breakthrough() -> bool:
+	if not _skill_ready("breakthrough"):
+		return false
+	var min_m: int = int(data.get_skill_float("breakthrough", "min_melee", 2.0))
+	var rad: float = data.get_skill_float("breakthrough", "radius", 2.5)
+	var recent_sec: float = data.get_skill_float("breakthrough", "recent_melee_sec", 1.0)
+	return _cav_last_melee_dmg_age <= recent_sec and _count_nearby_hostile_melee_within(rad) >= min_m
+
+
+## 測量沿 dir 方向在 Layer 1 牆面與可行走橢圓（內縮 0.35m）內的可行距離
+func _measure_walkable_dist(origin: Vector3, dir: Vector3, max_dist: float, inset: float = ArenaManager.UNIT_WALL_INSET) -> float:
+	var flat_dir := Vector3(dir.x, 0.0, dir.z)
+	if flat_dir.length_squared() < 0.0001:
+		return 0.0
+	flat_dir = flat_dir.normalized()
+	var limit: float = max_dist
+	if get_world_3d() != null and get_world_3d().direct_space_state != null:
+		var q := PhysicsRayQueryParameters3D.create(
+			origin + Vector3(0.0, 0.5, 0.0),
+			origin + flat_dir * max_dist + Vector3(0.0, 0.5, 0.0),
+			GameEvents.LAYER_ENVIRONMENT
+		)
+		var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(q)
+		if not hit.is_empty():
+			var hp: Vector3 = hit.get("position", origin) as Vector3
+			limit = minf(limit, maxf(0.0, Vector2(hp.x - origin.x, hp.z - origin.z).length() - inset))
+	# 逐步檢查橢圓邊界（內縮 inset）
+	var step: float = 0.25
+	var d: float = 0.0
+	while d + step <= limit:
+		var p: Vector3 = origin + flat_dir * (d + step)
+		if not ArenaManager.is_inside_arena_oval(p, inset):
+			return d
+		d += step
+	return minf(limit, d)
+
+
+## CAVALRY-01 v2 折返直線幾何：限制於去程反向 ±60° 內，排除可行距離 < 2.0m 方向
+## 評分：① 命中敵數 → ② 後排／遠程數 → ③ 最近目標距離短 → ④ 最接近去程 180° 反向
+func _pick_cavalry_return_dir(out_dir: Vector3) -> Vector3:
+	var rev_dir := Vector3(-out_dir.x, 0.0, -out_dir.z)
+	if rev_dir.length_squared() < 0.0001:
+		rev_dir = Vector3.LEFT if data.faction == "ally" else Vector3.RIGHT
+	rev_dir = rev_dir.normalized()
+
+	var max_deg: float = data.get_skill_float("charge", "return_max_angle_deg", 60.0)
+	var min_cos: float = cos(deg_to_rad(max_deg))
+	var dash_dist: float = data.get_skill_float("charge", "dash_dist", 8.0)
+	var half_w: float = data.get_skill_float("charge", "corridor_half_width", 1.2)
+	var hostiles: Array[Node3D] = _collect_hostile_targets()
+
+	var candidates: Array[Vector3] = []
+	# 1) 固定每 15° 候選（在 ±60° 範圍內：0, ±15, ±30, ±45, ±60）
+	for deg in [0.0, 15.0, -15.0, 30.0, -30.0, 45.0, -45.0, 60.0, -60.0]:
+		if absf(deg) <= max_deg + 0.01:
+			candidates.append(rev_dir.rotated(Vector3.UP, deg_to_rad(deg)).normalized())
+	# 2) 10.0m 內存活敵對單位水平方向（過濾在 ±60° 範圍內）
+	for t3 in hostiles:
+		var v := Vector3(t3.global_position.x - global_position.x, 0.0, t3.global_position.z - global_position.z)
+		var l: float = v.length()
+		if l > 0.05 and l <= 10.0:
+			var d_norm: Vector3 = v / l
+			if d_norm.dot(rev_dir) >= min_cos:
+				candidates.append(d_norm)
+
+	var best_dir: Vector3 = rev_dir
+	var has_valid: bool = false
+	var best_hits: int = -1
+	var best_back: int = -1
+	var best_near: float = INF
+	var best_rev_dot: float = -2.0
+
+	for cdir in candidates:
+		var walk_d: float = _measure_walkable_dist(global_position, cdir, dash_dist, ArenaManager.UNIT_WALL_INSET)
+		if walk_d < 2.0:
+			continue
+		var hits: int = 0
+		var back_hits: int = 0
+		var near_d: float = INF
+		var corr_len: float = minf(dash_dist, walk_d)
+		for t3 in hostiles:
+			var rel := Vector3(t3.global_position.x - global_position.x, 0.0, t3.global_position.z - global_position.z)
+			var along: float = rel.dot(cdir)
+			if along < -0.3 or along > corr_len + 0.35:
+				continue
+			var perp: float = absf(cdir.cross(rel).y)
+			var tr: float = float(t3.get("collision_radius")) if t3.get("collision_radius") != null else 0.35
+			if perp <= maxf(0.15, half_w - tr) + tr:
+				hits += 1
+				var dist_t: float = rel.length()
+				if dist_t < near_d:
+					near_d = dist_t
+				if _is_cavalry_backline_target(t3):
+					back_hits += 1
+		var rev_dot: float = cdir.dot(rev_dir)
+		var better: bool = false
+		if not has_valid:
+			better = true
+		elif hits != best_hits:
+			better = hits > best_hits
+		elif back_hits != best_back:
+			better = back_hits > best_back
+		elif absf(near_d - best_near) > 0.05:
+			better = near_d < best_near
+		else:
+			better = rev_dot > best_rev_dot
+		if better:
+			has_valid = true
+			best_dir = cdir
+			best_hits = hits
+			best_back = back_hits
+			best_near = near_d
+			best_rev_dot = rev_dot
+
+	return best_dir
+
+
+func _is_cavalry_backline_target(t3: Node3D) -> bool:
+	if t3 == null or not is_instance_valid(t3):
+		return false
+	var ud: Variant = t3.get("data")
+	if ud is UnitData:
+		var u: UnitData = ud as UnitData
+		return u.is_ranged or u.formation_row == "back"
+	return false
+
+
+func _start_cavalry_v2_charge(target: Node3D) -> void:
+	_active_action_name = "charge"
+	_cav_charge_phase = "windup1"
+	_cav_phase_timer = 0.0
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("charge", "windup", 0.65)
+	_action_dash_speed = data.get_skill_float("charge", "dash_speed", 12.0)
+	_charge_dist_remaining = data.get_skill_float("charge", "dash_dist", 8.0)
+	_charge_max_hits = int(data.get_skill_float("charge", "max_hits", -1.0))
+	_charge_speed_damp = 1.0
+	_action_fired = false
+	_action_glint_fired = false
+	_cav_turn_glint_fired = false
+	_cav_turn_flipped = false
+	_use_frame_driven_attack = false
+	_is_directional_charge = false
+	_charge_hit_targets.clear()
+	_action_dir = _dir_to(target) if is_instance_valid(target) else _facing_dir
+	if _action_dir.length_squared() < 0.0001:
+		_action_dir = Vector3.RIGHT if data.faction == "ally" else Vector3.LEFT
+	_action_dir = Vector3(_action_dir.x, 0.0, _action_dir.z).normalized()
+	_cav_out_dir = _action_dir
+	_facing_dir = _action_dir
+	_spawn_charge_indicator(_charge_dist_remaining, _action_dir)
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_cavalry_charge_cast()
+	_play_sprite_anim(&"skill_charge")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.pause()
+		_anim_sprite.frame = 0
+
+
+func _fire_cavalry_parry_telegraph() -> void:
+	var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.38) + Vector3(0.0, data.collision_height * special_visual_scale * 0.78, 0.0)
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, _facing_dir)
+	CombatJuice.spawn_parry_timing_ring(glint_pos, 0.30, Color(1.0, 0.90, 0.22, 1.0), 1.35)
+
+
+## 高速衝鋒 substep 防穿牆與漏檢（每步 <= 0.25m，檢查 Layer 1 牆面與橢圓內縮 0.35m）
+func _cavalry_charge_substep_move(dir: Vector3, total_step: float, mult: float, stun_m: float, kb: float) -> Dictionary:
+	var sub_n: int = maxi(1, int(ceil(total_step / 0.25)))
+	var sub_len: float = total_step / float(sub_n)
+	var moved_total: float = 0.0
+	var hit_wall: bool = false
+	for _i in range(sub_n):
+		var next_pos: Vector3 = global_position + dir * sub_len
+		# Layer 1 牆面射線檢查
+		if get_world_3d() != null and get_world_3d().direct_space_state != null:
+			var q := PhysicsRayQueryParameters3D.create(
+				global_position + Vector3(0.0, 0.5, 0.0),
+				next_pos + dir * ArenaManager.UNIT_WALL_INSET + Vector3(0.0, 0.5, 0.0),
+				GameEvents.LAYER_ENVIRONMENT
+			)
+			if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+				hit_wall = true
+				break
+		if not ArenaManager.is_inside_arena_oval(next_pos, ArenaManager.UNIT_WALL_INSET):
+			global_position = ArenaManager.clamp_to_walkable_oval(next_pos, ArenaManager.UNIT_WALL_INSET)
+			hit_wall = true
+			break
+		global_position = Vector3(next_pos.x, 0.0, next_pos.z)
+		moved_total += sub_len
+		_deliver_cavalry_v2_charge_hits(mult, stun_m, kb)
+	return {"moved": moved_total, "hit_wall": hit_wall}
+
+
+func _deliver_cavalry_v2_charge_hits(mult: float, stun_m: float, kb: float) -> void:
+	var half_w: float = data.get_skill_float("charge", "corridor_half_width", 1.2)
+	var int_dur: float = data.get_skill_float("charge", "interrupt_dur", 0.40)
+	for t3 in _collect_hostile_targets():
+		if _charge_hit_targets.has(t3):
+			continue
+		var rel := Vector3(t3.global_position.x - global_position.x, 0.0, t3.global_position.z - global_position.z)
+		var tr: float = float(t3.get("collision_radius")) if t3.get("collision_radius") != null else 0.35
+		if rel.length() > collision_radius + tr + maxf(0.45, half_w * 0.55):
+			continue
+		_charge_hit_targets.append(t3)
+		# ART-SP-34：騎兵衝鋒撞擊特效
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/minion_cavalry_charge_impact_1x10.png", Vector3(t3.global_position.x, 0.85, t3.global_position.z), 10, 22.0, 0.0110, _action_dir)
+		# 橫向分海擊飛：cross = _action_dir.cross(to_target).y；>=0 或 |cross|<0.001 向右，<0 向左
+		var cross_y: float = _action_dir.cross(rel).y
+		var right_vec := Vector3(-_action_dir.z, 0.0, _action_dir.x).normalized()
+		var kb_vec: Vector3 = right_vec if (absf(cross_y) < 0.001 or cross_y >= 0.0) else (-right_vec)
+		var dmg: float = _get_effective_damage() * mult
+		var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, stun_m, true, kb, kb_vec)
+		pkt.explicit_knockback_dir = true
+		pkt.cannot_guard_break_front = true
+		pkt.charge_interrupt_dur = int_dur
+		pkt.set_source_position(global_position)
+		var prev_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
+		var dealt: float = 0.0
+		if t3.has_method("receive_damage"):
+			dealt = float(t3.call("receive_damage", pkt))
+		if ArenaManager.is_stage_telemetry_active():
+			if dealt > 0.0:
+				ArenaManager.stage_telemetry.record_cavalry_charge_damage(dealt)
+			if _is_cavalry_backline_target(t3):
+				ArenaManager.stage_telemetry.record_cavalry_backline_hit()
+			var post_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
+			if post_kb_t > prev_kb_t + 0.01:
+				ArenaManager.stage_telemetry.record_cavalry_kb_unit()
+
+
+func _enter_cavalry_turn_phase() -> void:
+	_cav_charge_phase = "turn"
+	_cav_phase_timer = 0.0
+	_cav_turn_glint_fired = false
+	_cav_turn_flipped = false
+	_charge_hit_targets.clear()
+	_cav_return_dir = _pick_cavalry_return_dir(_cav_out_dir)
+	var dash_dist: float = data.get_skill_float("charge", "dash_dist", 8.0)
+	_spawn_charge_indicator(dash_dist, _cav_return_dir)
+	_play_sprite_anim(&"skill_charge_turn")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.pause()
+		_anim_sprite.frame = 0
+
+
+func _tick_cavalry_v2_charge(delta: float) -> void:
+	_cav_phase_timer += delta
+	if _charge_indicator_sprite != null and is_instance_valid(_charge_indicator_sprite):
+		_charge_indicator_t += delta
+		_charge_indicator_sprite.frame = int(_charge_indicator_t * 20.0) % 10
+
+	var windup_dur: float = data.get_skill_float("charge", "windup", 0.65)
+	var turn_dur: float = data.get_skill_float("charge", "turn_dur", 0.55)
+	var rec_dur: float = data.get_skill_float("charge", "recovery", 0.35)
+	var flash_lead: float = data.get_skill_float("charge", "flash_lead", 0.30)
+	var dash_spd: float = data.get_skill_float("charge", "dash_speed", 12.0)
+	var dash_dist: float = data.get_skill_float("charge", "dash_dist", 8.0)
+	var mult: float = data.get_skill_float("charge", "mult", 2.5)
+	var stun_m: float = data.get_skill_float("charge", "stun_mult", 2.0)
+	var kb: float = data.get_skill_float("charge", "kb", 2.2)
+
+	match _cav_charge_phase:
+		"windup1":
+			_move_with_velocity(_compute_knockback_velocity())
+			if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_charge":
+				var f: int = clampi(int((_cav_phase_timer / maxf(0.01, windup_dur)) * 5.0), 0, 4)
+				_anim_sprite.frame = f
+			if not _action_glint_fired and _cav_phase_timer >= maxf(0.0, windup_dur - flash_lead):
+				_action_glint_fired = true
+				_fire_cavalry_parry_telegraph()
+			if _cav_phase_timer >= windup_dur:
+				_cav_charge_phase = "leg1"
+				_cav_phase_timer = 0.0
+				_charge_dist_remaining = dash_dist
+				_clear_charge_indicator()
+				_action_fired = true
+				if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_charge":
+					_anim_sprite.frame = 5
+
+		"leg1":
+			var step: float = minf(_charge_dist_remaining, dash_spd * delta)
+			var res: Dictionary = _cavalry_charge_substep_move(_action_dir, step, mult, stun_m, kb)
+			_charge_dist_remaining -= maxf(float(res["moved"]), step * 0.5)
+			if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_charge":
+				var frac1: float = clampf(1.0 - (_charge_dist_remaining / maxf(0.1, dash_dist)), 0.0, 1.0)
+				# 末幀落在 f7（貼地幀），平滑銜接折返轉身
+				_anim_sprite.frame = 5 + clampi(int(frac1 * 3.0), 0, 2)
+			if bool(res["hit_wall"]) or _charge_dist_remaining <= 0.05:
+				_enter_cavalry_turn_phase()
+
+		"turn":
+			_move_with_velocity(_compute_knockback_velocity())
+			# 8f @ 40fps, ticks 2,3,3,3,3,2,3,3 (cum ms: 50,125,200,275,350,400,475,550), flip after f4 (>=350ms), hold f7
+			var t_ms: float = _cav_phase_timer * 1000.0
+			var tf: int = 7
+			if t_ms < 50.0:
+				tf = 0
+			elif t_ms < 125.0:
+				tf = 1
+			elif t_ms < 200.0:
+				tf = 2
+			elif t_ms < 275.0:
+				tf = 3
+			elif t_ms < 350.0:
+				tf = 4
+			elif t_ms < 400.0:
+				tf = 5
+			elif t_ms < 475.0:
+				tf = 6
+			else:
+				tf = 7
+			if tf >= 5 and not _cav_turn_flipped:
+				_cav_turn_flipped = true
+				_facing_dir = _cav_return_dir
+			if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_charge_turn":
+				_anim_sprite.frame = tf
+			if not _cav_turn_glint_fired and _cav_phase_timer >= maxf(0.0, turn_dur - flash_lead):
+				_cav_turn_glint_fired = true
+				_fire_cavalry_parry_telegraph()
+			if _cav_phase_timer >= turn_dur:
+				_cav_charge_phase = "leg2"
+				_cav_phase_timer = 0.0
+				_action_dir = _cav_return_dir
+				_facing_dir = _cav_return_dir
+				_charge_dist_remaining = dash_dist
+				_clear_charge_indicator()
+				_play_sprite_anim(&"skill_charge")
+				if is_instance_valid(_anim_sprite):
+					_anim_sprite.pause()
+					# 規格要求：折返後從 ART-SP-29 f7（貼地幀）起接，而非 f5
+					_anim_sprite.frame = 7
+
+		"leg2":
+			var step2: float = minf(_charge_dist_remaining, dash_spd * delta)
+			var res2: Dictionary = _cavalry_charge_substep_move(_action_dir, step2, mult, stun_m, kb)
+			_charge_dist_remaining -= maxf(float(res2["moved"]), step2 * 0.5)
+			if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_charge":
+				var frac2: float = clampf(1.0 - (_charge_dist_remaining / maxf(0.1, dash_dist)), 0.0, 1.0)
+				_anim_sprite.frame = 7 + clampi(int(frac2 * 4.0), 0, 3)
+			if bool(res2["hit_wall"]) or _charge_dist_remaining <= 0.05:
+				_cav_charge_phase = "recovery"
+				_cav_phase_timer = 0.0
+
+		"recovery":
+			_move_with_velocity(_compute_knockback_velocity())
+			if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_charge":
+				var rf: int = clampi(11 + int((_cav_phase_timer / maxf(0.01, rec_dur)) * 4.0), 11, 14)
+				_anim_sprite.frame = rf
+			if _cav_phase_timer >= rec_dur:
+				_skill_cooldowns["charge"] = data.get_skill_float("charge", "cd", 7.0) + randf_range(0.0, mob_attack_cd_jitter_max)
+				_finish_current_action(true)
+
+
+## Skill 2：breakthrough（突圍整隊）— ART-SP-27 + ART-SP-36，2.5m 震開 kb 1.5m（不破盾）+50% 移速 2.0s + 免減速 1.5s（不解泥沼鎖）
+func _start_cavalry_v2_breakthrough() -> void:
+	_active_action_name = "breakthrough"
+	_action_timer = 0.0
+	_action_windup = 0.16
+	_action_total = 0.42
+	_action_fired = false
+	_action_glint_fired = true
+	_use_frame_driven_attack = false
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_cavalry_breakthrough_cast()
+	_play_sprite_anim(&"skill_sweep")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.speed_scale = 1.4
+		_anim_sprite.play()
+
+
+func _tick_cavalry_v2_breakthrough(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	if not _action_fired and _action_timer >= _action_windup:
+		_action_fired = true
+		var rad: float = data.get_skill_float("breakthrough", "radius", 2.5)
+		var mult: float = data.get_skill_float("breakthrough", "mult", 1.0)
+		var stun_m: float = data.get_skill_float("breakthrough", "stun_mult", 1.0)
+		var kb: float = data.get_skill_float("breakthrough", "kb", 1.5)
+		var spd_bonus: float = data.get_skill_float("breakthrough", "speed_bonus", 0.50)
+		var spd_dur: float = data.get_skill_float("breakthrough", "speed_duration", 2.0)
+		var imm_dur: float = data.get_skill_float("breakthrough", "slow_immune_duration", 1.5)
+		# ART-SP-36：金色橫掃弧光 VFX
+		CombatJuice.spawn_vfx_slot("vfx_cavalry_sweep_arc_gold", global_position + Vector3(0.0, 0.55, 0.0), _facing_dir)
+		if is_instance_valid(status_manager):
+			status_manager.apply_status("cavalry_haste", spd_dur, 0.0, spd_bonus, false)
+			status_manager.apply_status("slow_immune", imm_dur, 0.0, 1.0, false)
+		var dmg: float = _get_effective_damage() * mult
+		for t3 in _collect_hostile_targets():
+			var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+			if d > rad:
+				continue
+			var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, stun_m, true, kb)
+			pkt.cannot_guard_break_front = true
+			pkt.set_source_position(global_position)
+			var prev_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
+			if t3.has_method("receive_damage"):
+				t3.call("receive_damage", pkt)
+			if ArenaManager.is_stage_telemetry_active():
+				var post_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
+				if post_kb_t > prev_kb_t + 0.01:
+					ArenaManager.stage_telemetry.record_cavalry_kb_unit()
+	if _action_timer >= _action_total:
+		_skill_cooldowns["breakthrough"] = data.get_skill_float("breakthrough", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
+		_finish_current_action(true)

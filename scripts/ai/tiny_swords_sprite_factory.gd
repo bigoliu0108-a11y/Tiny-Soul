@@ -386,7 +386,11 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 					0.09, 0.09, 0.09, 0.09, 0.09, 0.09,
 					0.04, 0.04, 0.04, 0.04
 				]), false)
-				# ART-SP-26 / ART-SP-27: 素材入庫註冊，待騎兵重做玩法實作
+				# CAVALRY-01 v2: 折返轉身（8f @ 40fps, ticks 2,3,3,3,3,2,3,3 = 0.55s, flip after f4, hold f7, pivot 160,290）
+				_add_strip_timed(sf, &"skill_charge_turn", "%s/skill_charge_turn_1x8.png" % base, 8, PackedFloat32Array([
+					0.05, 0.075, 0.075, 0.075, 0.075, 0.05, 0.075, 0.075
+				]), false)
+				# ART-SP-26 (普攻刺槍) / ART-SP-27 (突圍橫掃)
 				_add_strip(sf, &"skill_lance_thrust", "%s/skill_lance_thrust_1x8.png" % base, 8, 20.0, false)
 				_add_strip(sf, &"skill_sweep", "%s/skill_sweep_1x12.png" % base, 12, 18.0, false)
 			"ally_assassin":

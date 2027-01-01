@@ -59,6 +59,9 @@ const DEFAULT_SPECS: Dictionary = {
 	"cleric_shield":      {"duration": 3.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"sanctuary_guard":    {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"haste":              {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"cavalry_haste":      {"duration": 2.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"slow_immune":        {"duration": 1.5, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
+	"special_parry_vuln": {"duration": 1.8, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"empower":            {"duration": 5.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 }
 
@@ -533,9 +536,15 @@ func get_move_speed_multiplier() -> float:
 	if active_statuses.has("corrupt_mire"):
 		var mire_slow: float = clampf(float(active_statuses["corrupt_mire"].get("intensity", 0.40)), 0.05, 0.90)
 		slow_mult = minf(slow_mult, 1.0 - mire_slow)
+	# CAVALRY-01 v2：slow_immune 僅豁免移速減緩，絕不解除 corrupt_mire 的 is_movement_skill_locked()
+	if active_statuses.has("slow_immune"):
+		slow_mult = 1.0
 	var mult: float = slow_mult
 	if active_statuses.has("haste"):
 		mult *= 1.25
+	if active_statuses.has("cavalry_haste"):
+		var ch_bonus: float = clampf(float(active_statuses["cavalry_haste"].get("intensity", 0.50)), 0.05, 1.50)
+		mult *= (1.0 + ch_bonus)
 	if active_statuses.has("battle_frenzy"):
 		mult *= 1.25
 	return maxf(0.2, mult)
@@ -852,6 +861,9 @@ func get_vulnerability_multiplier() -> float:
 		mult *= 1.20
 	if active_statuses.has("armor_break"):
 		mult *= 1.25
+	if active_statuses.has("special_parry_vuln"):
+		var pv_bonus: float = clampf(float(active_statuses["special_parry_vuln"].get("intensity", 0.30)), 0.0, 2.0)
+		mult *= (1.0 + pv_bonus)
 	return mult
 
 

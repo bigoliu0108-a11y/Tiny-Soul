@@ -68,6 +68,13 @@ var mage_blink_casts: int = 0
 var mage_mire_casts: int = 0
 var mage_dot_dmg_total: float = 0.0
 var mage_dot_tank_dmg: float = 0.0
+var cavalry_charge_casts: int = 0
+var cavalry_charge_parried: int = 0
+var cavalry_breakthrough_casts: int = 0
+var cavalry_charge_dmg_total: float = 0.0
+var cavalry_kb_units: int = 0
+var cavalry_backline_hits: int = 0
+var cavalry_interrupts: int = 0
 
 ## hero_uptime_pct (matches BossModeTelemetry)
 var _hero_uptime_sec: float = 0.0
@@ -143,6 +150,13 @@ func start_stage(cfg: Dictionary) -> void:
 	mage_mire_casts = 0
 	mage_dot_dmg_total = 0.0
 	mage_dot_tank_dmg = 0.0
+	cavalry_charge_casts = 0
+	cavalry_charge_parried = 0
+	cavalry_breakthrough_casts = 0
+	cavalry_charge_dmg_total = 0.0
+	cavalry_kb_units = 0
+	cavalry_backline_hits = 0
+	cavalry_interrupts = 0
 	_hero_uptime_sec = 0.0
 	_hero_recent_dmg_timer = 0.0
 
@@ -291,6 +305,41 @@ func record_mage_dot_damage(amount: float, target_is_tank: bool = false) -> void
 		mage_dot_dmg_total += amount
 		if target_is_tank:
 			mage_dot_tank_dmg += amount
+
+
+func record_cavalry_charge_cast() -> void:
+	if active:
+		cavalry_charge_casts += 1
+
+
+func record_cavalry_charge_parried() -> void:
+	if active:
+		cavalry_charge_parried += 1
+
+
+func record_cavalry_breakthrough_cast() -> void:
+	if active:
+		cavalry_breakthrough_casts += 1
+
+
+func record_cavalry_charge_damage(amount: float) -> void:
+	if active and amount > 0.0:
+		cavalry_charge_dmg_total += amount
+
+
+func record_cavalry_kb_unit() -> void:
+	if active:
+		cavalry_kb_units += 1
+
+
+func record_cavalry_backline_hit() -> void:
+	if active:
+		cavalry_backline_hits += 1
+
+
+func record_cavalry_interrupt() -> void:
+	if active:
+		cavalry_interrupts += 1
 
 
 ## MAGE-02：敵方單位對主角造成之 DoT 同步計入該單位 [unit_stats].dmg_dealt（不動 hero_dmg_dealt / ally_dmg_dealt，不影響 hero_dmg_share_pct 分母）
@@ -528,6 +577,13 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,mage_mire_casts,%d" % mage_mire_casts)
 	f.store_line("result,mage_dot_dmg_total,%.1f" % mage_dot_dmg_total)
 	f.store_line("result,mage_dot_tank_dmg,%.1f" % mage_dot_tank_dmg)
+	f.store_line("result,cavalry_charge_casts,%d" % cavalry_charge_casts)
+	f.store_line("result,cavalry_charge_parried,%d" % cavalry_charge_parried)
+	f.store_line("result,cavalry_breakthrough_casts,%d" % cavalry_breakthrough_casts)
+	f.store_line("result,cavalry_charge_dmg_total,%.1f" % cavalry_charge_dmg_total)
+	f.store_line("result,cavalry_kb_units,%d" % cavalry_kb_units)
+	f.store_line("result,cavalry_backline_hits,%d" % cavalry_backline_hits)
+	f.store_line("result,cavalry_interrupts,%d" % cavalry_interrupts)
 	f.store_line("")
 
 	f.store_line("[unit_stats]")
