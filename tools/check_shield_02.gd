@@ -419,8 +419,11 @@ func _run() -> void:
 	var aura_diam: float = -1.0
 	if asp != null and is_instance_valid(asp):
 		var at: Texture2D = (asp as Sprite3D).texture
-		aura_diam = float(at.get_width()) / float((asp as Sprite3D).hframes) * (asp as Sprite3D).pixel_size
-	_check(absf(aura_diam - 12.0) <= 0.1, "11f 地面光環 sprite 直徑等比放大至 12m（實測 %.2f）" % aura_diam)
+		aura_diam = float(at.get_width()) / float((asp as Sprite3D).hframes) * (asp as Sprite3D).pixel_size * (232.0 / 256.0)
+	var aura_ok: bool = false
+	if asp != null and is_instance_valid(asp):
+		aura_ok = absf(aura_diam - 12.0) <= 0.1 and (asp as Sprite3D).render_priority <= -1 and (asp as Sprite3D).texture.resource_path.ends_with("vfx_corrupt_aura_ground_loop_1x10.png")
+	_check(aura_ok, "11f 地面光環 ART-SP-77 可見邊界直徑 12m，繪於單位下方（實測 %.2f）" % aura_diam)
 	# 光環命中範圍：5.0m 內吃到、6.5m 外不吃
 	var in5: Node3D = _spawn_unit("ally_spearman", Vector3(5.0, 0.0, 0.0))
 	var out65: Node3D = _spawn_unit("ally_spearman", Vector3(0.0, 0.0, 6.6))
@@ -466,12 +469,14 @@ func _run() -> void:
 		_hf2_track(dm12, trk)
 		var tg: Variant = cs12.get("_s2_cleave_telegraph")
 		if tg != null and is_instance_valid(tg) and tg is Sprite3D:
-			tele_seen = true
+			var tg_sp: Sprite3D = tg as Sprite3D
+			var cs_aura: Sprite3D = cs12.get("_cs_aura_sprite") as Sprite3D
+			tele_seen = tg_sp.material_override == null and tg_sp.texture.resource_path == "res://assets/vfx/specials/vfx_cleave_270_telegraph_yellow_1x10.png" and tg_sp.render_priority < 0 and cs_aura != null and tg_sp.render_priority > cs_aura.render_priority and absf(tg_sp.pixel_size * (tg_sp.texture.get_width() / 10.0) * 236.0 / 512.0 - 2.4) < 0.01
 		if str(cs12.get("_active_action_name")).is_empty():
 			break
 	var d2: float = float(trk["lost"])
 	_check(absf(d2 - 144.0) <= 1.5, "11i 腐化盾兵 M2 三連全中 3×48 = 144（實測 %.1f）" % d2)
-	_check(tele_seen, "11j 腐化盾兵 M2 前搖期間出現 270° 地面預警 Sprite")
+	_check(tele_seen, "11j 腐化盾兵 M2 前搖期間出現正式 270° 地面預警 Sprite（2.4m，光環之上、單位之下）")
 	for _i in range(90):
 		await physics_frame
 		_hf2_track(dm12, trk)

@@ -452,12 +452,12 @@ func _run() -> void:
 		var tg: Variant = sh12.get("_s2_cleave_telegraph")
 		if tg != null and is_instance_valid(tg):
 			tele_seen = true
-			tele_is_sprite = tg is Sprite3D and (tg as Sprite3D).material_override is ShaderMaterial
+			tele_is_sprite = tg is Sprite3D and (tg as Sprite3D).material_override == null and (tg as Sprite3D).texture.resource_path == "res://assets/vfx/specials/vfx_cleave_270_telegraph_yellow_1x10.png" and (tg as Sprite3D).render_priority < 0 and absf((tg as Sprite3D).pixel_size * ((tg as Sprite3D).texture.get_width() / 10.0) * 236.0 / 512.0 - 3.8) < 0.01
 		if str(sh12.get("_active_action_name")).is_empty():
 			break
 	var d2: float = float(trk["lost"])
 	_check(absf(d2 - 144.0) <= 1.5, "12e 人類盾兵 M2 三連全中 3×48 = 144（實測 %.1f）" % d2)
-	_check(tele_seen and tele_is_sprite, "12f M2 前搖期間出現 270° 地面預警（Sprite3D＋角度遮罩 shader）")
+	_check(tele_seen and tele_is_sprite, "12f M2 前搖期間出現正式 270° 地面預警 Sprite（3.8m，繪於單位下方）")
 	var tg_after: Variant = sh12.get("_s2_cleave_telegraph")
 	_check(tg_after == null or not is_instance_valid(tg_after), "12g M2 結束後預警已清除")
 	for _i in range(60):

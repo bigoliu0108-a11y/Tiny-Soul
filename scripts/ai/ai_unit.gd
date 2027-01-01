@@ -4680,9 +4680,12 @@ func _build_corrupt_aura_if_needed() -> void:
 		sp.double_sided = true
 		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		var fw: float = maxf(1.0, float(tex.get_width()) / 10.0)
-		sp.pixel_size = (_corrupt_aura_radius * 2.0) / fw
+		# ART-SP-77 可見水平外緣最大約在 512px 格的中心 ±232px（x=24～487），依此等比放大讓邊界落在判定半徑
+		var visible_ratio: float = 232.0 / 256.0
+		sp.pixel_size = (_corrupt_aura_radius * 2.0) / (fw * visible_ratio)
 		sp.modulate = Color(1.0, 1.0, 1.0, 0.72)
-		sp.render_priority = 4
+		sp.render_priority = -6 # 地面層：畫在所有單位下面
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_corrupt_aura_root.add_child(sp)
 		_cs_aura_sprite = sp
 
@@ -5598,8 +5601,9 @@ func _spawn_shield_v2_m3_telegraph(center: Vector3, radius: float) -> void:
 	_s3_telegraph_sprite = sp
 
 
-# SHIELD-01-HF2：順劈斬 270° 地面預警（純 Sprite3D 序列幀 vfx_timing_ring_yellow_3phase_1x10，shader 角度遮罩裁掉背後 90°）
+# SHIELD-01-HF2：順劈斬 270° 地面預警（正式美術 vfx_cleave_270_telegraph_yellow_1x10，512px 10f @20fps，正面朝 +X）
 var _s2_cleave_telegraph: Sprite3D = null
+const CLEAVE_TELEGRAPH_TICKS: Array[int] = [3, 3, 4, 3, 3, 4, 4, 2, 2, 2] # 每 tick 0.05s，合計 30 ticks = 1.50s
 
 func _spawn_shield_m2_cleave_telegraph(radius: float) -> void:
 	_clear_shield_m2_cleave_telegraph()
@@ -5607,35 +5611,29 @@ func _spawn_shield_m2_cleave_telegraph(radius: float) -> void:
 		return
 	# --script 驗收時 current_scene 為 null，退回掛在 root（遊戲中仍掛 current_scene）
 	var fx_parent: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
-	var tex: Texture2D = load("res://assets/vfx/specials/vfx_timing_ring_yellow_3phase_1x10.png") as Texture2D
-	var shader: Shader = load("res://assets/shaders/cleave_270_telegraph.gdshader") as Shader
-	if tex == null or shader == null:
+	var tex: Texture2D = load("res://assets/vfx/specials/vfx_cleave_270_telegraph_yellow_1x10.png") as Texture2D
+	if tex == null:
 		return
 	var sp := Sprite3D.new()
 	sp.name = "ShieldCleave270Telegraph"
 	sp.texture = tex
 	sp.hframes = 10
 	sp.vframes = 1
+	sp.frame = 0
 	var fw: float = maxf(1.0, float(tex.get_width()) / 10.0)
-	# 貼圖圓環外緣約在半格寬的 0.94 處，換算讓可見外緣＝判定半徑
-	sp.pixel_size = (radius * 2.0) / (fw * 0.94)
+	# 美術 manifest：扇形可見半徑 236px（512px 格）
+	sp.pixel_size = radius / (fw * 236.0 / 512.0)
 	sp.axis = Vector3.AXIS_Y
+	sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	sp.shaded = false
 	sp.transparent = true
 	sp.double_sided = true
 	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	sp.render_priority = 60
+	sp.render_priority = -3 # 單位（>=0）下面、腐化光環（-6）上面
 	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
-	mat.set_shader_parameter("tex", tex)
-	mat.set_shader_parameter("hframes", 10)
-	mat.set_shader_parameter("frame", 0)
-	mat.set_shader_parameter("half_angle", deg_to_rad(135.0))
-	sp.material_override = mat
 	sp.add_to_group("arena_transient_fx")
 	fx_parent.add_child(sp)
-	sp.global_position = Vector3(global_position.x, 0.09, global_position.z)
+	sp.global_position = Vector3(global_position.x, 0.07, global_position.z)
 	_s2_cleave_telegraph = sp
 	_update_shield_m2_cleave_telegraph()
 
@@ -5643,19 +5641,37 @@ func _spawn_shield_m2_cleave_telegraph(radius: float) -> void:
 func _update_shield_m2_cleave_telegraph() -> void:
 	if _s2_cleave_telegraph == null or not is_instance_valid(_s2_cleave_telegraph):
 		return
-	_s2_cleave_telegraph.global_position = Vector3(global_position.x, 0.09, global_position.z)
-	var mat: ShaderMaterial = _s2_cleave_telegraph.material_override as ShaderMaterial
-	if mat == null:
-		return
+	_s2_cleave_telegraph.global_position = Vector3(global_position.x, 0.07, global_position.z)
 	var d: Vector3 = _action_dir
 	if d.length_squared() < 0.0001:
 		d = _facing_dir
-	mat.set_shader_parameter("face_xz", Vector2(d.x, d.z))
+	# Sprite3D AXIS_Y 的貼圖 +X 為本地 +X；繞 Y 旋轉後對齊 _action_dir
+	_s2_cleave_telegraph.rotation = Vector3(0.0, atan2(-d.z, d.x), 0.0)
 	var w1: float = data.get_skill_float("shield_cleave_270", "windup_1", 1.82)
 	var ld: float = data.get_skill_float("shield_cleave_270", "lunge_dur", 0.18)
-	var frac: float = clampf(_action_timer / maxf(0.01, w1 + ld), 0.0, 0.999)
-	# 只用前 6 格蓄力圈，後 4 格是爆發／消散
-	_s2_cleave_telegraph.frame = clampi(int(frac * 6.0), 0, 5)
+	var total: float = maxf(0.01, w1 + ld)
+	var t: float = maxf(0.0, _action_timer)
+	# f7–f9 固定是命中前最後 0.30s 的閃爍；f0–f6 漸滿，前搖較長時（腐化盾兵）停在 f6
+	var flash_start: float = maxf(0.0, total - 0.30)
+	if t >= flash_start:
+		var ft: float = t - flash_start
+		var fr: int = 9
+		for i in range(7, 10):
+			var dur: float = float(CLEAVE_TELEGRAPH_TICKS[i]) / 20.0
+			if ft < dur:
+				fr = i
+				break
+			ft -= dur
+		_s2_cleave_telegraph.frame = fr
+		return
+	var scale_t: float = 1.0 if flash_start >= 1.20 else flash_start / 1.20
+	var acc: float = 0.0
+	for i in range(7):
+		acc += float(CLEAVE_TELEGRAPH_TICKS[i]) / 20.0 * scale_t
+		if t < acc:
+			_s2_cleave_telegraph.frame = i
+			return
+	_s2_cleave_telegraph.frame = 6
 
 
 func _clear_shield_m2_cleave_telegraph() -> void:
