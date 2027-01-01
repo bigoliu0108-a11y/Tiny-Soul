@@ -550,3 +550,4 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
 - 技能 2 spike_retreat（撤退整隊）：CD 6.5s（加 0～0.35s 隨機錯峰）、前搖 0.20s、倍率 1.0x、半徑 2.5m、推開 1.5m（不破正面舉盾），接著朝遠離敵方重心方向以 +40% 移速（StatusManager spitter_retreat_haste）脫離 1.8s；遇牆依序嘗試 0° → ±45° → ±90°。觸發條件與騎兵突圍一致：2.5m 內 ≥2 名敵方近戰且最近 1.0s 內受過近戰傷害。
 - 美術與清理：主刺用 ART-SP-87（skill_stab_spike_burst，拉伸 hold 對齊 0.70s 前搖），背後爆裂用 ART-SP-91，撤退用 ART-SP-88（skill_ground_spikes）＋ART-SP-94（vfx_lancer_ground_spike_erupt）；骨刺沿用 minion_enemy_lancer_bone_spike_fly_1x4／impact_1x4；刪除 ai_projectile.gd 中未呼叫的舊幾何體 _build_bone_spike_visual（V132）。
 - CSV v1.1 新增 7 欄：spitter_pierce_casts、spitter_pierce_parried、spitter_kb_units、spitter_interrupts、spitter_retreat_casts、spitter_isolations、spitter_pin_kills。
+- 驗收：tools/check_spitter_02.gd 44/44 PASS。5 槍＋2 弓鏡像 A/B（無刺兵基準、左側刺兵、右側刺兵各 5 場）結果見 docs/balance/SPITTER02_AB.md：攜帶腐化刺兵方 9 勝 0 負 1 平，對側陣型分散峰值均提升至 4.26m（基準 3.45～3.51m），場均 pierce 3.2～4.0 次、孤立 1.0 次、釘殺 1.0～1.4 次。
