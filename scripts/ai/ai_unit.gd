@@ -1661,10 +1661,11 @@ func _tick_assassin_stealth_standby(delta: float) -> bool:
 	var detect_dist: float = BASE_DETECT_RANGE * maxf(1.0, data.detect_range_mult)
 	var iso_delay: float = data.get_skill_float("ambush", "isolated_delay", ASSASSIN_ISOLATED_DELAY)
 
-	# 1. 破隱檢查：任何存活敵人靠近至 3.5m 以內立即解除潛行進入戰鬥
+	# 1. 破隱檢查：任何存活敵人靠近至 3.5m 以內立即解除潛行進入戰鬥（雙陣營對稱）
+	var hostile_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
 	var nearest_enemy: Node3D = null
 	var nearest_enemy_dist: float = INF
-	for node in get_tree().get_nodes_in_group("enemy_units"):
+	for node in get_tree().get_nodes_in_group(hostile_group):
 		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
 			continue
 		if node.has_method("is_alive") and not bool(node.call("is_alive")):
@@ -1727,7 +1728,8 @@ func _find_assassin_escort_anchor() -> Node3D:
 	var best: Node3D = null
 	var best_d_sq: float = INF
 	# 優先跟隨場上非潛行友軍（前排／中排／弓兵）
-	for u in ArenaManager.active_allies:
+	var team_list: Array = ArenaManager.active_allies if data.faction == "ally" else ArenaManager.active_enemies
+	for u in team_list:
 		if u == null or u == self or not is_instance_valid(u) or not (u is Node3D):
 			continue
 		if u.has_method("is_alive") and not bool(u.call("is_alive")):
@@ -1741,11 +1743,12 @@ func _find_assassin_escort_anchor() -> Node3D:
 			best = n3
 	if best != null:
 		return best
-	# 次選跟隨存活玩家（若單點放置刺客於遠離玩家 14m 以外的孤立位置則視為孤立）
-	var hero_node: Node3D = ArenaManager.hero
-	if is_instance_valid(hero_node) and int(hero_node.get("current_state")) != 8:
-		if global_position.distance_to(hero_node.global_position) <= 14.0:
-			return hero_node
+	# 次選跟隨存活玩家（僅限我方刺客）
+	if data.faction == "ally":
+		var hero_node: Node3D = ArenaManager.hero
+		if is_instance_valid(hero_node) and int(hero_node.get("current_state")) != 8:
+			if global_position.distance_to(hero_node.global_position) <= 14.0:
+				return hero_node
 	return null
 
 
@@ -1772,8 +1775,9 @@ func _follow_assassin_flank_anchor(anchor: Node3D, threat: Node3D = null) -> voi
 
 
 func _is_any_ally_or_hero_in_combat() -> bool:
-	# 檢查友軍 AI 是否已開戰（出招／受擊／貼身接戰）
-	for u in ArenaManager.active_allies:
+	# 檢查同陣營 AI 是否已開戰（出招／受擊／貼身接戰；雙陣營對稱）
+	var team_list: Array = ArenaManager.active_allies if data.faction == "ally" else ArenaManager.active_enemies
+	for u in team_list:
 		if u == null or u == self or not is_instance_valid(u) or not (u is AIUnit):
 			continue
 		var au: AIUnit = u as AIUnit
@@ -1784,8 +1788,8 @@ func _is_any_ally_or_hero_in_combat() -> bool:
 		if au._is_valid_target(au.current_target) and au._compute_net_distance(au.current_target) <= au.data.attack_range + 1.2:
 			return true
 
-	# 檢查玩家是否已開戰（正在施放武器動作／受擊／有敵人進 4.5m）
-	var hero_node: Node3D = ArenaManager.hero
+	# 檢查玩家是否已開戰（僅限我方刺客）
+	var hero_node: Node3D = ArenaManager.hero if data.faction == "ally" else null
 	if is_instance_valid(hero_node) and int(hero_node.get("current_state")) != 8:
 		var h_state: int = int(hero_node.get("current_state"))
 		if h_state in [2, 5, 6]:  # ACTION / HURT / STUNNED
@@ -1803,10 +1807,11 @@ func _is_any_ally_or_hero_in_combat() -> bool:
 
 
 func _find_best_ranged_enemy_target(only_casting: bool = false, max_range: float = INF) -> Node3D:
+	var hostile_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
 	var best: Node3D = null
 	var best_rank: int = 999
 	var best_dist: float = INF
-	for node in get_tree().get_nodes_in_group("enemy_units"):
+	for node in get_tree().get_nodes_in_group(hostile_group):
 		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
 			continue
 		if node.has_method("is_alive") and not bool(node.call("is_alive")):
@@ -1820,7 +1825,7 @@ func _find_best_ranged_enemy_target(only_casting: bool = false, max_range: float
 		var dist: float = global_position.distance_to(t3.global_position)
 		if dist > max_range:
 			continue
-		var rank: int = 0 if (ud as UnitData).unit_id == "enemy_mage" else 1
+		var rank: int = 0 if _is_target_mage_role(t3) else 1
 		if rank < best_rank or (rank == best_rank and dist < best_dist):
 			best_rank = rank
 			best_dist = dist
