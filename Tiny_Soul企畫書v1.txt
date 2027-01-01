@@ -555,3 +555,6 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
 【UI-PAD-01 v2 手把與選單重做同步（2027-01-01）】
 - 共用啟動 API：抽出 FormationController.start(lineup, options)（scripts/arena/formation_controller.gd）供 3-Tab 選單與自動化腳本共用；支援陣列（formation）／週期出兵（periodic，含間隔與波數）／首領（boss，含場景與作弊開關），內建舊→新 unit_id 轉譯與未知 key 忽略；check_form_human_01（125/125）與 check_form_log_01（57/57）已遷移完成。
 - CSV v1.1 擴充：陣列／週期／首領遙測補寫 config,preset_name、config,mode、config,cheats,1（僅作弊開啟時寫出），F5 中途重開結算 outcome=ABORTED；闖關模式既有欄位順序維持不變。
+- 手把設定檔與 InputMap：InputDeviceManager 支援 gamepad_profile（AUTO / XBOX / SWITCH，AUTO 依 Input.get_joy_name 偵測）與獨立 confirm_position（AUTO / SOUTH / EAST，預設跟隨 profile 可手動覆蓋），動態重綁 menu_confirm / menu_cancel；新增 menu_toggle（ESC/Menu/+）、menu_up/down/left/right、menu_tab_prev/next、quick_start（F5/D-Pad↑）、quick_clear（F6/D-Pad↓長按）；所有時間紀錄統一走 Time.get_ticks_msec()。
+- 5 槽原子存檔：FormationPresetStore（user://formation_presets.json）儲存 5 組陣列配置（含各自 mode）與 settings（gamepad_profile / confirm_position），寫入採 .tmp + flush + rename_absolute 原子替換，讀取忽略未知 unit_id 並支援舊→新 unit_id 轉譯。
+- 練習木樁 3.0s 反擊前最後 0.30s 觸發既有精靈圖黃色閃光（VFX_SLOT_ENEMY_GLINT_YELLOW）與 PARRY 時機圈（純精靈圖 VFX，無幾何體）。

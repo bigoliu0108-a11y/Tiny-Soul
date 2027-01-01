@@ -18,6 +18,8 @@ var current_hp: float = 500.0
 var last_hit_note: String = "待機（可受擊測試）"
 var _attack_cooldown: float = 1.5
 var _windup_timer: float = 0.0
+var _yellow_flash_fired: bool = false
+var yellow_flash_count: int = 0
 var _stagger_timer: float = 0.0
 var _hurt_flash_timer: float = 0.0
 var _knockback_timer: float = 0.0
@@ -170,18 +172,35 @@ func _tick_auto_melee(delta: float) -> void:
 	var locked: bool = _stagger_timer > 0.0 or (is_instance_valid(status_manager) and status_manager.is_hard_cc_locked())
 	if locked:
 		_windup_timer = 0.0
+		_yellow_flash_fired = false
 		return
 
 	if _windup_timer > 0.0:
 		_windup_timer -= delta
+		# UI-PAD-01 v2：3.0s 反擊前最後 0.30s 觸發既有精靈圖序列黃閃＋PARRY 時機圈（純精靈圖 VFX，無幾何體）
+		if not _yellow_flash_fired and _windup_timer <= 0.30:
+			_yellow_flash_fired = true
+			yellow_flash_count += 1
+			var dir: Vector3 = Vector3.FORWARD
+			var hero: Node3D = ArenaManager.hero
+			if is_instance_valid(hero):
+				var d: Vector3 = hero.global_position - global_position
+				d.y = 0.0
+				if d.length_squared() > 0.001:
+					dir = d.normalized()
+			var glint_pos: Vector3 = global_position + dir * (collision_radius + 0.25) + Vector3(0.0, 1.35, 0.0)
+			CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, dir)
+			CombatJuice.spawn_parry_timing_ring(glint_pos, 0.30, Color(1.0, 0.90, 0.22, 1.0), 1.25)
 		if _windup_timer <= 0.0:
+			_yellow_flash_fired = false
 			_perform_melee_swing()
 			_attack_cooldown = melee_interval
 	else:
 		_attack_cooldown -= delta
 		if _attack_cooldown <= 0.0:
 			_windup_timer = melee_windup
-			last_hit_note = "⚠ MELEE 揮擊前搖中（可看破/格擋/招架）!"
+			_yellow_flash_fired = false
+			last_hit_note = "⚠ MELEE 揮擊前搖中（黃閃可 PARRY／格擋／看破）!"
 
 
 func _perform_melee_swing() -> void:
