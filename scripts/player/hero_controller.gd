@@ -1661,9 +1661,11 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 		GameEvents.damage_number_requested.emit(hp_damage, global_position + Vector3(0.0, 1.85, 0.0), "dot")
 	if effective_dot > 0.0 and ArenaManager.is_stage_telemetry_active():
 		var src_u: String = "dot"
+		var src_side: String = ""
 		if is_instance_valid(status_manager):
 			var app: Dictionary = status_manager.get_status_applier(status_id)
 			var uid: String = str(app.get("unit_id", ""))
+			src_side = str(app.get("side", ""))
 			if not uid.is_empty():
 				src_u = uid
 		ArenaManager.stage_telemetry.record_hero_damage_taken(src_u, effective_dot)
@@ -1673,6 +1675,8 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 			ArenaManager.stage_telemetry.record_corrupt_shield_aura_damage(effective_dot)
 		if status_id == "corrupt_dot":
 			ArenaManager.stage_telemetry.record_mage_dot_damage(effective_dot, false)
+			if not src_side.is_empty() and src_u != "dot":
+				ArenaManager.stage_telemetry.record_unit_dmg_dealt_only(src_side, src_u, effective_dot)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
 	if current_hp <= 0.0:
 		_die()

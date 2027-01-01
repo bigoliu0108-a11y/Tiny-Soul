@@ -293,6 +293,14 @@ func record_mage_dot_damage(amount: float, target_is_tank: bool = false) -> void
 			mage_dot_tank_dmg += amount
 
 
+## MAGE-02：敵方單位對主角造成之 DoT 同步計入該單位 [unit_stats].dmg_dealt（不動 hero_dmg_dealt / ally_dmg_dealt，不影響 hero_dmg_share_pct 分母）
+func record_unit_dmg_dealt_only(attacker_side: String, attacker_unit_id: String, amount: float) -> void:
+	if not active or amount <= 0.0 or attacker_side.is_empty() or attacker_unit_id.is_empty():
+		return
+	var arow: Dictionary = _ensure_unit_stat("%s|%s" % [attacker_side, attacker_unit_id], attacker_side, attacker_unit_id)
+	arow["dmg_dealt"] = float(arow["dmg_dealt"]) + amount
+
+
 func record_corrupt_shield_aura_damage(actual_dmg: float) -> void:
 	if not active or actual_dmg <= 0.0:
 		return

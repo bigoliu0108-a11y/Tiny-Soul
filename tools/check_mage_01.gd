@@ -61,7 +61,7 @@ func _run() -> void:
 		absf(ud_em.max_hp - 300.0) < EPS and absf(ud_em.base_damage - 16.5) < EPS and absf(ud_em.move_speed - 3.5) < EPS
 		and absf(ud_em.collision_radius - 0.35) < EPS and absf(ud_em.collision_height - 1.5) < EPS and ud_em.collision_tier == 2
 		and absf(ud_em.aoe_dodge_chance) < EPS and (not ud_em.can_evade_or_kite) and ud_em.is_ranged
-		and ud_em.formation_row == "back" and absf(ud_em.attack_range - 8.5) < EPS and absf(ud_em.basic_attack_cooldown - 1.55) < EPS,
+		and ud_em.formation_row == "back" and absf(ud_em.attack_range - 8.5) < EPS and absf(ud_em.basic_attack_cooldown - 0.78) < EPS,
 		"1c enemy_mage 基礎屬性完全符合規格"
 	)
 	_check(
@@ -118,8 +118,8 @@ func _run() -> void:
 		t_bolt += maxf(0.0001, Engine.time_scale) / 60.0
 		if bolt_fire_t < 0.0 and bool(mage.get("_action_fired")):
 			bolt_fire_t = t_bolt
-	_check(absf(bolt_fire_t - 0.30) <= 0.05, "2a corrupt_bolt 前搖 ≈0.30s（實測 %.3fs）" % bolt_fire_t)
-	_check(absf(t_bolt - 1.55) <= 0.05, "2b corrupt_bolt 總長 ≈1.55s（實測 %.3fs）" % t_bolt)
+	_check(absf(bolt_fire_t - 0.20) <= 0.05, "2a corrupt_bolt 前搖 ≈0.20s（實測 %.3fs）" % bolt_fire_t)
+	_check(absf(t_bolt - 0.78) <= 0.05, "2b corrupt_bolt 總長 ≈0.78s（實測 %.3fs）" % t_bolt)
 	var sm_d: StatusManager = dummy.get("status_manager") as StatusManager
 	_check(sm_d.get_corrupt_dot_stack_count("enemy") == 1, "2c corrupt_bolt 命中後補到 1 層 DoT（實測 %d）" % sm_d.get_corrupt_dot_stack_count("enemy"))
 	_check(float(dummy.get("current_hp")) < hp_before_bolt, "2d corrupt_bolt 命中造成傷害")
@@ -166,13 +166,18 @@ func _run() -> void:
 
 	# 繼續跑至判定與結束
 	var burst_hit_t: float = -1.0
+	var burst_hit_frame: int = -1
 	while not str(mage.get("_active_action_name")).is_empty() and t_burst < 5.0:
 		await physics_frame
 		t_burst += maxf(0.0001, Engine.time_scale) / 60.0
 		if burst_hit_t < 0.0 and bool(mage.get("_action_fired")):
 			burst_hit_t = t_burst
-	_check(absf(burst_hit_t - 2.00) <= 0.05, "3c corrupt_burst 判定時間 2.00±0.05s（實測 %.3fs）" % burst_hit_t)
-	_check(absf(t_burst - 3.50) <= 0.06, "3d corrupt_burst 總長 ≈3.50s（實測 %.3fs）" % t_burst)
+			var spr_b: Variant = mage.get("_anim_sprite")
+			if spr_b != null and is_instance_valid(spr_b):
+				burst_hit_frame = int(spr_b.frame)
+	_check(absf(burst_hit_t - 1.20) <= 0.05, "3c corrupt_burst 判定時間 1.20±0.05s（實測 %.3fs）" % burst_hit_t)
+	_check(absf(t_burst - 2.70) <= 0.06, "3d corrupt_burst 總長 ≈2.70s（實測 %.3fs）" % t_burst)
+	_check(burst_hit_frame == 9, "3d2 corrupt_burst 命中幀 f9 落於 t=1.20s（實測 f%d）" % burst_hit_frame)
 	_check(mage.get("_mage_burst_telegraph_sprite") == null, "3e corrupt_burst 判定後清除紅圈")
 
 	# 硬控打斷清紅圈且進 6.5s CD
@@ -267,6 +272,12 @@ func _run() -> void:
 	# 測試緩速取最強不疊加（疊上 corrupt_aura_slow -15% 仍為 0.60）
 	sm_sh.apply_status("corrupt_aura_slow", 1.0, 0.0, 1.0, false)
 	_check(absf(sm_sh.get_move_speed_multiplier() - 0.60) < 0.02, "5d 泥沼(-40%%)與光環(-15%%)不疊加、取最強（實測 %.2f）" % sm_sh.get_move_speed_multiplier())
+	# MAGE-02：泥沼 AI 減攻速 -30%（0.70），與冰緩(-25%)取最強不疊加；主角不吃、Boss 免疫
+	_check(absf(sm_sh.get_attack_speed_multiplier() - 0.70) < 0.02, "5d2 泥沼對 AI 減攻速 0.70（實測 %.2f）" % sm_sh.get_attack_speed_multiplier())
+	sm_sh.apply_status("chill", 1.0, 0.0, 1.0, false)
+	_check(absf(sm_sh.get_attack_speed_multiplier() - 0.70) < 0.02, "5d3 泥沼(-30%%)與冰緩(-25%%)減攻速取最強不疊加（實測 %.2f）" % sm_sh.get_attack_speed_multiplier())
+	_check(absf(sm_hero.get_attack_speed_multiplier() - 1.00) < 0.02, "5d4 主角不吃泥沼減攻速（實測 %.2f）" % sm_hero.get_attack_speed_multiplier())
+	_check(absf(sm_boss.get_attack_speed_multiplier() - 1.00) < 0.02, "5d5 Boss 免疫泥沼減攻速（實測 %.2f）" % sm_boss.get_attack_speed_multiplier())
 
 	# 測試四種位移技新起手被封鎖
 	sh_h.call("_start_shield_v2_m2", cs_e)
@@ -323,6 +334,20 @@ func _run() -> void:
 	)
 	hero.set("max_hp", old_hero_max)
 
+	# MAGE-02：corrupt_dot 第 2 層持續時間：坦克 6.5s、非坦 4.0s（第 1 層皆 4.0s）
+	sm_sh2.clear_all()
+	sm_ar.clear_all()
+	sm_sh2.apply_corrupt_dot_burst("enemy", "enemy_mage", m1, false, 4.0, 6.5)
+	sm_sh2.apply_corrupt_dot_burst("enemy", "enemy_mage", m1, false, 4.0, 6.5)
+	var sh_t: Array[float] = sm_sh2.get_corrupt_dot_timers("enemy")
+	_check(sh_t.size() == 2 and absf(sh_t[0] - 4.0) < 0.05 and absf(sh_t[1] - 6.5) < 0.05, "6e2 坦克第 1 層 4.0s、第 2 層 6.5s（實測 %.2f / %.2f）" % [sh_t[0] if sh_t.size() > 0 else -1.0, sh_t[1] if sh_t.size() > 1 else -1.0])
+	sm_ar.apply_corrupt_dot_burst("enemy", "enemy_mage", m1, false, 4.0, 6.5)
+	sm_ar.apply_corrupt_dot_burst("enemy", "enemy_mage", m1, false, 4.0, 6.5)
+	var ar_t: Array[float] = sm_ar.get_corrupt_dot_timers("enemy")
+	_check(ar_t.size() == 2 and absf(ar_t[0] - 4.0) < 0.05 and absf(ar_t[1] - 4.0) < 0.05, "6e3 非坦第 1/2 層皆 4.0s（實測 %.2f / %.2f）" % [ar_t[0] if ar_t.size() > 0 else -1.0, ar_t[1] if ar_t.size() > 1 else -1.0])
+	sm_sh2.clear_all()
+	sm_ar.clear_all()
+
 	# 陣營共用上限 2 層、歸屬最後刷新者、施法者死後繼續跳傷、目標死亡清層
 	sm_sh2.apply_corrupt_dot_burst("enemy", "enemy_mage", m1, false, 4.0)
 	sm_sh2.apply_corrupt_dot_burst("enemy", "enemy_mage", m2, false, 4.0)
@@ -360,6 +385,17 @@ func _run() -> void:
 	await _pframes(1)
 	var picked: Node3D = mage.call("_acquire_target") as Node3D
 	_check(picked == mid_tank, "7a 射程內優先打坦（無視更近的非坦長槍兵）")
+	var burst_picked: Node3D = mage.call("_pick_mage_burst_target", close_sp) as Node3D
+	_check(burst_picked == mid_tank, "7b corrupt_burst 優先鎖射程內坦克")
+	# 若坦已掛 DoT、非坦未掛 DoT，bolt 優先打無毒非坦；全都有毒則退回原本選法（坦）
+	var sm_mt: StatusManager = mid_tank.get("status_manager") as StatusManager
+	sm_mt.apply_corrupt_dot_bolt("enemy", "enemy_mage", mage, false, 4.0)
+	var bolt_p1: Node3D = mage.call("_pick_mage_bolt_target", picked) as Node3D
+	_check(bolt_p1 == close_sp, "7c corrupt_bolt 優先打身上無 corrupt_dot 的敵方")
+	var sm_cs2: StatusManager = close_sp.get("status_manager") as StatusManager
+	sm_cs2.apply_corrupt_dot_bolt("enemy", "enemy_mage", mage, false, 4.0)
+	var bolt_p2: Node3D = mage.call("_pick_mage_bolt_target", picked) as Node3D
+	_check(bolt_p2 == mid_tank, "7d 全體皆有毒時 corrupt_bolt 退回原本選法（坦克）")
 
 	# =========================================================================
 	# 8. 陣列實戰（2 隻 enemy_mage + 我方盾兵與小兵），輸出 CSV 到 /workspace/tinysoul/mage01_sample/
@@ -410,6 +446,9 @@ func _run() -> void:
 		var dot_tank: float = float(tel.get("mage_dot_tank_dmg"))
 		print("[MAGE-01 BATTLE] bolt=%d burst=%d blink=%d mire=%d dot_total=%.1f dot_tank=%.1f" % [bolt_c, burst_c, blink_c, mire_c, dot_tot, dot_tank])
 		_check(bolt_c + burst_c + mire_c > 0 and dot_tot > 0.0 and dot_tank > 0.0, "8c 陣列實戰觸發術士施法與對坦 DoT 傷害")
+		var ustats: Dictionary = tel.get("unit_stats") as Dictionary
+		var mage_dmg_dealt: float = float((ustats.get("enemy|enemy_mage", {}) as Dictionary).get("dmg_dealt", 0.0))
+		_check(mage_dmg_dealt >= dot_tot - 0.5, "8d [unit_stats] enemy_mage dmg_dealt (%.1f) 含 mage_dot_dmg_total (%.1f)" % [mage_dmg_dealt, dot_tot])
 		for line in csv_text.split("\n"):
 			if line.begins_with("result,mage_") or line.begins_with("result,outcome") or line.contains("enemy_mage"):
 				print("  ", line)

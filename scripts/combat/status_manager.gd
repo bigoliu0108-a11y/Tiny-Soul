@@ -84,8 +84,9 @@ var independent_stacks: Dictionary = {
 var _bleed_stacks: Array[Dictionary] = []
 var _bleed_current_applier: Dictionary = {"from_hero": false, "side": "enemy", "unit_id": "enemy_wolf", "applier_node": null}
 
-## MAGE-01 腐化 DoT（上限 2 層、各自 4.0s 計時、按陣營共用、跳傷相位不重置）
+## MAGE-01/02 腐化 DoT（上限 2 層、按陣營共用、跳傷相位不重置；第 1 層 4.0s，第 2 層坦克 6.5s / 非坦 4.0s）
 var _corrupt_dot_pools: Dictionary = {}
+var _corrupt_dot_current_applier: Dictionary = {"from_hero": false, "side": "enemy", "unit_id": "enemy_mage"}
 
 ## 冰控 8.0s 遞減追蹤
 var ice_dr_count: int = 0
@@ -435,6 +436,9 @@ func has_status(status_id: String) -> bool:
 
 ## 記錄 DoT／狀態施加者歸屬（供 Telemetry 精準區分 hero / 友軍兵種 / env，避免誤歸入主角傷害）
 func set_status_applier(status_id: String, from_hero: bool, att_side: String, att_uid: String) -> void:
+	if status_id == "corrupt_dot":
+		_corrupt_dot_current_applier = {"from_hero": from_hero, "side": att_side, "unit_id": att_uid}
+		return
 	if not active_statuses.has(status_id):
 		return
 	var entry: Dictionary = active_statuses[status_id]
@@ -446,6 +450,8 @@ func set_status_applier(status_id: String, from_hero: bool, att_side: String, at
 func get_status_applier(status_id: String) -> Dictionary:
 	if status_id == "bleed":
 		return _bleed_current_applier.duplicate()
+	if status_id == "corrupt_dot":
+		return _corrupt_dot_current_applier.duplicate()
 	if not active_statuses.has(status_id):
 		return {"from_hero": false, "side": "", "unit_id": ""}
 	var entry: Dictionary = active_statuses[status_id]
@@ -652,37 +658,44 @@ func apply_corrupt_dot_bolt(
 	return arr.size()
 
 
-## MAGE-01 corrupt_burst：疊加 1 層 DoT（上限 2 層；滿 2 層時刷新剩餘最短的那層，不重置跳傷相位）
+## MAGE-01/02 corrupt_burst：疊加 1 層 DoT（上限 2 層；第 1 層 4.0s，第 2 層坦克 6.5s / 非坦 4.0s；滿 2 層時刷新剩餘最短的那層，不重置跳傷相位）
 func apply_corrupt_dot_burst(
 	applier_faction: String,
 	applier_unit_id: String,
 	applier_node: Variant = null,
 	target_invincible: bool = false,
-	duration: float = 4.0
+	duration: float = 4.0,
+	tank_tier2_duration: float = 6.5
 ) -> int:
 	if target_invincible:
 		return get_corrupt_dot_stack_count(applier_faction)
-	var dur: float = maxf(0.1, duration)
+	var dur1: float = maxf(0.1, duration)
+	var info: Dictionary = _resolve_corrupt_dot_ref()
+	var is_t: bool = bool(info.get("is_tank", false))
+	var dur2: float = maxf(0.1, tank_tier2_duration) if is_t else dur1
 	var key: String = applier_faction if not applier_faction.is_empty() else "enemy"
 	if not _corrupt_dot_pools.has(key):
 		_corrupt_dot_pools[key] = {
-			"stacks": [dur],
+			"stacks": [dur1],
 			"tick_acc": 0.0,
 			"applier_faction": key,
 			"applier_unit_id": applier_unit_id,
 			"applier_node": applier_node,
 		}
 		set_status_applier("corrupt_dot", false, key, applier_unit_id)
-		status_applied.emit("corrupt_dot", dur)
+		status_applied.emit("corrupt_dot", dur1)
 		statuses_changed.emit()
 		return 1
 	var pool: Dictionary = _corrupt_dot_pools[key]
 	var arr: Array = pool["stacks"] as Array
-	if arr.size() < 2:
-		arr.append(dur)
+	if arr.is_empty():
+		arr.append(dur1)
+		pool["tick_acc"] = 0.0
+	elif arr.size() < 2:
+		arr.append(dur2)
 	else:
 		var min_idx: int = 0 if float(arr[0]) <= float(arr[1]) else 1
-		arr[min_idx] = dur
+		arr[min_idx] = dur1 if min_idx == 0 else dur2
 	pool["applier_unit_id"] = applier_unit_id
 	pool["applier_node"] = applier_node
 	set_status_applier("corrupt_dot", false, key, applier_unit_id)
@@ -775,12 +788,17 @@ func _tick_corrupt_dot(delta: float) -> void:
 		statuses_changed.emit()
 
 
-## MAGE-01 腐化泥沼：AI -40% 緩速且封鎖新起位移技；主角 -20% 且可翻滾；Boss 免疫
-func apply_corrupt_mire(duration: float = 0.25, is_hero: bool = false, is_boss: bool = false, target_invincible: bool = false) -> bool:
+## MAGE-01/02 腐化泥沼：AI -40% 移速、-30% 攻速且封鎖新起位移技；主角 -20% 移速、不吃減攻速且可翻滾；Boss 免疫
+func apply_corrupt_mire(duration: float = 0.25, is_hero: bool = false, is_boss: bool = false, target_invincible: bool = false, ai_atk_slow: float = 0.30) -> bool:
 	if is_boss or target_invincible:
 		return false
 	var slow_val: float = 0.20 if is_hero else 0.40
-	return apply_status("corrupt_mire", maxf(0.15, duration), 0.0, slow_val, target_invincible)
+	var applied: bool = apply_status("corrupt_mire", maxf(0.15, duration), 0.0, slow_val, target_invincible)
+	if active_statuses.has("corrupt_mire"):
+		var entry: Dictionary = active_statuses["corrupt_mire"]
+		var atk_slow_val: float = 0.0 if is_hero else clampf(ai_atk_slow, 0.0, 0.90)
+		entry["atk_slow"] = maxf(float(entry.get("atk_slow", 0.0)), atk_slow_val)
+	return applied
 
 
 ## MAGE-01：查詢是否被泥沼封鎖「新起」位移技（僅鎖定新起手，不中斷進行中）
@@ -793,12 +811,17 @@ func is_dodge_suppressed() -> bool:
 	return active_statuses.has("slime_snare")
 
 
-## 攻速倍率：冰緩 -25%（遞減半效時 -12.5%）、加速 +25%、戰場號令 +25%
+## 攻速倍率：冰緩 -25%（遞減半效時 -12.5%）、腐化泥沼 AI -30%（取最強來源不疊加）、加速 +25%、戰場號令 +25%
 func get_attack_speed_multiplier() -> float:
-	var mult: float = 1.0
+	var slow_mult: float = 1.0
 	if active_statuses.has("chill"):
 		var chill_scale: float = float(active_statuses["chill"]["intensity"])
-		mult *= (1.0 - 0.25 * chill_scale)
+		slow_mult = minf(slow_mult, 1.0 - 0.25 * chill_scale)
+	if active_statuses.has("corrupt_mire"):
+		var mire_atk_slow: float = clampf(float(active_statuses["corrupt_mire"].get("atk_slow", 0.0)), 0.0, 0.90)
+		if mire_atk_slow > 0.0:
+			slow_mult = minf(slow_mult, 1.0 - mire_atk_slow)
+	var mult: float = slow_mult
 	if active_statuses.has("haste"):
 		mult *= 1.25
 	if active_statuses.has("battle_frenzy"):

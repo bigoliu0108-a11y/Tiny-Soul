@@ -10,6 +10,7 @@ const TEX_DISSIPATE: String = "res://assets/vfx/specials/vfx_corrupt_mire_dissip
 var source_faction: String = "enemy"
 var radius: float = 2.8
 var active_duration: float = 4.0
+var ai_atk_slow: float = 0.30
 
 var _phase: String = "appear"   # "appear" / "loop" / "dissipate"
 var _phase_elapsed: float = 0.0
@@ -25,13 +26,15 @@ static func spawn(
 	world_pos: Vector3,
 	p_faction: String,
 	p_radius: float = 2.8,
-	p_duration: float = 4.0
+	p_duration: float = 4.0,
+	p_ai_atk_slow: float = 0.30
 ) -> CorruptMireZone:
 	var zone := CorruptMireZone.new()
 	zone.name = "CorruptMireZone"
 	zone.source_faction = p_faction
 	zone.radius = p_radius
 	zone.active_duration = p_duration
+	zone.ai_atk_slow = p_ai_atk_slow
 	zone.add_to_group("arena_transient_fx")
 	zone.add_to_group("corrupt_mire_zones")
 	parent.add_child(zone)
@@ -122,4 +125,4 @@ func _apply_mire_to_hostiles() -> void:
 		if ud is UnitData:
 			is_boss = bool((ud as UnitData).is_boss)
 		var is_inv: bool = (t3.get("invincible_timer") != null and float(t3.get("invincible_timer")) > 0.0) or (t3.get("realtime_invincible_timer") != null and float(t3.get("realtime_invincible_timer")) > 0.0)
-		sm.call("apply_corrupt_mire", 0.25, is_hero, is_boss, is_inv)
+		sm.call("apply_corrupt_mire", 0.25, is_hero, is_boss, is_inv, ai_atk_slow)

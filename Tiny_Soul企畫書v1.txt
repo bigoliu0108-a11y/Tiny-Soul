@@ -516,3 +516,10 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
   - 腐化盾兵（enemy_shield，base_damage 16.0）：M1 0.85 → 3.375、M2 1.5 → 3.0、M3 4.0 → 6.75。
 - 順劈斬（shield_cleave_270）瞄準與預警：起手呼叫 _pick_best_cleave_dir(radius, 135°) 瞄準覆蓋存活敵數最多之方向（平手取與 _facing_dir 夾角最小）；第 2、3 段墊步維持正面 ±30° 微調不反轉。前搖＋第 1 段墊步期間貼地顯示正式 270° 地面預警 vfx_cleave_270_telegraph_yellow_1x10（Sprite3D，render_priority -3 繪於光環之上、單位之下；人類 3.8m／腐化 2.4m）。
 - 腐化盾兵光環（corrupt_aura）：半徑 3.0m → 6.0m，沿用 vfx_corrupt_aura_ground_loop_1x10（ART-SP-77）依可見邊界等比放大至 6m，並改設 render_priority -6 繪於單位下方，不遮擋單位本體。
+
+【MAGE-02 腐化術士剋坦調整同步（2027-01-01）】
+- corrupt_dot 第 2 層持續時間：目標 is_tank == true 時改為 6.5s（對齊 burst CD），非坦維持 4.0s；第 1 層維持 4.0s。
+- corrupt_burst：前搖 2.00s → 1.20s（全目標一律），收招維持 1.5s，總長 3.50s → 2.70s；半徑 2.4、CD 6.5s、倍率 0.55x 不變；紅圈與 skill_corrupt_burst_charge_1x14 蓄力循環對齊 1.20s，命中幀 f9 落於 t=1.20s；施放優先鎖定射程內存活的 is_tank 敵方。
+- corrupt_bolt：basic_attack_cooldown 與 corrupt_bolt.total 1.55s → 0.78s，windup 0.30s → 0.20s（動畫同步縮短，命中幀 f5 對齊 0.20s）；射程維持 10、attack_range 維持 8.5；優先打射程內身上尚未掛 corrupt_dot 的敵方，皆已掛毒時退回原本選法。
+- corrupt_mire：半徑 2.8m、射程 8.5m 不變；新增 AI 減攻速 30%（泥沼內敵方 AI 攻速 ×0.70，含盾兵 M1 與普攻冷卻；主角不吃，Boss 免疫），走 StatusManager 取最強來源不疊加。
+- 遙測統計：修復 StatusManager corrupt_dot 歸屬並同步累計主角所受 corrupt_dot，使 mage_dot_dmg_total 完整併入 [unit_stats] enemy_mage 的 dmg_dealt，不影響 hero_dmg_share_pct 分母（hero_dmg_dealt + ally_dmg_dealt）；mage_dot_* 欄位照舊保留。
