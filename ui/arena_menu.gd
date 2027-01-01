@@ -59,6 +59,18 @@ var _current_items: Array[Dictionary] = []
 var _row_panels: Array[PanelContainer] = []
 
 
+func _idm() -> Node:
+	return get_node_or_null("/root/InputDeviceManager")
+
+
+func _am() -> Node:
+	return get_node_or_null("/root/ArenaManager")
+
+
+func _ge() -> Node:
+	return get_node_or_null("/root/GameEvents")
+
+
 func _ready() -> void:
 	name = "ArenaMenu"
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -72,11 +84,11 @@ func _ready() -> void:
 	_build_ui()
 	_set_menu_visible(false)
 
-	if InputDeviceManager != null:
-		if InputDeviceManager.has_signal("profile_changed"):
-			InputDeviceManager.profile_changed.connect(func(_p: String, _c: String) -> void: _refresh_all())
-	if GameEvents != null and GameEvents.has_signal("input_device_changed"):
-		GameEvents.input_device_changed.connect(func(_g: bool, _t: String) -> void: _refresh_prompt_bar())
+	if _idm() != null:
+		if _idm().has_signal("profile_changed"):
+			_idm().profile_changed.connect(func(_p: String, _c: String) -> void: _refresh_all())
+	if _ge() != null and _ge().has_signal("input_device_changed"):
+		_ge().input_device_changed.connect(func(_g: bool, _t: String) -> void: _refresh_prompt_bar())
 
 
 func _process(_delta: float) -> void:
@@ -239,15 +251,15 @@ func show_toast(msg: String, duration_ms: int = 2000) -> void:
 
 
 func _sync_cheats_from_hero() -> void:
-	if ArenaManager != null and is_instance_valid(ArenaManager.hero):
-		cheat_inf_stamina = bool(ArenaManager.hero.get("debug_infinite_stamina"))
-		cheat_no_cooldown = bool(ArenaManager.hero.get("debug_no_cooldown"))
+	if _am() != null and is_instance_valid(_am().hero):
+		cheat_inf_stamina = bool(_am().hero.get("debug_infinite_stamina"))
+		cheat_no_cooldown = bool(_am().hero.get("debug_no_cooldown"))
 
 
 func _apply_cheats_to_hero() -> void:
-	if ArenaManager != null and is_instance_valid(ArenaManager.hero):
-		ArenaManager.hero.set("debug_infinite_stamina", cheat_inf_stamina)
-		ArenaManager.hero.set("debug_no_cooldown", cheat_no_cooldown)
+	if _am() != null and is_instance_valid(_am().hero):
+		_am().hero.set("debug_infinite_stamina", cheat_inf_stamina)
+		_am().hero.set("debug_no_cooldown", cheat_no_cooldown)
 
 
 func _apply_slot_to_ui(slot_idx: int, notify: bool = true) -> void:
@@ -618,7 +630,7 @@ func _collect_items_for_tab() -> Array[Dictionary]:
 			"kind": "action",
 			"on_press": func() -> void:
 				close_menu()
-				ArenaManager.set_test_mode(int(ArenaManager.TestMode.DUMMY))
+				_am().set_test_mode(int(_am().TestMode.DUMMY))
 				show_toast("已切換至木樁練習模式")
 		})
 		items.append({
@@ -633,11 +645,11 @@ func _collect_items_for_tab() -> Array[Dictionary]:
 		items.append({
 			"id": "dummy_passive",
 			"label": "敵方單位站樁被動（不移動／不攻擊）",
-			"value": "[開啟]" if (ArenaManager != null and ArenaManager.dummy_passive_enabled) else "[關閉]",
+			"value": "[開啟]" if (_am() != null and _am().dummy_passive_enabled) else "[關閉]",
 			"kind": "toggle",
 			"on_toggle": func() -> void:
-				if ArenaManager != null:
-					ArenaManager.set_dummy_passive(not ArenaManager.dummy_passive_enabled)
+				if _am() != null:
+					_am().set_dummy_passive(not _am().dummy_passive_enabled)
 		})
 		items.append({
 			"id": "dummy_counter_toggle",
@@ -679,11 +691,11 @@ func _collect_items_for_tab() -> Array[Dictionary]:
 
 	else:
 		# Tab 2: 系統設定
-		var cur_prof: String = InputDeviceManager.gamepad_profile if InputDeviceManager != null else "AUTO"
-		var res_prof: String = InputDeviceManager.get_resolved_profile() if InputDeviceManager != null else "XBOX"
-		var cur_cpos: String = InputDeviceManager.confirm_position if InputDeviceManager != null else "AUTO"
-		var res_cpos: String = InputDeviceManager.get_resolved_confirm_position() if InputDeviceManager != null else "SOUTH"
-		var jname: String = InputDeviceManager.get_active_joy_name() if InputDeviceManager != null else ""
+		var cur_prof: String = _idm().gamepad_profile if _idm() != null else "AUTO"
+		var res_prof: String = _idm().get_resolved_profile() if _idm() != null else "XBOX"
+		var cur_cpos: String = _idm().confirm_position if _idm() != null else "AUTO"
+		var res_cpos: String = _idm().get_resolved_confirm_position() if _idm() != null else "SOUTH"
+		var jname: String = _idm().get_active_joy_name() if _idm() != null else ""
 		if jname.is_empty():
 			jname = "未偵測實體手把"
 
@@ -695,7 +707,7 @@ func _collect_items_for_tab() -> Array[Dictionary]:
 			"on_adjust": func(step: int) -> void:
 				var opts: Array[String] = ["AUTO", "XBOX", "SWITCH"]
 				var idx: int = (opts.find(cur_prof) + step + opts.size()) % opts.size()
-				InputDeviceManager.set_gamepad_profile(opts[idx], true)
+				_idm().set_gamepad_profile(opts[idx], true)
 		})
 		items.append({
 			"id": "confirm_position",
@@ -705,9 +717,9 @@ func _collect_items_for_tab() -> Array[Dictionary]:
 			"on_adjust": func(step: int) -> void:
 				var opts: Array[String] = ["AUTO", "SOUTH", "EAST"]
 				var idx: int = (opts.find(cur_cpos) + step + opts.size()) % opts.size()
-				InputDeviceManager.set_confirm_position(opts[idx], true)
+				_idm().set_confirm_position(opts[idx], true)
 		})
-		var cur_ts: float = ArenaManager.debug_time_scale if ArenaManager != null else 1.0
+		var cur_ts: float = _am().debug_time_scale if _am() != null else 1.0
 		items.append({
 			"id": "time_scale",
 			"label": "戰鬥時間倍率",
@@ -720,8 +732,8 @@ func _collect_items_for_tab() -> Array[Dictionary]:
 						best_i = i
 						break
 				var next_i: int = clampi(best_i + step, 0, TIME_SCALES.size() - 1)
-				if ArenaManager != null and ArenaManager.has_method("set_debug_time_scale"):
-					ArenaManager.set_debug_time_scale(TIME_SCALES[next_i])
+				if _am() != null and _am().has_method("set_debug_time_scale"):
+					_am().set_debug_time_scale(TIME_SCALES[next_i])
 		})
 		items.append({
 			"id": "resume_game",
@@ -745,15 +757,15 @@ func _collect_items_for_tab() -> Array[Dictionary]:
 
 
 func _spawn_parry_training_dummy() -> void:
-	var scene: PackedScene = load("res://scenes/training_dummy.tscn") as PackedScene
-	if scene == null or ArenaManager == null or ArenaManager.arena_root == null:
+	var scene: PackedScene = load("res://scenes/arena/training_dummy.tscn") as PackedScene
+	if scene == null or _am() == null or _am().arena_root == null:
 		return
 	var inst: Node3D = scene.instantiate() as Node3D
 	if inst == null:
 		return
-	ArenaManager.arena_root.add_child(inst)
-	var base: Vector3 = ArenaManager.hero.global_position if is_instance_valid(ArenaManager.hero) else Vector3.ZERO
-	inst.global_position = ArenaManager.clamp_to_walkable_oval(base + Vector3(2.4, 0.0, 0.0), 0.5)
+	_am().arena_root.add_child(inst)
+	var base: Vector3 = _am().hero.global_position if is_instance_valid(_am().hero) else Vector3.ZERO
+	inst.global_position = _am().clamp_to_walkable_oval(base + Vector3(2.4, 0.0, 0.0), 0.5)
 	if inst.has_method("set_auto_melee"):
 		inst.call("set_auto_melee", dummy_counter_enabled)
 	show_toast("已生成練習木樁（3.0s 黃閃反擊：%s）" % ("開" if dummy_counter_enabled else "關"))
@@ -841,9 +853,9 @@ func _refresh_visual_highlights() -> void:
 func _refresh_prompt_bar() -> void:
 	if _prompt_label == null:
 		return
-	var c_lbl: String = InputDeviceManager.get_menu_confirm_label() if InputDeviceManager != null else "Enter"
-	var x_lbl: String = InputDeviceManager.get_menu_cancel_label() if InputDeviceManager != null else "Backspace"
-	var t_lbl: String = InputDeviceManager.get_menu_toggle_label() if InputDeviceManager != null else "ESC"
+	var c_lbl: String = _idm().get_menu_confirm_label() if _idm() != null else "Enter"
+	var x_lbl: String = _idm().get_menu_cancel_label() if _idm() != null else "Backspace"
+	var t_lbl: String = _idm().get_menu_toggle_label() if _idm() != null else "ESC"
 	if nav_state == NavState.EDIT:
 		_prompt_label.text = "[← / →] 調整數值   |   [%s / %s] 結束編輯   |   [%s] 關閉選單" % [c_lbl, x_lbl, t_lbl]
 	else:

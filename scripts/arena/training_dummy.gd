@@ -20,6 +20,7 @@ var _attack_cooldown: float = 1.5
 var _windup_timer: float = 0.0
 var _yellow_flash_fired: bool = false
 var yellow_flash_count: int = 0
+var last_yellow_flash_vfx: Node3D = null
 var _stagger_timer: float = 0.0
 var _hurt_flash_timer: float = 0.0
 var _knockback_timer: float = 0.0
@@ -189,8 +190,7 @@ func _tick_auto_melee(delta: float) -> void:
 				if d.length_squared() > 0.001:
 					dir = d.normalized()
 			var glint_pos: Vector3 = global_position + dir * (collision_radius + 0.25) + Vector3(0.0, 1.35, 0.0)
-			CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, dir)
-			CombatJuice.spawn_parry_timing_ring(glint_pos, 0.30, Color(1.0, 0.90, 0.22, 1.0), 1.25)
+			last_yellow_flash_vfx = CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, dir, ArenaManager.arena_root)
 		if _windup_timer <= 0.0:
 			_yellow_flash_fired = false
 			_perform_melee_swing()
