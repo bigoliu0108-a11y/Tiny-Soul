@@ -8,7 +8,7 @@
     "validator": "docs/tools/arena_validator.gd"
   },
   "engine": {
-    "godot": "4.3",
+    "godot": "4.8",
     "renderer": "gl_compatibility",
     "viewport": [1280, 720],
     "stretch_mode": "canvas_items",

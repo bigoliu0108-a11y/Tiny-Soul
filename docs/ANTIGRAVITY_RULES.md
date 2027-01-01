@@ -2,7 +2,7 @@
 
 版本 1.1.0（2026-12-31）。這份文件是自足的：不需要讀 README 或 DESIGN.md 就能照做。
 
-> **引擎版本鎖定**：本專案統一使用 **Godot 4.3（GL Compatibility）**，嚴禁以 Godot 4.4／4.7／4.8 等其他版本開啟或 `--import`（混用會導致 `.godot/global_script_class_cache.cfg` 失效與額外 `.gd.uid` 雜訊）。
+> **引擎版本鎖定**：本專案統一使用 **Godot 4.8（GL Compatibility）**（2027-01-01 由 4.3 升級），嚴禁以 Godot 4.3／4.4／4.7 等其他版本開啟或 `--import`（混用會導致 `.godot/global_script_class_cache.cfg` 失效）。腳本旁的 `.uid` 檔是 4.4 起的正常檔案，須保留並隨 repo commit。
 
 ## 1. 必讀檔案（都在本 repo）
 

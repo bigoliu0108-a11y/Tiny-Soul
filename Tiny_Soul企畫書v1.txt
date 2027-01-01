@@ -2,7 +2,7 @@
 
 > 【文件說明】
 > 本企劃書已以《Tiny_Soul企畫書v4.txt》為最新權威基準合併更新（並完整保留 v1 第九章三包美術素材與 AI 單位視覺對照規範），正式將 **Phase 1（ARPG 五大武器技能化戰鬥）** 與 **Phase 2（RTS 子彈時間指揮與共鳴策略）** 整合於 **`40m × 40m` 橢圓皇家競技場** 中實戰驗證，並整合 **木頭人模式、MOBA／陣列配置（單波／週期出兵）模式、以及獨立浮動 15 單位列（英雄主角＋14 種 AI 單位）數值調整閥視窗（`25%～300%`，每格 `5%`）** 三大測試調校介面。
-> - **引擎版本定案**：統一鎖定 **Godot 4.3（GL Compatibility）**，嚴禁混用 Godot 4.4／4.7／4.8。
+> - **引擎版本定案**：統一鎖定 **Godot 4.8（GL Compatibility）**，嚴禁混用 Godot 4.3／4.4／4.7。
 > - **RTS 主動魔法（`Q / E / R`）**：依開發定案採 **獨立冷卻（CD）制**，本版僅預留 UI 格位、按鍵映射與動畫接口，**暫不實裝具體魔法效果**。
 > - **五大武器規格**：武士刀、權杖+盾、長矛、十字弓、細劍+盾槍之 `左鍵 + 右鍵 + Q/E/R` 技能化數值與防呆規範已完全定案。
 
@@ -13,7 +13,7 @@
 * **遊戲名稱**：Tiny Soul（暫定）
 * **遊戲類型**：類魂 ARPG + 即時戰略（RTS）
 * **核心構想**：玩家直接操作一名英雄進行近距離動作戰鬥；小兵與特種兵由 AI 控制。玩家可在「ARPG 個人戰鬥」與「RTS 戰場指揮」兩種模式間即時切換，兼顧操作手感與戰場調度。
-* **開發引擎與技術方向**：**Godot 4.3（GL Compatibility）**引擎（版本統一鎖定，禁止混用其他版本）；2.5D 表現（真 3D 場景搭配俯視斜角鏡頭）。
+* **開發引擎與技術方向**：**Godot 4.8（GL Compatibility）**引擎（版本統一鎖定，禁止混用其他版本）；2.5D 表現（真 3D 場景搭配俯視斜角鏡頭）。
 * **美術風格與正式素材包**：參考 Tiny Swords 風格；原三包基礎素材（`Tiny_Soul_Protagonist_Godot4`、`Tiny_Soul_WeaponMasters_Godot4`、`godot_tiny_swords_25d`）已匯入 `res://assets/`，並於 2026-12-31 進一步升級匯入新版 `512×320` 主角寬幅動作集（`assets/protagonist/wide/`，共載入 82 組動畫）、11 單位 LoL 級多幀動作集、競技場環境套件（128 張 → `assets/arena/`）、22/23 軌音效（`assets/sfx/`）與 37 條逐格判定表（`CombatJuice.ATTACK_FRAME_TABLE`）。主角與武器大師必須直接載入正式精靈圖（詳見第九章）。
 * **操作平台**：目前以鍵盤與滑鼠為主；未來考慮支援手把。
 
@@ -323,7 +323,7 @@
 
 ---
 
-## 八、Godot 4.3 專案架構、UI 與三大測試調校介面規格
+## 八、Godot 4.8 專案架構、UI 與三大測試調校介面規格
 
 ### 8.1 專案結構、勝負邊界與 Placeholder 標準
 * **目錄與核心腳本**：`hero_controller.gd`（管理 `Plane(Vector3.UP, 0.9)` 瞄準、耐力負債、`C` 喝藥／命令轉盤、`F` 武器／共鳴輪盤、`Shift` ARPG/RTS 雙模式切換與鏡頭縮放、共鳴槽與技能 CD）、`weapon_base.gd` 及 5 份獨立武器腳本；共用戰鬥管線（`damage_packet.gd`、`status_manager.gd`、`stun_component.gd`）；新首領模組（`stone_slime_boss_behavior.gd`、`destructible_stone.gd`、`slime_pool.gd`，技能邏輯 F5 驗證通過，待修建模異常與補齊專屬特效）。

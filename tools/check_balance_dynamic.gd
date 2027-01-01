@@ -1,5 +1,5 @@
 extends SceneTree
-## WL-1/WL-2 基本數值動態讀取與基建回歸檢查（Godot 4.3 --headless）
+## WL-1/WL-2 基本數值動態讀取與基建回歸檢查（Godot 4.8 --headless）
 ## 用法：godot --headless --path . --script res://tools/check_balance_dynamic.gd
 ## 驗證：
 ##   1. 14 份單位 .tres 與 5 份武器 .tres 皆可動態載入且數值 > 0

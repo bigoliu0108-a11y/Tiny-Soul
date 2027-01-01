@@ -4,8 +4,9 @@
 
 ## 引擎版本（嚴格鎖定）
 
-- **Godot 4.3（GL Compatibility）**
-- **嚴禁與 Godot 4.4 / 4.7 / 4.8 等其他版本混用開啟或匯入本專案**，以免造成 `.godot/global_script_class_cache.cfg` 類別快取失效或產生多餘 `.gd.uid` 檔案。
+- **Godot 4.8（GL Compatibility）**（2027-01-01 由 4.3 升級，見 `STATUS.md` `ENGINE-01`）
+- **嚴禁與 Godot 4.3 / 4.4 / 4.7 等其他版本混用開啟或匯入本專案**，以免造成 `.godot/global_script_class_cache.cfg` 類別快取失效。
+- Godot 4.4 起腳本的 `.uid` 檔（`*.gd.uid`、`*.gdshader.uid`）是正常檔案，**須隨 repo 一起 commit**，不要刪除。
 
 ## 目前專案狀態（2026-12-31 里程碑）
 
@@ -25,7 +26,7 @@
 | `scripts/`、`scenes/`、`ui/`、`resources/` | 遊戲邏輯、真 3D 場景、HUD／輪盤／數值閥與資料資源 |
 | `docs/`、`tools/` | 企劃與規範文件、自動化匯入與無頭驗證腳本 |
 
-### 常用無頭驗證指令（Godot 4.3）
+### 常用無頭驗證指令（Godot 4.8）
 
 ```powershell
 godot --headless --path . --script res://tools/check_hero_anims.gd

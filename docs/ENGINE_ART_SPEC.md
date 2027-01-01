@@ -2,7 +2,7 @@
 
 - 版本：**1.0.0**
 - 日期：2026-12-31
-- 基準：repo `aa828dd`、Godot 4.3、GL Compatibility、視窗 1280×720
+- 基準：repo `aa828dd`、Godot 4.8（2027-01-01 由 4.3 升級）、GL Compatibility、視窗 1280×720
 - 機器可讀版本：`docs/env_spec.json`（數值以 JSON 為準，兩者衝突時以 JSON 為準並回報）
 - 檢查工具：`docs/tools/arena_validator.gd`（參考實作，未掛入任何場景或 autoload）
 - 本次修正：`docs/FIX_PLACEMENT.md`；開發代理規則：`docs/ANTIGRAVITY_RULES.md`

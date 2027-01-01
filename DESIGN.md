@@ -1,7 +1,7 @@
 # 《Tiny Soul》專案企劃書（DESIGN.md）
 
 > **文件定位**：本文件承接既有權威企畫書 [Tiny_Soul企畫書v1.txt](Tiny_Soul企畫書v1.txt)（Phase 1～2 核心系統與 v3 平衡定案），作為**新首領規格、Phase 3～5 開發藍圖、美術重製標準與中篇劇情共創**的持續維護總綱。
-> **引擎基準**：**Godot 4.3（GL Compatibility）**（統一鎖定版本，嚴禁混用 Godot 4.4／4.7／4.8 以免類別快取失效；純 3D 物理與座標系，`1.0 unit = 1.0 m`，`40m × 40m` 橢圓皇家競技場；嚴禁混入任何 2D 物理／節點；所有非真實時間計時器與 DoT/HoT 週期均須乘算 `Engine.time_scale`）。
+> **引擎基準**：**Godot 4.8（GL Compatibility）**（統一鎖定版本，嚴禁混用 Godot 4.3／4.4／4.7 以免類別快取失效；純 3D 物理與座標系，`1.0 unit = 1.0 m`，`40m × 40m` 橢圓皇家競技場；嚴禁混入任何 2D 物理／節點；所有非真實時間計時器與 DoT/HoT 週期均須乘算 `Engine.time_scale`）。
 
 ---
 

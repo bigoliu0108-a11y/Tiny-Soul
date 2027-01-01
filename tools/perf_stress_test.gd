@@ -1,5 +1,5 @@
 extends SceneTree
-## 40～60 隻單位同場混戰無頭效能體檢腳本（只測不改，Godot 4.3 --headless）
+## 40～60 隻單位同場混戰無頭效能體檢腳本（只測不改，Godot 4.8 --headless）
 ## 用法：godot --headless --path . --script res://tools/perf_stress_test.gd
 ## 輸出：50 隻（25v25）與 60 隻（30v30）同場混戰之 avg/p95/max 幀耗時、等效 FPS、節點數、投射物尖峰與熱點分佈。
 
@@ -33,7 +33,7 @@ func _run_benchmark() -> void:
 	for _i in range(4):
 		await process_frame
 
-	print("=== Tiny Soul 效能初步體檢（Godot 4.3 Headless，只測不改）===")
+	print("=== Tiny Soul 效能初步體檢（Godot 4.8 Headless，只測不改）===")
 	await _run_case("Case A: 50 單位混戰 (25 vs 25)", {
 		"ally_spearman": 14, "ally_archer": 5, "ally_shield": 3, "ally_holy_mage": 2, "ally_cavalry": 1,
 	}, {

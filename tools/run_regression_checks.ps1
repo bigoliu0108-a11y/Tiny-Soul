@@ -23,11 +23,11 @@ if ([string]::IsNullOrWhiteSpace($GodotExe)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($GodotExe) -or -not (Test-Path $GodotExe)) {
-    Write-Error "找不到 Godot 4.3 執行檔，請以 -GodotExe 參數指定 Godot 4.3 路徑。"
+    Write-Error "找不到 Godot 執行檔，請以 -GodotExe 參數指定 Godot 4.8 路徑。"
     exit 2
 }
 
-Write-Host "=== Tiny Soul 一鍵回歸驗證 (Godot 4.3) ===" -ForegroundColor Cyan
+Write-Host "=== Tiny Soul 一鍵回歸驗證 (Godot 4.8) ===" -ForegroundColor Cyan
 Write-Host "Godot: $GodotExe"
 Write-Host "Project: $ProjectRoot"
 Write-Host ""
