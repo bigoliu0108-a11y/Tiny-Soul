@@ -17,6 +17,13 @@ func _check(cond: bool, label: String) -> void:
 		_fails.append(label)
 		print("[FAIL] ", label)
 
+# SHIELD-01-HF2 量測輔助：累計目標掉血量；木樁閒置回血（HP 上升）不計入
+func _hf2_track(u: Node3D, trk: Dictionary) -> void:
+	var hp: float = float(u.get("current_hp"))
+	if hp < float(trk["prev"]):
+		trk["lost"] = float(trk["lost"]) + float(trk["prev"]) - hp
+	trk["prev"] = hp
+
 func _pframes(n: int) -> void:
 	for _i in range(n):
 		await physics_frame
@@ -306,7 +313,11 @@ func _run() -> void:
 	await _pframes(5)
 	(cs7.get("status_manager") as Node).call("apply_status", "stun", 1.0)
 	await _pframes(5)
-	_check(str(cs7.get("_active_action_name")).is_empty() and absf(float(enemy_sp7.get("current_hp")) - esp7_hp1) < 0.01 and absf(float((cs7.get("_skill_cooldowns") as Dictionary).get("shield_slam", 0.0)) - 12.0) <= 0.2, "7c 衝鋒前搖被硬控打斷取消波並進 12s CD")
+	# SHIELD-01-HF2：光環半徑 3→6m 後，ally_spearman（距腐化盾約 3.5m）會吃到光環 DoT；
+	# 此處只確認「震擊波（32 傷）沒有觸發」，容許光環 DoT（每跳約 2.7）。
+	var esp7_drop: float = esp7_hp1 - float(enemy_sp7.get("current_hp"))
+	print("7c 打斷期間 ally_spearman 掉血 %.2f（震擊波為 32）" % esp7_drop)
+	_check(str(cs7.get("_active_action_name")).is_empty() and esp7_drop >= -0.01 and esp7_drop < 16.0 and absf(float((cs7.get("_skill_cooldowns") as Dictionary).get("shield_slam", 0.0)) - 12.0) <= 0.2, "7c 衝鋒前搖被硬控打斷取消波並進 12s CD")
 
 	# =========================================================================
 	# 8. MH AI：>=30 次出招、無 3 招循環重複、M2 可用選中率 25%~65%、中距離衝鋒優先
@@ -385,6 +396,128 @@ func _run() -> void:
 	_check(int(_am.stage_telemetry.shield_m1_casts) == 1 and int(_am.stage_telemetry.shield_m2_casts) == 1 and int(_am.stage_telemetry.shield_m3_casts) == 1, "9a 人類盾兵僅計入 shield_m1/m2/m3=1/1/1")
 	_check(int(_am.stage_telemetry.corrupt_shield_m1_casts) == 1 and int(_am.stage_telemetry.corrupt_shield_m2_casts) == 1 and int(_am.stage_telemetry.corrupt_shield_m3_casts) == 1, "9b 腐化盾兵僅計入 corrupt_shield_m1/m2/m3=1/1/1")
 	_am.stage_telemetry.active = false
+
+	# =========================================================================
+	# 11. SHIELD-01-HF2：腐化盾兵倍率、光環半徑 6m、M2 敵群瞄準、270° 地面預警
+	# =========================================================================
+	Engine.time_scale = 1.0
+	_clear()
+	await _pframes(2)
+	hero.global_position = Vector3(-16.0, 0.0, -14.0)
+	var ud_c: Resource = _am.call("get_unit_data", "enemy_shield")
+	_check(absf(float(ud_c.get("base_damage")) - 16.0) < 0.001, "11a 腐化盾兵 base_damage = 16（實測 %.2f）" % float(ud_c.get("base_damage")))
+	var sk_c: Dictionary = ud_c.get("skills") as Dictionary
+	_check(absf(float((sk_c["shield_quick_swing"] as Dictionary)["mult"]) - 3.375) < 0.001 and absf(float((sk_c["shield_cleave_270"] as Dictionary)["mult"]) - 3.0) < 0.001 and absf(float((sk_c["shield_heavy_slam"] as Dictionary)["mult"]) - 6.75) < 0.001, "11b enemy_shield.tres 倍率 M1/M2/M3 = 3.375/3.0/6.75")
+	var m2c: Dictionary = sk_c["shield_cleave_270"] as Dictionary
+	var m3c: Dictionary = sk_c["shield_heavy_slam"] as Dictionary
+	_check(absf(float(m2c["radius"]) - 2.4) < 0.001 and absf(float(m2c["total"]) - 4.60) < 0.001 and absf(float(m3c["radius"]) - 2.4) < 0.001 and absf(float(m3c["center_offset"]) - 1.8) < 0.001, "11c 腐化盾兵時長與範圍維持 SHIELD-02 現況（M2 r2.4 / 4.60；M3 r2.4 off 1.8）")
+	_check(absf(float((sk_c["corrupt_aura"] as Dictionary)["radius"]) - 6.0) < 0.001, "11d corrupt_aura 半徑 6.0m（實測 %.2f）" % float((sk_c["corrupt_aura"] as Dictionary)["radius"]))
+
+	var cs11: Node3D = _spawn_unit("enemy_shield", Vector3(0.0, 0.0, 0.0))
+	_check(absf(float(cs11.get("_corrupt_aura_radius")) - 6.0) < 0.001, "11e 執行期光環半徑 6.0m（實測 %.2f）" % float(cs11.get("_corrupt_aura_radius")))
+	var asp: Variant = cs11.get("_cs_aura_sprite")
+	var aura_diam: float = -1.0
+	if asp != null and is_instance_valid(asp):
+		var at: Texture2D = (asp as Sprite3D).texture
+		aura_diam = float(at.get_width()) / float((asp as Sprite3D).hframes) * (asp as Sprite3D).pixel_size
+	_check(absf(aura_diam - 12.0) <= 0.1, "11f 地面光環 sprite 直徑等比放大至 12m（實測 %.2f）" % aura_diam)
+	# 光環命中範圍：5.0m 內吃到、6.5m 外不吃
+	var in5: Node3D = _spawn_unit("ally_spearman", Vector3(5.0, 0.0, 0.0))
+	var out65: Node3D = _spawn_unit("ally_spearman", Vector3(0.0, 0.0, 6.6))
+	in5.set("is_dummy_passive", true)
+	out65.set("is_dummy_passive", true)
+	cs11.set("is_dummy_passive", true)
+	await _pframes(30)
+	var in_has: bool = bool((in5.get("status_manager") as Node).call("has_status", "corrupt_aura_dot"))
+	var out_has: bool = bool((out65.get("status_manager") as Node).call("has_status", "corrupt_aura_dot"))
+	_check(in_has and not out_has, "11g 光環 5.0m 目標吃到 DoT、6.6m 目標不吃（in=%s out=%s）" % [str(in_has), str(out_has)])
+
+	_clear()
+	await _pframes(2)
+	hero.global_position = Vector3(-16.0, 0.0, -14.0)
+	var cs12: Node3D = _spawn_unit("enemy_shield", Vector3(0.0, 0.0, 0.0))
+	cs12.set("_has_corrupt_aura", false) # 量測招式本身傷害，排除光環 DoT 干擾
+	var dm12: Node3D = _spawn_unit("ally_shield", Vector3(-1.5, 0.0, 0.0)) # 高血量木樁，避免被打死重置
+	dm12.set("is_dummy_passive", true)
+	dm12.set("is_dummy_immortal", true)
+	cs12.set("_facing_dir", Vector3.LEFT)
+	cs12.set("current_target", dm12)
+	await _pframes(1)
+	var trk := {"prev": float(dm12.get("current_hp")), "lost": 0.0}
+	cs12.call("_start_shield_v2_m1", dm12)
+	for _i in range(120):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		if str(cs12.get("_active_action_name")).is_empty():
+			break
+	var d1: float = float(trk["lost"])
+	_check(absf(d1 - 54.0) <= 0.6, "11h 腐化盾兵 M1 傷害 16×3.375 = 54（實測 %.1f）" % d1)
+	for _i in range(90):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		if str(cs12.get("_active_action_name")).is_empty():
+			break
+	trk["prev"] = float(dm12.get("current_hp"))
+	trk["lost"] = 0.0
+	cs12.call("_start_shield_v2_m2", dm12)
+	var tele_seen: bool = false
+	for _i in range(360):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		var tg: Variant = cs12.get("_s2_cleave_telegraph")
+		if tg != null and is_instance_valid(tg) and tg is Sprite3D:
+			tele_seen = true
+		if str(cs12.get("_active_action_name")).is_empty():
+			break
+	var d2: float = float(trk["lost"])
+	_check(absf(d2 - 144.0) <= 1.5, "11i 腐化盾兵 M2 三連全中 3×48 = 144（實測 %.1f）" % d2)
+	_check(tele_seen, "11j 腐化盾兵 M2 前搖期間出現 270° 地面預警 Sprite")
+	for _i in range(90):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		if str(cs12.get("_active_action_name")).is_empty():
+			break
+	cs12.global_position = Vector3(0.0, 0.0, 0.0)
+	dm12.global_position = Vector3(-2.2, 0.0, 0.0)
+	cs12.set("_facing_dir", Vector3.LEFT)
+	trk["prev"] = float(dm12.get("current_hp"))
+	trk["lost"] = 0.0
+	cs12.call("_start_shield_v2_m3", dm12)
+	for _i in range(360):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		if str(cs12.get("_active_action_name")).is_empty():
+			break
+	var d3: float = float(trk["lost"])
+	_check(absf(d3 - 108.0) <= 1.0, "11k 腐化盾兵 M3 傷害 16×6.75 = 108（實測 %.1f）" % d3)
+
+	# M2 敵群瞄準（半徑 2.4）
+	_clear()
+	await _pframes(2)
+	hero.global_position = Vector3(-16.0, 0.0, -14.0)
+	var cs13: Node3D = _spawn_unit("enemy_shield", Vector3(0.0, 0.0, 0.0))
+	cs13.set("is_dummy_passive", true)
+	var front13: Node3D = _spawn_unit("ally_spearman", Vector3(-2.0, 0.0, 0.0))
+	var back13: Array[Node3D] = []
+	for ang in [150.0, 180.0, 210.0]:
+		var a: float = deg_to_rad(ang)
+		back13.append(_spawn_unit("ally_spearman", Vector3(-cos(a) * 2.0, 0.0, sin(a) * 2.0)))
+	for u in back13 + [front13]:
+		u.set("is_dummy_passive", true)
+		u.set("is_dummy_immortal", true)
+	cs13.set("_facing_dir", Vector3.LEFT)
+	await _pframes(1)
+	cs13.call("_start_shield_v2_m2", front13)
+	var ad: Vector3 = cs13.get("_action_dir")
+	var cos135: float = cos(deg_to_rad(135.0))
+	var cover: int = 0
+	for u in back13 + [front13]:
+		var tv := Vector3(u.global_position.x - cs13.global_position.x, 0.0, u.global_position.z - cs13.global_position.z).normalized()
+		if ad.dot(tv) >= cos135:
+			cover += 1
+	var ad_ang: float = rad_to_deg(atan2(ad.z, -ad.x))
+	print("11 腐化 M2 瞄準：相對正面夾角 %.1f° 覆蓋=%d" % [ad_ang, cover])
+	_check(cover >= 3 and ad.dot(Vector3.LEFT) < 0.0, "11l 腐化盾兵 M2 起手選覆蓋最多敵人的方向（相對正面 %.1f°，覆蓋 %d/4）" % [ad_ang, cover])
 
 	# =========================================================================
 	# 10. 陣列模式實測：我方 2 盾兵、3 槍兵、2 弓兵 vs 敵方 2 腐化盾兵、4 村民、1 狼

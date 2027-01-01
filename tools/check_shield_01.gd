@@ -17,6 +17,13 @@ func _check(cond: bool, label: String) -> void:
 		_fails.append(label)
 		print("[FAIL] ", label)
 
+# SHIELD-01-HF2 量測輔助：累計目標掉血量；木樁閒置回血（HP 上升）不計入
+func _hf2_track(u: Node3D, trk: Dictionary) -> void:
+	var hp: float = float(u.get("current_hp"))
+	if hp < float(trk["prev"]):
+		trk["lost"] = float(trk["lost"]) + float(trk["prev"]) - hp
+	trk["prev"] = hp
+
 func _pframes(n: int) -> void:
 	for _i in range(n):
 		await physics_frame
@@ -396,6 +403,124 @@ func _run() -> void:
 	_check(all_seq.size() >= 30, "10a 收集 >=30 次決策（實測 %d）" % all_seq.size())
 	_check(not has_fixed_3_cycle, "10b 無固定 3 招循環重複")
 	_check(m2_avail_total >= 10 and m2_rate >= 25.0 and m2_rate <= 65.0, "10c M2 可用選中率在 25%%~65%%（實測 %.1f%%, %d/%d）" % [m2_rate, m2_picked_total, m2_avail_total])
+
+	# =========================================================================
+	# 12. SHIELD-01-HF2：倍率、swarm 上限 0、M2 敵群瞄準、270° 地面預警
+	# =========================================================================
+	Engine.time_scale = 1.0
+	hero.global_position = Vector3(-16.0, 0.0, -14.0)
+	_clear()
+	await _pframes(2)
+	var ud_h: Resource = _am.call("get_unit_data", "ally_shield")
+	_check(absf(float(ud_h.get("base_damage")) - 15.0) < 0.001, "12a 人類盾兵 base_damage = 15（實測 %.2f）" % float(ud_h.get("base_damage")))
+	var sk_h: Dictionary = ud_h.get("skills") as Dictionary
+	_check(absf(float((sk_h["shield_quick_swing"] as Dictionary)["mult"]) - 3.6) < 0.001 and absf(float((sk_h["shield_cleave_270"] as Dictionary)["mult"]) - 3.2) < 0.001 and absf(float((sk_h["shield_heavy_slam"] as Dictionary)["mult"]) - 7.2) < 0.001, "12b ally_shield.tres 倍率 M1/M2/M3 = 3.6/3.2/7.2")
+	var m2h: Dictionary = sk_h["shield_cleave_270"] as Dictionary
+	var m3h: Dictionary = sk_h["shield_heavy_slam"] as Dictionary
+	_check(absf(float(m2h["radius"]) - 3.8) < 0.001 and absf(float(m2h["windup_1"]) - 1.32) < 0.001 and absf(float(m2h["total"]) - 4.10) < 0.001 and absf(float(m3h["radius"]) - 3.4) < 0.001 and absf(float(m3h["center_offset"]) - 2.2) < 0.001, "12c 人類盾兵時長與範圍維持 HF1 現況（M2 r3.8 / 1.32 / 4.10；M3 r3.4 off 2.2）")
+
+	# 實際傷害：對不死假人量測
+	var sh12: Node3D = _spawn_unit("ally_shield", Vector3(0.0, 0.0, 0.0))
+	var dm12: Node3D = _spawn_unit("enemy_shield", Vector3(1.5, 0.0, 0.0)) # 高血量木樁，避免被打死重置
+	dm12.set("is_dummy_passive", true)
+	dm12.set("is_dummy_immortal", true)
+	sh12.set("_facing_dir", Vector3.RIGHT)
+	sh12.set("current_target", dm12)
+	await _pframes(1)
+	var trk := {"prev": float(dm12.get("current_hp")), "lost": 0.0}
+	sh12.call("_start_shield_v2_m1", dm12)
+	for _i in range(90):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		if str(sh12.get("_active_action_name")).is_empty():
+			break
+	var d1: float = float(trk["lost"])
+	_check(absf(d1 - 54.0) <= 0.6, "12d 人類盾兵 M1 傷害 15×3.6 = 54（實測 %.1f）" % d1)
+	for _i in range(60):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		if str(sh12.get("_active_action_name")).is_empty():
+			break
+	trk["prev"] = float(dm12.get("current_hp"))
+	trk["lost"] = 0.0
+	sh12.call("_start_shield_v2_m2", dm12)
+	var tele_seen: bool = false
+	var tele_is_sprite: bool = false
+	for _i in range(300):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		var tg: Variant = sh12.get("_s2_cleave_telegraph")
+		if tg != null and is_instance_valid(tg):
+			tele_seen = true
+			tele_is_sprite = tg is Sprite3D and (tg as Sprite3D).material_override is ShaderMaterial
+		if str(sh12.get("_active_action_name")).is_empty():
+			break
+	var d2: float = float(trk["lost"])
+	_check(absf(d2 - 144.0) <= 1.5, "12e 人類盾兵 M2 三連全中 3×48 = 144（實測 %.1f）" % d2)
+	_check(tele_seen and tele_is_sprite, "12f M2 前搖期間出現 270° 地面預警（Sprite3D＋角度遮罩 shader）")
+	var tg_after: Variant = sh12.get("_s2_cleave_telegraph")
+	_check(tg_after == null or not is_instance_valid(tg_after), "12g M2 結束後預警已清除")
+	for _i in range(60):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		if str(sh12.get("_active_action_name")).is_empty():
+			break
+	sh12.global_position = Vector3(0.0, 0.0, 0.0)
+	dm12.global_position = Vector3(2.2, 0.0, 0.0)
+	sh12.set("_facing_dir", Vector3.RIGHT)
+	trk["prev"] = float(dm12.get("current_hp"))
+	trk["lost"] = 0.0
+	sh12.call("_start_shield_v2_m3", dm12)
+	for _i in range(300):
+		await physics_frame
+		_hf2_track(dm12, trk)
+		if str(sh12.get("_active_action_name")).is_empty():
+			break
+	var d3: float = float(trk["lost"])
+	_check(absf(d3 - 108.0) <= 1.0, "12h 人類盾兵 M3 傷害 15×7.2 = 108（實測 %.1f）" % d3)
+
+	# swarm 上限
+	_check(int(sh12.get("swarm_max_close_attackers")) == 0, "12i swarm_max_close_attackers 預設 0（實測 %d）" % int(sh12.get("swarm_max_close_attackers")))
+
+	# M2 敵群瞄準：正面 1 人、左後側群聚 3 人 → 應轉向覆蓋 3 人的方向
+	_clear()
+	await _pframes(2)
+	hero.global_position = Vector3(-16.0, 0.0, -14.0)
+	var sh13: Node3D = _spawn_unit("ally_shield", Vector3(0.0, 0.0, 0.0))
+	sh13.set("is_dummy_passive", true)
+	var front13: Node3D = _spawn_unit("ally_spearman", Vector3(2.5, 0.0, 0.0), true)
+	var back13: Array[Node3D] = []
+	for ang in [150.0, 180.0, 210.0]:
+		var a: float = deg_to_rad(ang)
+		var u: Node3D = _spawn_unit("ally_spearman", Vector3(cos(a) * 2.6, 0.0, sin(a) * 2.6), true)
+		back13.append(u)
+	for u in back13:
+		u.set("is_dummy_passive", true)
+		u.set("is_dummy_immortal", true)
+	front13.set("is_dummy_passive", true)
+	front13.set("is_dummy_immortal", true)
+	sh13.set("_facing_dir", Vector3.RIGHT)
+	await _pframes(1)
+	var pick: Vector3 = sh13.call("_pick_best_cleave_dir", 3.8, 135.0, front13)
+	var pick_ang: float = rad_to_deg(atan2(pick.z, pick.x))
+	sh13.call("_start_shield_v2_m2", front13)
+	var ad: Vector3 = sh13.get("_action_dir")
+	var ad_ang: float = rad_to_deg(atan2(ad.z, ad.x))
+	var cos135: float = cos(deg_to_rad(135.0))
+	var cover: int = 0
+	for u in back13 + [front13]:
+		var tv := Vector3(u.global_position.x, 0.0, u.global_position.z).normalized()
+		if ad.dot(tv) >= cos135:
+			cover += 1
+	print("12 M2 瞄準：pick=%.1f° action_dir=%.1f° 覆蓋=%d" % [pick_ang, ad_ang, cover])
+	_check(cover >= 3 and absf(ad_ang) > 90.0, "12j M2 起手選覆蓋最多敵人的方向（action_dir %.1f°，覆蓋 %d/4）" % [ad_ang, cover])
+	# 平手：只有正面 1 人時維持朝向該敵人（與 _facing_dir 夾角最小）
+	for u in back13:
+		u.global_position = Vector3(-14.0, 0.0, 12.0)
+	sh13.call("_finish_current_action", false)
+	sh13.set("_facing_dir", Vector3.RIGHT)
+	var pick2: Vector3 = sh13.call("_pick_best_cleave_dir", 3.8, 135.0, front13)
+	_check(pick2.dot(Vector3.RIGHT) > 0.99, "12k 只有正面 1 敵時維持正面（dot %.3f）" % pick2.dot(Vector3.RIGHT))
 
 	# =========================================================================
 	# 11. 陣列實測 CSV（我方盾兵 + 敵方村民、狼、鏡像盾兵）

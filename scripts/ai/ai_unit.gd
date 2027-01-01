@@ -26,7 +26,7 @@ const ASSASSIN_AMBUSH_ABORT_CD: float = 2.0
 @export var mob_attack_cd_jitter_max: float = 0.35    # 攻擊冷卻錯峰隨機延遲上限（秒）
 @export var swarm_separation_radius: float = 1.45     # 同陣營小怪主動分離半徑（公尺）
 @export var swarm_separation_strength: float = 2.60   # 同陣營小怪分離推力（m/s）
-@export var swarm_max_close_attackers: int = 4        # 目標近身圍攻槽位上限（超過者於外圈待機錯峰）
+@export var swarm_max_close_attackers: int = 0        # 目標近身圍攻槽位上限（超過者於外圈待機錯峰）
 @export var swarm_standoff_buffer: float = 1.15       # 外圈待機額外緩衝距離（公尺）
 ## 破坦法師（腐化術士／聖焰法師）百分比 DoT 單跳傷害上限（預設 30.0，每 0.5s 結算 = 首領上限 60 DPS）
 @export var max_dot_tick_damage: float = 30.0
@@ -3464,6 +3464,7 @@ func _finish_current_action(apply_recovery_pause: bool = true) -> void:
 	_wolf_claw_lunge_stopped = false
 	_clear_pounce_telegraph_vfx()
 	_clear_shield_v2_m3_telegraph()
+	_clear_shield_m2_cleave_telegraph()
 	_clear_mage_burst_telegraph()
 	_s2_phase = ""
 	_s2_flash_fired = false
@@ -3907,6 +3908,7 @@ func _die() -> void:
 	_clear_charge_indicator()
 	_clear_holy_flame_beam()
 	_clear_shield_v2_m3_telegraph()
+	_clear_shield_m2_cleave_telegraph()
 	_clear_mage_burst_telegraph()
 	_cancel_shield_v2_guard_on_death()
 	if _corrupt_dot_vfx_sprite != null and is_instance_valid(_corrupt_dot_vfx_sprite):
@@ -4654,7 +4656,7 @@ func _build_corrupt_aura_if_needed() -> void:
 		return
 	_has_corrupt_aura = true
 	_corrupt_aura_dps = data.get_skill_float("corrupt_aura", "min_dps", 4.0)
-	_corrupt_aura_radius = data.get_skill_float("corrupt_aura", "radius", 3.0)
+	_corrupt_aura_radius = data.get_skill_float("corrupt_aura", "radius", 6.0)
 	_corrupt_aura_tick = maxf(0.10, data.get_skill_float("corrupt_aura", "tick", 0.5))
 	_corrupt_aura_acc = 0.0
 	_corrupt_aura_time = 0.0
@@ -5005,6 +5007,60 @@ func _on_status_removed(status_id: String) -> void:
 # - 獨立於腐化盾兵（enemy_shield），不影響其舊版 raise_shield / shield_slam
 # ==============================================================================
 
+# SHIELD-01-HF2：倍率預設值依盾種分流（人類盾兵 base 15 → 3.6/3.2/7.2；腐化盾兵 base 16 → 3.375/3.0/6.75，皆為 54/48/108）
+func _shield_default_mult(mode: String) -> float:
+	var corrupt: bool = _is_corrupt_shield_v2()
+	match mode:
+		"m1":
+			return 3.375 if corrupt else 3.6
+		"m2":
+			return 3.0 if corrupt else 3.2
+		"m3":
+			return 6.75 if corrupt else 7.2
+	return 1.0
+
+
+# SHIELD-01-HF2：順劈斬起手敵群瞄準。候選＝radius 內存活敵對單位方向＋目前 _facing_dir；
+# 評分＝該方向 ±half_angle_deg、radius 內涵蓋的敵人數；平手取與 _facing_dir 夾角最小者；
+# radius 內無敵人則退回 _dir_to(target) 或 _facing_dir。距離判定與 _deliver_shield_sector_hit 相同（淨距離）。
+func _pick_best_cleave_dir(radius: float, half_angle_deg: float, target: Node3D = null) -> Vector3:
+	var face: Vector3 = Vector3(_facing_dir.x, 0.0, _facing_dir.z)
+	if face.length_squared() < 0.0001:
+		face = Vector3.RIGHT if data.faction == "ally" else Vector3.LEFT
+	face = face.normalized()
+	var enemies: Array[Vector3] = []
+	for t3 in _collect_hostile_targets():
+		if _compute_net_distance(t3) > radius:
+			continue
+		var to_t := Vector3(t3.global_position.x - global_position.x, 0.0, t3.global_position.z - global_position.z)
+		if to_t.length_squared() < 0.0001:
+			continue
+		enemies.append(to_t.normalized())
+	if enemies.is_empty():
+		if is_instance_valid(target):
+			var dt: Vector3 = _dir_to(target)
+			if dt.length_squared() > 0.0001:
+				return dt
+		return face
+	var candidates: Array[Vector3] = [face]
+	candidates.append_array(enemies)
+	var cos_lim: float = cos(deg_to_rad(half_angle_deg))
+	var best_dir: Vector3 = face
+	var best_score: int = -1
+	var best_align: float = -2.0
+	for c in candidates:
+		var score: int = 0
+		for e in enemies:
+			if c.dot(e) >= cos_lim - 0.0001:
+				score += 1
+		var align: float = c.dot(face)
+		if score > best_score or (score == best_score and align > best_align + 0.0001):
+			best_score = score
+			best_align = align
+			best_dir = c
+	return best_dir
+
+
 func _is_shield_v2() -> bool:
 	return data != null and data.unit_id == "ally_shield" and data.skills.has("raise_shield_v2")
 
@@ -5283,7 +5339,7 @@ func _tick_shield_v2_m1(_delta: float) -> void:
 	if not _action_fired and _action_timer >= _action_windup:
 		_action_fired = true
 		_shield_v2_last_hit_times["m1"] = _action_timer
-		var mult: float = data.get_skill_float("shield_quick_swing", "mult", 0.85)
+		var mult: float = data.get_skill_float("shield_quick_swing", "mult", _shield_default_mult("m1"))
 		var stun_m: float = data.get_skill_float("shield_quick_swing", "stun_mult", 0.8)
 		var r: float = data.get_skill_float("shield_quick_swing", "radius", 1.9)
 		var ha: float = data.get_skill_float("shield_quick_swing", "half_angle_deg", 60.0)
@@ -5309,10 +5365,14 @@ func _start_shield_v2_m2(target: Node3D) -> void:
 	_action_fired = false
 	_action_glint_fired = true
 	_use_frame_driven_attack = false
-	_action_dir = _dir_to(target) if is_instance_valid(target) else _facing_dir
+	# SHIELD-01-HF2：起手改為敵群瞄準（人類盾兵 r3.8、腐化盾兵 r2.4，取各自 tres 半徑）
+	var cleave_r: float = data.get_skill_float("shield_cleave_270", "radius", 2.4)
+	var cleave_ha: float = data.get_skill_float("shield_cleave_270", "half_angle_deg", 135.0)
+	_action_dir = _pick_best_cleave_dir(cleave_r, cleave_ha, target)
 	if _action_dir.length_squared() < 0.0001:
 		_action_dir = Vector3.RIGHT if data.faction == "ally" else Vector3.LEFT
 	_facing_dir = _action_dir
+	_spawn_shield_m2_cleave_telegraph(cleave_r)
 	if ArenaManager.is_stage_telemetry_active():
 		if _is_corrupt_shield_v2():
 			ArenaManager.stage_telemetry.record_corrupt_shield_m2_cast()
@@ -5386,7 +5446,7 @@ func _fire_shield_m2_hit(hit_idx: int) -> void:
 	_shield_v2_last_hit_times["m2_%d" % hit_idx] = _action_timer
 	if not (is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_cleave_270"):
 		_play_sprite_anim(&"attack")
-	var mult: float = data.get_skill_float("shield_cleave_270", "mult", 1.5)
+	var mult: float = data.get_skill_float("shield_cleave_270", "mult", _shield_default_mult("m2"))
 	var stun_m: float = data.get_skill_float("shield_cleave_270", "stun_mult", 1.0)
 	var kb: float = data.get_skill_float("shield_cleave_270", "kb", 0.8)
 	var r: float = data.get_skill_float("shield_cleave_270", "radius", 2.4)
@@ -5400,6 +5460,7 @@ func _fire_shield_m2_hit(hit_idx: int) -> void:
 
 
 func _tick_shield_v2_m2(delta: float) -> void:
+	_update_shield_m2_cleave_telegraph()
 	var w1: float = data.get_skill_float("shield_cleave_270", "windup_1", 1.82)
 	var flash_lead: float = data.get_skill_float("shield_cleave_270", "flash_lead", 0.30)
 	var ld: float = data.get_skill_float("shield_cleave_270", "lunge_dur", 0.18)
@@ -5428,6 +5489,7 @@ func _tick_shield_v2_m2(delta: float) -> void:
 		_step_shield_m2_lunge(delta)
 		return
 
+	_clear_shield_m2_cleave_telegraph()
 	if (_s2_hit_mask & (1 << 1)) == 0:
 		_fire_shield_m2_hit(1)
 		if _active_action_name != "shield_cleave_270":
@@ -5536,6 +5598,72 @@ func _spawn_shield_v2_m3_telegraph(center: Vector3, radius: float) -> void:
 	_s3_telegraph_sprite = sp
 
 
+# SHIELD-01-HF2：順劈斬 270° 地面預警（純 Sprite3D 序列幀 vfx_timing_ring_yellow_3phase_1x10，shader 角度遮罩裁掉背後 90°）
+var _s2_cleave_telegraph: Sprite3D = null
+
+func _spawn_shield_m2_cleave_telegraph(radius: float) -> void:
+	_clear_shield_m2_cleave_telegraph()
+	if get_tree() == null:
+		return
+	# --script 驗收時 current_scene 為 null，退回掛在 root（遊戲中仍掛 current_scene）
+	var fx_parent: Node = get_tree().current_scene if get_tree().current_scene != null else get_tree().root
+	var tex: Texture2D = load("res://assets/vfx/specials/vfx_timing_ring_yellow_3phase_1x10.png") as Texture2D
+	var shader: Shader = load("res://assets/shaders/cleave_270_telegraph.gdshader") as Shader
+	if tex == null or shader == null:
+		return
+	var sp := Sprite3D.new()
+	sp.name = "ShieldCleave270Telegraph"
+	sp.texture = tex
+	sp.hframes = 10
+	sp.vframes = 1
+	var fw: float = maxf(1.0, float(tex.get_width()) / 10.0)
+	# 貼圖圓環外緣約在半格寬的 0.94 處，換算讓可見外緣＝判定半徑
+	sp.pixel_size = (radius * 2.0) / (fw * 0.94)
+	sp.axis = Vector3.AXIS_Y
+	sp.shaded = false
+	sp.transparent = true
+	sp.double_sided = true
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.render_priority = 60
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("tex", tex)
+	mat.set_shader_parameter("hframes", 10)
+	mat.set_shader_parameter("frame", 0)
+	mat.set_shader_parameter("half_angle", deg_to_rad(135.0))
+	sp.material_override = mat
+	sp.add_to_group("arena_transient_fx")
+	fx_parent.add_child(sp)
+	sp.global_position = Vector3(global_position.x, 0.09, global_position.z)
+	_s2_cleave_telegraph = sp
+	_update_shield_m2_cleave_telegraph()
+
+
+func _update_shield_m2_cleave_telegraph() -> void:
+	if _s2_cleave_telegraph == null or not is_instance_valid(_s2_cleave_telegraph):
+		return
+	_s2_cleave_telegraph.global_position = Vector3(global_position.x, 0.09, global_position.z)
+	var mat: ShaderMaterial = _s2_cleave_telegraph.material_override as ShaderMaterial
+	if mat == null:
+		return
+	var d: Vector3 = _action_dir
+	if d.length_squared() < 0.0001:
+		d = _facing_dir
+	mat.set_shader_parameter("face_xz", Vector2(d.x, d.z))
+	var w1: float = data.get_skill_float("shield_cleave_270", "windup_1", 1.82)
+	var ld: float = data.get_skill_float("shield_cleave_270", "lunge_dur", 0.18)
+	var frac: float = clampf(_action_timer / maxf(0.01, w1 + ld), 0.0, 0.999)
+	# 只用前 6 格蓄力圈，後 4 格是爆發／消散
+	_s2_cleave_telegraph.frame = clampi(int(frac * 6.0), 0, 5)
+
+
+func _clear_shield_m2_cleave_telegraph() -> void:
+	if _s2_cleave_telegraph != null and is_instance_valid(_s2_cleave_telegraph):
+		_s2_cleave_telegraph.queue_free()
+	_s2_cleave_telegraph = null
+
+
 func _clear_shield_v2_m3_telegraph() -> void:
 	if _s3_telegraph_sprite != null and is_instance_valid(_s3_telegraph_sprite):
 		_s3_telegraph_sprite.queue_free()
@@ -5553,7 +5681,7 @@ func _tick_shield_v2_m3(_delta: float) -> void:
 			_shield_v2_last_hit_times["m3"] = _action_timer
 			_clear_shield_v2_m3_telegraph()
 			var radius: float = data.get_skill_float("shield_heavy_slam", "radius", 2.4)
-			var mult: float = data.get_skill_float("shield_heavy_slam", "mult", 4.0)
+			var mult: float = data.get_skill_float("shield_heavy_slam", "mult", _shield_default_mult("m3"))
 			var stun_m: float = data.get_skill_float("shield_heavy_slam", "stun_mult", 2.2)
 			var kb: float = data.get_skill_float("shield_heavy_slam", "kb", 4.5)
 			var stag_np: float = data.get_skill_float("shield_heavy_slam", "stagger_non_player", 0.50)
