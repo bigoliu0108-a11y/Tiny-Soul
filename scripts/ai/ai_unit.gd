@@ -2752,7 +2752,7 @@ func apply_wolf_lifesteal_heal(ratio: float) -> float:
 	var prev: float = current_hp
 	current_hp = minf(effective_max_hp, current_hp + effective_max_hp * ratio)
 	var actual_heal: float = maxf(0.0, current_hp - prev)
-	if actual_heal > 0.0 and ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+	if actual_heal > 0.0 and ArenaManager.is_stage_telemetry_active():
 		ArenaManager.stage_telemetry.record_wolf_lifesteal_heal(actual_heal)
 	return actual_heal
 
@@ -3010,7 +3010,7 @@ func _start_wolf_pounce(target: Node3D) -> void:
 	_action_dash_speed = 0.0
 	_action_dir = _dir_to(target)
 	_facing_dir = _action_dir
-	if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+	if ArenaManager.is_stage_telemetry_active():
 		ArenaManager.stage_telemetry.record_wolf_pounce_cast()
 	# 黃色前搖時機圈＋黃色閃星＋黃色小圓落點預警 sprite（嚴禁純色 Mesh）
 	var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.35) + Vector3(0.0, data.collision_height * special_visual_scale * 0.78, 0.0)
@@ -3159,7 +3159,7 @@ func _execute_wolf_pounce_landing() -> void:
 			if _pounce_cancelled_by_parry:
 				return
 			if not hero_inv:
-				if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+				if ArenaManager.is_stage_telemetry_active():
 					ArenaManager.stage_telemetry.record_wolf_pounce_hit()
 				var hsm: StatusManager = hero_node.get_node_or_null("StatusManager") as StatusManager
 				if is_instance_valid(hsm):
@@ -3190,7 +3190,7 @@ func _execute_wolf_pounce_landing() -> void:
 		pkt.hit_style = "crit"
 		if t3.has_method("receive_damage"):
 			t3.call("receive_damage", pkt)
-		if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+		if ArenaManager.is_stage_telemetry_active():
 			ArenaManager.stage_telemetry.record_wolf_pounce_hit()
 		var new_hp: float = float(t3.get("current_hp")) if (is_instance_valid(t3) and t3.get("current_hp") != null) else 0.0
 		var hp_lost: float = maxf(0.0, prev_hp - new_hp)
@@ -3519,7 +3519,7 @@ func receive_damage(packet: DamagePacket) -> float:
 		else:
 			last_killer_id = "dot" if packet.hit_style == "dot" else "env"
 			last_killer_side = ""
-		if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+		if ArenaManager.is_stage_telemetry_active():
 			var h_src: String = BossModeTelemetry.classify_hero_damage_source(packet, ArenaManager.hero) if from_hero_g else ""
 			ArenaManager.stage_telemetry.record_unit_damage(data.faction, data.unit_id, effective_dmg, from_hero_g, h_src, att_side, att_uid)
 	_hurt_flash_timer = maxf(_hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
@@ -4619,7 +4619,7 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 		else:
 			last_killer_id = "dot"
 			last_killer_side = dot_att_side
-		if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+		if ArenaManager.is_stage_telemetry_active():
 			ArenaManager.stage_telemetry.record_unit_damage(data.faction, data.unit_id, effective_dot, dot_from_hero, "dot" if dot_from_hero else "", dot_att_side, dot_att_uid)
 			if status_id == "bleed":
 				ArenaManager.stage_telemetry.record_bleed_damage(effective_dot)

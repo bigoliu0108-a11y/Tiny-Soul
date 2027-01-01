@@ -32,6 +32,7 @@ signal csv_battle_log_toggled(enabled: bool)
 signal csv_battle_log_written(path: String)
 signal gauntlet_stage_updated(stage_num: int, status_text: String)
 signal gauntlet_csv_written(csv_path: String)
+signal formation_csv_written(csv_path: String)
 
 ## 10 關測試闖關模式點數規則：槍／弓 1 點；盾／騎／刺／聖焰法師 3 點
 const GAUNTLET_UNIT_POINTS: Dictionary = {
@@ -354,6 +355,8 @@ var gauntlet_custom_ally_counts: Dictionary = {}
 var gauntlet_is_custom_lineup: bool = false
 const STAGE_TELEMETRY_SCRIPT: Script = preload("res://scripts/combat/arena_stage_telemetry.gd")
 var stage_telemetry = STAGE_TELEMETRY_SCRIPT.new()
+## FORM-LOG-01：陣列模式遙測輸出路徑（寫出後供 UI 顯示）
+var last_formation_csv_path: String = ""
 var last_gauntlet_csv_path: String = ""
 var _gauntlet_enemy_waves_spawned: int = 0
 var _gauntlet_enemy_wave_timer: float = 0.0
@@ -423,6 +426,8 @@ func _process(delta: float) -> void:
 		_process_boss_mode(delta)
 	elif test_mode == TestMode.GAUNTLET:
 		_process_gauntlet_mode(delta)
+	elif test_mode == TestMode.FORMATION and _formation_telemetry_running():
+		stage_telemetry.tick(delta, _is_hero_within_3m_of_enemy())
 
 
 func _process_boss_mode(delta: float) -> void:
@@ -550,6 +555,7 @@ func set_debug_time_scale(scale: float) -> void:
 func set_test_mode(mode: int) -> void:
 	if test_mode == TestMode.GAUNTLET and state == ArenaState.IN_BATTLE and stage_telemetry.active:
 		_finalize_gauntlet_telemetry("ABORT")
+	_finalize_formation_telemetry("ABORT")
 	_cancel_gauntlet_p2_pending()
 	clear_placement_mode()
 	_clear_units_and_fx()
@@ -682,6 +688,7 @@ func force_next_moba_wave() -> void:
 
 ## 一鍵清場／重置波次（依當前模式乾淨重建）
 func clear_units_and_reset_waves() -> void:
+	_finalize_formation_telemetry("ABORT")
 	clear_placement_mode()
 	_clear_units_and_fx()
 	moba_wave_number = 0
@@ -1440,6 +1447,8 @@ func is_in_combat() -> bool:
 
 ## 一鍵開始（陣列配置模式）：清空殘留物 → 重置主角滿血/滿耐/3瓶藥並歸位 → 依三列陣型生成雙方部隊
 func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}) -> void:
+	# FORM-LOG-01：上一場陣列遙測仍在進行 → 先以 ABORT 結算
+	_finalize_formation_telemetry("ABORT")
 	_clear_units_and_fx()
 
 	if is_instance_valid(hero):
@@ -1447,8 +1456,15 @@ func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}) -
 		if hero.has_method("reset_for_battle"):
 			hero.call("reset_for_battle")
 
-	_spawn_faction_formation("ally", ally_counts)
-	_spawn_faction_formation("enemy", enemy_counts)
+	# FORM-LOG-01：陣列模式於生成雙方部隊前啟動遙測（與 10 關闖關同格式 CSV v1.1）
+	if test_mode == TestMode.FORMATION:
+		_start_formation_telemetry(ally_counts, enemy_counts)
+
+	var spawned_ally: int = _spawn_faction_formation("ally", ally_counts)
+	var spawned_enemy: int = _spawn_faction_formation("enemy", enemy_counts)
+	if _formation_telemetry_running():
+		stage_telemetry.record_wave_spawned("ally", "1", spawned_ally)
+		stage_telemetry.record_wave_spawned("enemy", "1", spawned_enemy)
 
 	initial_enemy_count = active_enemies.size()
 	if initial_enemy_count > 0:
@@ -1553,6 +1569,7 @@ func _finalize_general_battle_log(outcome: String) -> void:
 
 ## 一鍵清除：清除全部 AI 單位與殘留投射物／紅圈，重置主角狀態（3/3 藥劑）
 func clear_arena() -> void:
+	_finalize_formation_telemetry("ABORT")
 	_clear_units_and_fx()
 	moba_wave_number = 0
 	moba_wave_timer = 0.0
@@ -1592,9 +1609,10 @@ func _clear_units_and_fx() -> void:
 
 
 ## 依「前排 → 中排 → 後排」分三列生成（東西前排間距 20m，同列間隔 1.5m）
-func _spawn_faction_formation(faction: String, counts: Dictionary) -> void:
+func _spawn_faction_formation(faction: String, counts: Dictionary) -> int:
 	if arena_root == null or _unit_scene == null:
-		return
+		return 0
+	var spawned_total: int = 0
 
 	var rows: Dictionary = {"front": [], "mid": [], "back": []}
 	var enemy_human_rows: Dictionary = {"front": [], "mid": [], "back": []}
@@ -1646,7 +1664,11 @@ func _spawn_faction_formation(faction: String, counts: Dictionary) -> void:
 				BOSS_GATE_SPAWN if ud.is_boss else Vector3(base_x, 0.0, start_z + float(idx) * spacing),
 				1.8 if ud.is_boss else 1.2
 			)
-			_spawn_single_unit(ud, spawn_pos)
+			var sp_inst: Node3D = _spawn_single_unit_returning(ud, spawn_pos)
+			if sp_inst != null:
+				spawned_total += 1
+				if _formation_telemetry_running():
+					stage_telemetry.record_unit_spawned(sp_inst, faction, ud.unit_id, float(sp_inst.get("effective_max_hp")), "1")
 
 	# FORM-HUMAN-01：敵方人類軍接在同列怪物之後，沿用該列 x 座標，複用 GAUNTLET 反轉陣營生成
 	if faction == "enemy":
@@ -1672,7 +1694,14 @@ func _spawn_faction_formation(faction: String, counts: Dictionary) -> void:
 				var eh_pos: Vector3 = clamp_to_arena_oval(
 					Vector3(eh_base_x, 0.0, eh_first_z + float(idx) * UNIT_SPACING), 1.2
 				)
-				_spawn_gauntlet_enemy_unit(eh_ud.unit_id, eh_pos, true)
+				var eh_inst: Node3D = _spawn_gauntlet_enemy_unit(eh_ud.unit_id, eh_pos, true)
+				if eh_inst != null:
+					spawned_total += 1
+					# 統計 key 與闖關敵方人類軍一致：side=enemy + unit_id=ally_*（unit_stats 以 "side|unit_id" 為 key，不會與我方同兵種混在一起）
+					if _formation_telemetry_running():
+						stage_telemetry.record_unit_spawned(eh_inst, "enemy", eh_ud.unit_id, float(eh_inst.get("effective_max_hp")), "1")
+
+	return spawned_total
 
 
 func _spawn_single_unit(ud: UnitData, pos: Vector3) -> void:
@@ -1714,7 +1743,7 @@ func notify_unit_died(unit: Node3D, faction: String, unit_id: String) -> void:
 		active_enemies.erase(unit)
 	if unit == active_boss:
 		active_boss = null
-	if test_mode == TestMode.GAUNTLET and stage_telemetry.active:
+	if is_stage_telemetry_active():
 		var k_id: String = str(unit.get("last_killer_id")) if unit.get("last_killer_id") != null else "other"
 		var k_side: String = str(unit.get("last_killer_side")) if unit.get("last_killer_side") != null else ""
 		stage_telemetry.record_unit_died(unit, faction, unit_id, k_id, k_side)
@@ -1744,6 +1773,9 @@ func notify_hero_died() -> void:
 		GameEvents.defeat_triggered.emit()
 		return
 	state = ArenaState.DEFEAT
+	if _formation_telemetry_running():
+		stage_telemetry.record_hero_died()
+		_finalize_formation_telemetry("DEFEAT")
 	_finalize_general_battle_log("DEFEAT")
 	if test_mode == TestMode.BOSS:
 		finalize_boss_mode_telemetry("DEFEAT")
@@ -1780,6 +1812,7 @@ func check_battle_outcome() -> void:
 		return
 	if initial_enemy_count > 0 and get_alive_enemy_count() == 0:
 		state = ArenaState.VICTORY
+		_finalize_formation_telemetry("VICTORY")
 		_finalize_general_battle_log("VICTORY")
 		GameEvents.victory_triggered.emit()
 
@@ -1903,6 +1936,7 @@ func start_gauntlet_stage(stage_num: int, custom_ally: Dictionary = {}, is_custo
 	# 若上一場仍在進行，先結算為 ABORT 並取消任何殘留的 P2 延遲援軍計時器
 	if test_mode == TestMode.GAUNTLET and state == ArenaState.IN_BATTLE and stage_telemetry.active:
 		_finalize_gauntlet_telemetry("ABORT")
+	_finalize_formation_telemetry("ABORT")
 	_cancel_gauntlet_p2_pending()
 	clear_placement_mode()
 	_clear_units_and_fx()
@@ -2190,6 +2224,66 @@ func _process_gauntlet_mode(delta: float) -> void:
 	if _gauntlet_hud_accum >= 0.15:
 		_gauntlet_hud_accum = 0.0
 		_emit_gauntlet_status()
+
+
+## FORM-LOG-01：遙測統一啟用條件（10 關闖關與陣列模式共用；stage_telemetry.active 只在這兩種模式的戰鬥期間為 true）
+func is_stage_telemetry_active() -> bool:
+	return stage_telemetry != null and stage_telemetry.active
+
+
+func _formation_telemetry_running() -> bool:
+	return test_mode == TestMode.FORMATION and is_stage_telemetry_active()
+
+
+func _current_weapon_ascii_id() -> String:
+	var wid_str: String = "katana"
+	if is_instance_valid(hero):
+		var aw: Variant = hero.get("active_weapon")
+		if aw != null and aw.get("data") != null:
+			var wres: Resource = aw.get("data") as Resource
+			wid_str = wres.resource_path.get_file().get_basename() if wres != null and not wres.resource_path.is_empty() else ""
+			if wid_str.is_empty():
+				wid_str = str(aw.get("data").get("weapon_id"))
+	return wid_str
+
+
+func _start_formation_telemetry(ally_counts: Dictionary, enemy_counts: Dictionary) -> void:
+	stage_telemetry.start_stage({
+		"stage": "formation",
+		"weapon": _current_weapon_ascii_id(),
+		"ally_lineup": _format_counts_str(ally_counts),
+		"ally_points": compute_gauntlet_points(ally_counts),
+		"enemy_lineup": _format_counts_str(enemy_counts),
+	})
+
+
+## 陣列模式遙測結算；finalize_and_write 會把 active 設為 false，因此同一場只會寫一次；未啟動時不寫檔
+func _finalize_formation_telemetry(outcome: String) -> String:
+	if not _formation_telemetry_running():
+		return ""
+	var csv_path: String = stage_telemetry.finalize_and_write(outcome, get_alive_ally_count(), get_alive_enemy_count())
+	if not csv_path.is_empty():
+		last_formation_csv_path = csv_path
+		print("[FORM-LOG-01] 陣列模式遙測 CSV 已寫出（%s）：%s" % [outcome, csv_path])
+		formation_csv_written.emit(csv_path)
+	return csv_path
+
+
+func _is_hero_within_3m_of_enemy() -> bool:
+	if not is_instance_valid(hero) or int(hero.get("current_state")) == 8:
+		return false
+	var hpos: Vector3 = hero.global_position
+	var hr: float = float(hero.get("collision_radius")) if hero.get("collision_radius") != null else 0.45
+	for e in active_enemies:
+		if e == null or not is_instance_valid(e) or not (e is Node3D):
+			continue
+		if e.has_method("is_alive") and e.call("is_alive") != true:
+			continue
+		var e3: Node3D = e as Node3D
+		var er: float = float(e3.get("collision_radius")) if e3.get("collision_radius") != null else 0.5
+		if maxf(0.0, Vector2(hpos.x - e3.global_position.x, hpos.z - e3.global_position.z).length() - hr - er) <= 3.0:
+			return true
+	return false
 
 
 func _finalize_gauntlet_telemetry(outcome: String) -> String:

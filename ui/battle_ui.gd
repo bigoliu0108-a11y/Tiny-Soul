@@ -150,6 +150,7 @@ var _formation_section: Control = null
 var _gauntlet_stage_opt: OptionButton = null
 var _gauntlet_status_label: Label = null
 var _gauntlet_csv_label: Label = null
+var _formation_csv_label: Label = null
 var _gauntlet_points_label: Label = null
 var _gauntlet_ignore_death_chk: CheckBox = null
 var _gauntlet_p2_delay_sb: SpinBox = null
@@ -240,6 +241,7 @@ func _connect_signals() -> void:
 	ArenaManager.boss_mode_summary_ready.connect(_on_boss_mode_summary_ready)
 	ArenaManager.gauntlet_stage_updated.connect(_on_gauntlet_stage_updated)
 	ArenaManager.gauntlet_csv_written.connect(_on_gauntlet_csv_written)
+	ArenaManager.formation_csv_written.connect(_on_formation_csv_written)
 
 
 func _sync_from_hero_if_ready() -> void:
@@ -1128,6 +1130,15 @@ func _build_top_left_sandbox_panel() -> void:
 	)
 	action_row.add_child(clear_btn)
 
+	# FORM-LOG-01：陣列模式遙測 CSV 輸出路徑（預設寫出，不受「匯出一般戰鬥 CSV 日誌」開關影響）
+	var fl_csv_label := Label.new()
+	fl_csv_label.text = "遙測 CSV: user://arena_logs/formation_*.csv（結算或清除後自動寫出）"
+	fl_csv_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fl_csv_label.add_theme_font_size_override("font_size", 10)
+	fl_csv_label.modulate = Color(0.85, 0.85, 0.7, 1.0)
+	formation_box.add_child(fl_csv_label)
+	_formation_csv_label = fl_csv_label
+
 
 func _build_dummy_mode_section() -> Control:
 	var box := VBoxContainer.new()
@@ -1530,6 +1541,11 @@ func _on_gauntlet_stage_updated(stage_num: int, status_text: String) -> void:
 		_gauntlet_stage_opt.select(clampi(stage_num - 1, 0, _gauntlet_stage_opt.item_count - 1))
 	if _gauntlet_status_label != null:
 		_gauntlet_status_label.text = status_text
+
+
+func _on_formation_csv_written(csv_path: String) -> void:
+	if _formation_csv_label != null:
+		_formation_csv_label.text = "遙測 CSV 已寫出: %s" % csv_path
 
 
 func _on_gauntlet_csv_written(csv_path: String) -> void:

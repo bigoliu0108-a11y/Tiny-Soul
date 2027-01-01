@@ -14,6 +14,8 @@ const SPECIAL_AND_BOSS_IDS: Array[String] = [
 
 var active: bool = false
 var stage_num: int = 1
+## FORM-LOG-01：陣列模式為 true，檔名改為 formation_<weapon>_<ts>.csv、meta,stage 寫 "formation"
+var is_formation: bool = false
 var weapon_id: String = "katana"
 var game_version: String = "unknown"
 
@@ -67,7 +69,8 @@ var _wave_order: Array[String] = []
 
 func start_stage(cfg: Dictionary) -> void:
 	active = true
-	stage_num = int(cfg.get("stage", 1))
+	is_formation = str(cfg.get("stage", "")) == "formation"
+	stage_num = 0 if is_formation else int(cfg.get("stage", 1))
 	weapon_id = str(cfg.get("weapon", "katana"))
 	game_version = _resolve_game_version()
 
@@ -287,6 +290,8 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	]
 	var safe_w: String = weapon_id.replace(" ", "_").replace("/", "_")
 	var file_path: String = dir_path.path_join("stage%d_%s_%s.csv" % [stage_num, safe_w, stamp])
+	if is_formation:
+		file_path = dir_path.path_join("formation_%s_%s.csv" % [safe_w, stamp])
 	var f: FileAccess = FileAccess.open(file_path, FileAccess.WRITE)
 	if f == null:
 		return ""
@@ -298,7 +303,7 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	var hero_dead_sec_str: String = "N/A" if not hero_dead else ("%.2f" % hero_dead_sec)
 
 	f.store_line("section,key,value")
-	f.store_line("meta,stage,%d" % stage_num)
+	f.store_line("meta,stage,%s" % ("formation" if is_formation else str(stage_num)))
 	f.store_line("meta,weapon,%s" % safe_w)
 	f.store_line("meta,game_version,%s" % game_version)
 

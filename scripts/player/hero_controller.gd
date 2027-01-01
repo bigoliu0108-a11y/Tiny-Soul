@@ -1128,7 +1128,7 @@ func try_use_potion() -> bool:
 
 	potion_stiff_timer = POTION_STIFF_DURATION
 	current_state = HeroState.POTION
-	if ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+	if ArenaManager.is_stage_telemetry_active():
 		ArenaManager.stage_telemetry.record_hero_potion_used()
 	if is_instance_valid(visual_sprite):
 		visual_sprite.play(&"use_potion")
@@ -1216,7 +1216,7 @@ func receive_damage(packet: DamagePacket) -> float:
 	var effective_hero_dmg: float = minf(actual_damage, absorb_shield + current_hp)
 	var hp_damage: float = _consume_absorb_shield(actual_damage)
 	current_hp = maxf(0.0, current_hp - hp_damage)
-	if effective_hero_dmg > 0.0 and ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+	if effective_hero_dmg > 0.0 and ArenaManager.is_stage_telemetry_active():
 		var src_u: String = "dot" if packet.hit_style == "dot" else "env"
 		if packet.attacker != null and is_instance_valid(packet.attacker):
 			var aud: Variant = packet.attacker.get("data")
@@ -1655,7 +1655,7 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 	if hp_damage > 0.0:
 		current_hp = maxf(0.0, current_hp - hp_damage)
 		GameEvents.damage_number_requested.emit(hp_damage, global_position + Vector3(0.0, 1.85, 0.0), "dot")
-	if effective_dot > 0.0 and ArenaManager.test_mode == ArenaManager.TestMode.GAUNTLET and ArenaManager.stage_telemetry.active:
+	if effective_dot > 0.0 and ArenaManager.is_stage_telemetry_active():
 		var src_u: String = "dot"
 		if is_instance_valid(status_manager):
 			var app: Dictionary = status_manager.get_status_applier(status_id)
