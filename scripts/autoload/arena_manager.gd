@@ -346,6 +346,18 @@ var player_hp_mult: float = 1.0
 
 ## 自走棋式單點放置模式（非空字串代表正處於點擊草地生成單隻單位模式）
 var placement_unit_id: String = ""
+## UI-PAD-01 v2：FormationController 狀態與週期出兵波次執行器
+var formation_mode: String = "formation"
+var formation_preset_name: String = ""
+var formation_cheats_enabled: bool = false
+var formation_wave_interval: float = 20.0
+var formation_wave_count: int = 3
+var last_formation_lineup: Dictionary = {}
+var last_formation_options: Dictionary = {}
+var _periodic_waves_remaining: int = 0
+var _periodic_wave_timer: float = 0.0
+var _periodic_ally_counts: Dictionary = {}
+var _periodic_enemy_counts: Dictionary = {}
 
 ## Demo 10 關測試闖關模式設定與運行狀態
 @export var p2_reinforce_delay_sec: float = 0.0
@@ -426,8 +438,17 @@ func _process(delta: float) -> void:
 		_process_boss_mode(delta)
 	elif test_mode == TestMode.GAUNTLET:
 		_process_gauntlet_mode(delta)
-	elif test_mode == TestMode.FORMATION and _formation_telemetry_running():
-		stage_telemetry.tick(delta, _is_hero_within_3m_of_enemy())
+	elif test_mode == TestMode.FORMATION:
+		if _formation_telemetry_running():
+			stage_telemetry.tick(delta, _is_hero_within_3m_of_enemy())
+		if _periodic_waves_remaining > 0 and state == ArenaState.IN_BATTLE:
+			_periodic_wave_timer -= delta
+			if _periodic_wave_timer <= 0.0:
+				_periodic_waves_remaining -= 1
+				_periodic_wave_timer = formation_wave_interval
+				_spawn_faction_formation("ally", _periodic_ally_counts)
+				var extra_e: int = _spawn_faction_formation("enemy", _periodic_enemy_counts)
+				initial_enemy_count += extra_e
 
 
 func _process_boss_mode(delta: float) -> void:
@@ -1453,9 +1474,10 @@ func is_in_combat() -> bool:
 
 
 ## 一鍵開始（陣列配置模式）：清空殘留物 → 重置主角滿血/滿耐/3瓶藥並歸位 → 依三列陣型生成雙方部隊
-func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}) -> void:
-	# FORM-LOG-01：上一場陣列遙測仍在進行 → 先以 ABORT 結算
-	_finalize_formation_telemetry("ABORT")
+func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}, abort_outcome: String = "ABORT") -> void:
+	# FORM-LOG-01 / UI-PAD-01 v2：上一場陣列遙測仍在進行 → 結算（F5 中途重開傳入 ABORTED）
+	_finalize_formation_telemetry(abort_outcome)
+	stop_periodic_formation_waves()
 	_clear_units_and_fx()
 
 	if is_instance_valid(hero):
@@ -1575,7 +1597,24 @@ func _finalize_general_battle_log(outcome: String) -> void:
 
 
 ## 一鍵清除：清除全部 AI 單位與殘留投射物／紅圈，重置主角狀態（3/3 藥劑）
+func configure_periodic_formation_waves(ally_counts: Dictionary, enemy_counts: Dictionary, interval_sec: float, total_waves: int) -> void:
+	_periodic_ally_counts = ally_counts.duplicate(true)
+	_periodic_enemy_counts = enemy_counts.duplicate(true)
+	formation_wave_interval = clampf(interval_sec, 3.0, 120.0)
+	formation_wave_count = clampi(total_waves, 1, 20)
+	_periodic_waves_remaining = maxi(0, formation_wave_count - 1)
+	_periodic_wave_timer = formation_wave_interval
+
+
+func stop_periodic_formation_waves() -> void:
+	_periodic_waves_remaining = 0
+	_periodic_wave_timer = 0.0
+	_periodic_ally_counts.clear()
+	_periodic_enemy_counts.clear()
+
+
 func clear_arena() -> void:
+	stop_periodic_formation_waves()
 	_finalize_formation_telemetry("ABORT")
 	_clear_units_and_fx()
 	moba_wave_number = 0
@@ -2255,12 +2294,20 @@ func _current_weapon_ascii_id() -> String:
 
 
 func _start_formation_telemetry(ally_counts: Dictionary, enemy_counts: Dictionary) -> void:
+	var cheats_now: bool = formation_cheats_enabled
+	if is_instance_valid(hero):
+		cheats_now = cheats_now or bool(hero.get("debug_infinite_stamina")) or bool(hero.get("debug_no_cooldown"))
 	stage_telemetry.start_stage({
 		"stage": "formation",
 		"weapon": _current_weapon_ascii_id(),
 		"ally_lineup": _format_counts_str(ally_counts),
 		"ally_points": compute_gauntlet_points(ally_counts),
 		"enemy_lineup": _format_counts_str(enemy_counts),
+		"enemy_wave_interval": formation_wave_interval if formation_mode == "periodic" else 0.0,
+		"ally_wave_interval": formation_wave_interval if formation_mode == "periodic" else 0.0,
+		"preset_name": formation_preset_name,
+		"mode": formation_mode if not formation_mode.is_empty() else "formation",
+		"cheats": cheats_now,
 	})
 
 

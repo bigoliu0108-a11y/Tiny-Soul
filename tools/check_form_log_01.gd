@@ -108,9 +108,9 @@ func _run() -> void:
 	await _frames(3)
 
 	# ===== 案例 A =====
-	_set_lineup(ui, {"ally_shield": 1, "ally_spearman": 3, "ally_archer": 2, "enemy_wolf": 2, "enemy_villager": 3, "enemy_human_spearman": 2, "enemy_human_archer": 1})
+	var lineup_a: Dictionary = {"ally_shield": 1, "ally_spearman": 3, "ally_archer": 2, "enemy_wolf": 2, "enemy_villager": 3, "enemy_human_spearman": 2, "enemy_human_archer": 1}
 	var before: Dictionary = _snapshot()
-	ui.call("_on_start_battle_pressed")
+	FormationController.start(lineup_a)
 	_check(bool(_am.stage_telemetry.active), "案例A 一鍵開始後 stage_telemetry.active=true")
 	_check(_am.call("is_stage_telemetry_active") == true, "案例A is_stage_telemetry_active()=true")
 	Engine.time_scale = 4.0
@@ -199,8 +199,8 @@ func _run() -> void:
 	_check(_new_logs(before).is_empty(), "案例A 結算後一鍵清除不再寫檔")
 
 	# ===== 案例 B：中途清除 → ABORT，只寫一次 =====
-	_set_lineup(ui, {"ally_shield": 1, "ally_spearman": 2, "enemy_wolf": 1, "enemy_human_shield": 1})
-	ui.call("_on_start_battle_pressed")
+	var lineup_b: Dictionary = {"ally_shield": 1, "ally_spearman": 2, "enemy_wolf": 1, "enemy_human_shield": 1}
+	FormationController.start(lineup_b)
 	Engine.time_scale = 2.0
 	await _frames(60 * 4)
 	_check(bool(_am.stage_telemetry.active), "案例B 戰鬥中 telemetry active")
@@ -218,11 +218,11 @@ func _run() -> void:
 	_am.call("clear_units_and_reset_waves")
 	await _frames(3)
 	_check(_new_logs(before).is_empty(), "案例B 未啟動時再清除不寫空檔")
-	# 重開：一鍵開始覆蓋進行中的戰鬥 → 前一場 ABORT
-	ui.call("_on_start_battle_pressed")
+	# 重開：FormationController.start 覆蓋進行中的戰鬥 → 前一場 ABORT
+	FormationController.start(lineup_b)
 	await _frames(30)
 	var w0: int = _written.size()
-	ui.call("_on_start_battle_pressed")
+	FormationController.start(lineup_b)
 	await _frames(3)
 	new_b = _written.slice(w0)
 	_check(new_b.size() == 1, "案例B 戰鬥中再按一鍵開始，前一場寫出 1 檔 ABORT（實際 %d）" % new_b.size())

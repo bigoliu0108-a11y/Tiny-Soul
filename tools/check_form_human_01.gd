@@ -45,27 +45,18 @@ func _run() -> void:
 	await _frames(3)
 	_check(int(_am.get("test_mode")) == int(_am.TestMode.FORMATION), "切到陣列模式")
 
-	# --- UI：透過 battle_ui 的 SpinBox 與「一鍵開始」按鈕走真實 UI 路徑 ---
+	# --- 共用 FormationController API 驗證（UI-PAD-01 v2 遷移） ---
 	var ui: Node = _find_ui(arena)
-	var ui_ok: bool = ui != null
-	_check(ui_ok, "找到 battle_ui 節點")
-	if ui_ok:
-		var spins: Dictionary = ui.get("_unit_spinboxes")
-		for d in ["spearman", "archer", "shield", "cavalry", "assassin", "holy_mage"]:
-			var k: String = "enemy_human_" + d
-			_check(spins.has(k), "UI 敵方人類軍 SpinBox 存在: " + k)
-			if spins.has(k):
-				_check(int((spins[k] as SpinBox).value) == 0, "UI 預設 0: " + k)
-		_check(ui.get("_enemy_human_toggle") != null, "UI 有「敵方人類軍」摺疊按鈕")
+	_check(ui != null, "找到 battle_ui 節點")
+	var defaults: Dictionary = FormationController.get_default_counts()
+	for d in ["spearman", "archer", "shield", "cavalry", "assassin", "holy_mage"]:
+		var k: String = "enemy_human_" + d
+		_check(FormationController.has_unit_def(k), "FormationController 敵方人類軍定義存在: " + k)
+		_check(int(defaults.get(k, -1)) == 0, "FormationController 預設 0: " + k)
+	_check(FormationController.ENEMY_HUMAN_UNIT_DEFS.size() == 6, "FormationController 敵方人類軍共 6 兵種")
 
-	# ===== 案例 A：我方 0，敵方 2 敵方槍兵 + 1 敵方聖焰法師（經 UI 按鈕） =====
-	if ui_ok:
-		_set_all_zero(ui)
-		_set_spin(ui, "enemy_human_spearman", 2)
-		_set_spin(ui, "enemy_human_holy_mage", 1)
-		ui.call("_on_start_battle_pressed")
-	else:
-		_am.call("start_battle", {}, {"enemy_human_spearman": 2, "enemy_human_holy_mage": 1})
+	# ===== 案例 A：我方 0，敵方 2 敵方槍兵 + 1 敵方聖焰法師（經 FormationController.start） =====
+	FormationController.start({"enemy_human_spearman": 2, "enemy_human_holy_mage": 1})
 	await _frames(5)
 	var enemies: Array = _alive(_am.get("active_enemies"))
 	var allies: Array = _alive(_am.get("active_allies"))
@@ -133,16 +124,7 @@ func _run() -> void:
 	_check(int(_am.call("get_alive_enemy_count")) == 0, "案例A 一鍵清除後敵方剩餘=0")
 
 	# ===== 案例 B：6 種敵方人類兵各 1 + 我方少量兵，另混 1 腐化村民驗證同列不重疊 =====
-	if ui_ok:
-		_set_all_zero(ui)
-		_set_spin(ui, "ally_spearman", 2)
-		_set_spin(ui, "ally_archer", 1)
-		_set_spin(ui, "enemy_villager", 1)
-		for d in ["spearman", "archer", "shield", "cavalry", "assassin", "holy_mage"]:
-			_set_spin(ui, "enemy_human_" + d, 1)
-		ui.call("_on_start_battle_pressed")
-	else:
-		_am.call("start_battle", {"ally_spearman": 2, "ally_archer": 1}, {"enemy_villager": 1, "enemy_human_spearman": 1, "enemy_human_archer": 1, "enemy_human_shield": 1, "enemy_human_cavalry": 1, "enemy_human_assassin": 1, "enemy_human_holy_mage": 1})
+	FormationController.start({"ally_spearman": 2, "ally_archer": 1, "enemy_villager": 1, "enemy_human_spearman": 1, "enemy_human_archer": 1, "enemy_human_shield": 1, "enemy_human_cavalry": 1, "enemy_human_assassin": 1, "enemy_human_holy_mage": 1})
 	await _frames(5)
 	enemies = _alive(_am.get("active_enemies"))
 	allies = _alive(_am.get("active_allies"))

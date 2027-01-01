@@ -29,6 +29,9 @@ var ally_unit_cap: int = 0
 var is_custom_lineup: bool = false
 var ignore_hero_death: bool = false
 var p2_reinforce_delay_sec: float = 0.0
+var preset_name: String = ""
+var mode_name: String = ""
+var cheats_enabled: bool = false
 
 ## Result counters
 var elapsed_sec: float = 0.0
@@ -119,6 +122,9 @@ func start_stage(cfg: Dictionary) -> void:
 	is_custom_lineup = bool(cfg.get("is_custom_lineup", false))
 	ignore_hero_death = bool(cfg.get("ignore_hero_death", false))
 	p2_reinforce_delay_sec = float(cfg.get("p2_reinforce_delay_sec", 0.0))
+	preset_name = str(cfg.get("preset_name", "")).strip_edges()
+	mode_name = str(cfg.get("mode", "")).strip_edges()
+	cheats_enabled = bool(cfg.get("cheats", false))
 
 	elapsed_sec = 0.0
 	hero_damage_taken = 0.0
@@ -584,6 +590,12 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("config,is_custom_lineup,%s" % ("true" if is_custom_lineup else "false"))
 	f.store_line("config,ignore_hero_death,%s" % ("true" if ignore_hero_death else "false"))
 	f.store_line("config,p2_reinforce_delay_sec,%.2f" % p2_reinforce_delay_sec)
+	if not preset_name.is_empty():
+		f.store_line("config,preset_name,%s" % preset_name)
+	if not mode_name.is_empty():
+		f.store_line("config,mode,%s" % mode_name)
+	if cheats_enabled:
+		f.store_line("config,cheats,1")
 
 	f.store_line("result,outcome,%s" % outcome)
 	f.store_line("result,total_duration_sec,%.2f" % elapsed_sec)
