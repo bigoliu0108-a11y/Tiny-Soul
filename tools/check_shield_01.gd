@@ -65,8 +65,8 @@ func _run() -> void:
 		t_m1 += maxf(0.0001, Engine.time_scale) / 60.0
 		if m1_hit_t < 0.0 and bool(sh.get("_action_fired")):
 			m1_hit_t = t_m1
-	_check(absf(m1_hit_t - 0.35) <= 0.05, "1a M1 判定時間 ≈0.35s（實測 %.3fs）" % m1_hit_t)
-	_check(absf(t_m1 - 1.10) <= 0.05, "1b M1 總長 ≈1.10s（實測 %.3fs）" % t_m1)
+	_check(absf(m1_hit_t - 0.28) <= 0.05, "1a M1 判定時間 ≈0.28s（實測 %.3fs）" % m1_hit_t)
+	_check(absf(t_m1 - 0.75) <= 0.05, "1b M1 總長 ≈0.75s（實測 %.3fs）" % t_m1)
 
 	# M2: hits at 2.00s, 2.55s, 3.10s, total 4.60s
 	sh.global_position = Vector3(0.0, 0.0, 0.0)
@@ -82,10 +82,10 @@ func _run() -> void:
 		for k in range(3):
 			if m2_hits[k] < 0.0 and (mask & (1 << (k + 1))) != 0:
 				m2_hits[k] = t_m2
-	_check(absf(m2_hits[0] - 2.00) <= 0.05, "1c M2 第1段判定 ≈2.00s（實測 %.3fs）" % m2_hits[0])
-	_check(absf(m2_hits[1] - 2.55) <= 0.05, "1d M2 第2段判定 ≈2.55s（實測 %.3fs）" % m2_hits[1])
-	_check(absf(m2_hits[2] - 3.10) <= 0.05, "1e M2 第3段判定 ≈3.10s（實測 %.3fs）" % m2_hits[2])
-	_check(absf(t_m2 - 4.60) <= 0.05, "1f M2 總長 ≈4.60s（實測 %.3fs）" % t_m2)
+	_check(absf(m2_hits[0] - 1.50) <= 0.05, "1c M2 第1段判定 ≈1.50s（實測 %.3fs）" % m2_hits[0])
+	_check(absf(m2_hits[1] - 2.05) <= 0.05, "1d M2 第2段判定 ≈2.05s（實測 %.3fs）" % m2_hits[1])
+	_check(absf(m2_hits[2] - 2.60) <= 0.05, "1e M2 第3段判定 ≈2.60s（實測 %.3fs）" % m2_hits[2])
+	_check(absf(t_m2 - 4.10) <= 0.05, "1f M2 總長 ≈4.10s（實測 %.3fs）" % t_m2)
 
 	# M3: hit at 2.50s, total 4.00s
 	sh.global_position = Vector3(0.0, 0.0, 0.0)
@@ -99,8 +99,15 @@ func _run() -> void:
 		t_m3 += maxf(0.0001, Engine.time_scale) / 60.0
 		if m3_hit_t < 0.0 and bool(sh.get("_action_fired")):
 			m3_hit_t = t_m3
-	_check(absf(m3_hit_t - 2.50) <= 0.05, "1g M3 判定時間 ≈2.50s（實測 %.3fs）" % m3_hit_t)
-	_check(absf(t_m3 - 4.00) <= 0.05, "1h M3 總長 ≈4.00s（實測 %.3fs）" % t_m3)
+	_check(absf(m3_hit_t - 2.00) <= 0.05, "1g M3 判定時間 ≈2.00s（實測 %.3fs）" % m3_hit_t)
+	_check(absf(t_m3 - 3.50) <= 0.05, "1h M3 總長 ≈3.50s（實測 %.3fs）" % t_m3)
+	var sh_ud: Resource = _am.call("get_unit_data", "ally_shield")
+	var sh_sk: Dictionary = sh_ud.get("skills") as Dictionary
+	var m2_r: float = float((sh_sk["shield_cleave_270"] as Dictionary).get("radius", 0.0))
+	var m3_r: float = float((sh_sk["shield_heavy_slam"] as Dictionary).get("radius", 0.0))
+	var m3_off: float = float((sh_sk["shield_heavy_slam"] as Dictionary).get("center_offset", 0.0))
+	_check(absf(m2_r - 3.8) < 0.01, "1k M2 半徑熱修為 3.8m（實測 %.1fm）" % m2_r)
+	_check(absf(m3_r - 3.4) < 0.01 and absf(m3_off - 2.2) < 0.01, "1l M3 半徑 3.4m / offset 2.2m（最遠 5.6m）")
 
 	# raise_shield_v2: natural wave at 4.00s
 	sh.global_position = Vector3(0.0, 0.0, 0.0)

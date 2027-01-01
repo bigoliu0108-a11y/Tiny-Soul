@@ -1665,6 +1665,8 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 		ArenaManager.stage_telemetry.record_hero_damage_taken(src_u, effective_dot)
 		if status_id == "bleed":
 			ArenaManager.stage_telemetry.record_bleed_damage(effective_dot)
+		if status_id == "corrupt_aura_dot":
+			ArenaManager.stage_telemetry.record_corrupt_shield_aura_damage(effective_dot)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
 	if current_hp <= 0.0:
 		_die()

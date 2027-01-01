@@ -194,6 +194,19 @@ var _shield_v2_decision_log: Array[String] = []
 var _shield_v2_m2_avail_decisions: int = 0
 var _shield_v2_m2_picked_when_avail: int = 0
 var _shield_v2_last_hit_times: Dictionary = {}
+# SHIELD-02：腐化盾兵（enemy_shield）舉盾累積破盾、光環強化層數與獨立衝鋒狀態
+var _cs_guard_active: bool = false
+var _cs_guard_timer: float = 0.0
+var _cs_guard_raw_cumul: float = 0.0
+var _cs_taunted_units: Array[Node] = []
+var _cs_aura_stacks: int = 0
+var _cs_aura_stack_timer: float = 0.0
+var _cs_barrier_sprite: Sprite3D = null
+var _cs_barrier_anim_t: float = 0.0
+var _cs_aura_sprite: Sprite3D = null
+var _cs_aura_anim_t: float = 0.0
+var _cs_slam_phase: String = ""
+var _cs_slam_traveled: float = 0.0
 var _rts_shield_wall_dr: float = 0.0
 var _rts_shield_wall_dr_timer: float = 0.0
 ## RTS 主動魔法 E「治癒之泉」獨立護盾與 8 跳 HoT 計時（與他招護盾完全隔離）
@@ -1056,6 +1069,12 @@ func _tick_timers(delta: float) -> void:
 			_shield_vuln_bonus = 0.0
 	if _shield_v2_guard_active and not is_dead:
 		_tick_shield_v2_guard(delta)
+	if _cs_guard_active and not is_dead:
+		_tick_corrupt_shield_guard(delta)
+	if _cs_aura_stack_timer > 0.0:
+		_cs_aura_stack_timer = maxf(0.0, _cs_aura_stack_timer - delta)
+		if _cs_aura_stack_timer <= 0.0:
+			_cs_aura_stacks = 0
 	if _rts_shield_wall_dr_timer > 0.0:
 		_rts_shield_wall_dr_timer = maxf(0.0, _rts_shield_wall_dr_timer - delta)
 		if _rts_shield_wall_dr_timer <= 0.0:
@@ -1340,6 +1359,9 @@ func _tick_auto_engage(_delta: float) -> void:
 	var tgt: Node3D = current_target as Node3D
 	if _is_shield_v2():
 		_tick_shield_v2_ai(get_physics_process_delta_time(), tgt)
+		return
+	if _is_corrupt_shield_v2():
+		_tick_corrupt_shield_ai(get_physics_process_delta_time(), tgt)
 		return
 	_face_target(tgt)
 	# 非首領敵軍攻擊收招後短暫停頓（乘算 Engine.time_scale），避免收刀瞬間立刻磁吸黏回玩家
@@ -2391,6 +2413,9 @@ func _tick_active_action(delta: float) -> void:
 	if _active_action_name == "shield_heavy_slam":
 		_tick_shield_v2_m3(delta)
 		return
+	if _active_action_name == "shield_slam" and _is_corrupt_shield_v2():
+		_tick_corrupt_shield_slam(delta)
+		return
 
 	# 腐化狼指定飛撲（前搖霸體＋起跳鎖點＋跨排躍撲＋2.0m AOE）
 	if not _pounce_phase.is_empty():
@@ -3351,6 +3376,8 @@ func _finish_current_action(apply_recovery_pause: bool = true) -> void:
 	_s2_hit_mask = 0
 	_s2_lunge_dist_moved = 0.0
 	_s2_lunge_stopped = false
+	_cs_slam_phase = ""
+	_cs_slam_traveled = 0.0
 	if is_instance_valid(visual_root) and (_stone_slime_behavior == null or not _stone_slime_behavior.is_leaping()):
 		visual_root.position.y = 0.0
 	_clear_charge_indicator()
@@ -3371,6 +3398,9 @@ func _cancel_current_action() -> void:
 		_clear_shield_v2_m3_telegraph()
 		_skill_cooldowns["shield_heavy_slam"] = data.get_skill_float("shield_heavy_slam", "cd", 7.0)
 		_shield_shared_lock_timer = maxf(_shield_shared_lock_timer, data.get_skill_float("shield_heavy_slam", "shared_lock", 2.5))
+	elif _active_action_name == "shield_slam" and _is_corrupt_shield_v2():
+		_skill_cooldowns["shield_slam"] = data.get_skill_float("shield_slam", "cd", 12.0)
+		_shield_shared_lock_timer = maxf(_shield_shared_lock_timer, data.get_skill_float("shield_slam", "shared_lock", 2.5))
 	_s2_pending_action = ""
 	_s2_turn_timer = 0.0
 	# 腐化狼指定飛撲打斷 CD 分流：前搖被打斷設 CD 1.0s；滯空被打斷設 CD 6.0s 且不觸發落地 AOE
@@ -3389,17 +3419,22 @@ func on_counter_interrupted(_counter_label: String, stagger_sec: float = -1.0) -
 	if is_dead:
 		return
 	var was_shield_m2: bool = (_active_action_name == "shield_cleave_270")
+	var was_cs_slam: bool = (_active_action_name == "shield_slam" and _is_corrupt_shield_v2())
 	if _active_action_name == "wolf_pounce":
 		_pounce_cancelled_by_parry = true
 	_cancel_current_action()
 	if was_shield_m2 and data != null:
-		if ArenaManager.is_stage_telemetry_active():
+		if ArenaManager.is_stage_telemetry_active() and _is_shield_v2():
 			ArenaManager.stage_telemetry.record_shield_m2_parried()
 		var p_stag: float = data.get_skill_float("shield_cleave_270", "parry_stagger", 1.2)
 		var p_vuln: float = data.get_skill_float("shield_cleave_270", "parry_vuln", 0.20)
 		_counter_stagger_timer = maxf(_counter_stagger_timer, p_stag)
 		_shield_vuln_timer = maxf(_shield_vuln_timer, p_stag)
 		_shield_vuln_bonus = maxf(_shield_vuln_bonus, p_vuln)
+		return
+	if was_cs_slam and data != null:
+		var s_stag: float = data.get_skill_float("shield_slam", "parry_stagger", 1.2)
+		_counter_stagger_timer = maxf(_counter_stagger_timer, s_stag)
 		return
 	var dur: float = stagger_sec if stagger_sec > 0.0 else CombatJuice.PARRY_STAGGER_SEC
 	_counter_stagger_timer = maxf(_counter_stagger_timer, dur)
@@ -3501,7 +3536,14 @@ func receive_damage(packet: DamagePacket) -> float:
 			var front_dr: float = data.get_skill_float("raise_shield_v2", "front_dr", 0.80)
 			guard_mult = 1.0 - front_dr
 			_shield_v2_raw_taken += maxf(0.0, packet.base_damage)
-	# 腐化盾兵（enemy_shield）與 RTS 盾牆維持舊版正面 ±75° 架盾減傷 60%
+	# SHIELD-02：腐化盾兵 raise_shield 360° 周身直接傷害 -60%（DoT／穿透／不可格擋穿透減傷）
+	var was_cs_guarding: bool = _cs_guard_active
+	var cs_bypass_guard: bool = (not packet.is_direct_hit) or packet.ignore_damage_reduction or (not packet.is_counterable())
+	if was_cs_guarding:
+		if not cs_bypass_guard:
+			var cs_dr: float = data.get_skill_float("raise_shield", "dr", 0.60)
+			guard_mult = 1.0 - cs_dr
+	# 其他單位維持舊版正面 ±75° 架盾減傷 60%
 	elif _shield_guard_timer > 0.0 and packet.is_counterable() and not packet.ignore_damage_reduction:
 		var to_src := -packet.compute_knockback_dir(global_position)
 		if to_src.length_squared() < 0.01 or _facing_dir.dot(to_src) >= cos(deg_to_rad(75.0)):
@@ -3650,6 +3692,23 @@ func receive_damage(packet: DamagePacket) -> float:
 		_die()
 		return actual
 
+	# SHIELD-02 腐化盾兵舉盾破盾與疊層（判定順序：先累計原始直傷檢查 >=144 或強擊退 >=2.0m → 達標直接破盾不疊層不刷新；未達標才 +1 層並刷新 6s）
+	if _cs_guard_active:
+		var cs_strong_th: float = data.get_skill_float("raise_shield", "strong_kb_threshold", 2.0)
+		var cs_hit_strong_kb: bool = (packet.knockback_dist >= cs_strong_th)
+		if packet.is_direct_hit and packet.base_damage > 0.0:
+			_cs_guard_raw_cumul += packet.base_damage
+			var cs_break_th: float = effective_max_hp * data.get_skill_float("raise_shield", "break_cumul_raw_pct", 0.10)
+			if _cs_guard_raw_cumul >= cs_break_th or cs_hit_strong_kb:
+				_break_corrupt_shield_guard()
+			else:
+				var max_st: int = int(data.get_skill_float("raise_shield", "max_stacks", 5.0))
+				var st_dur: float = data.get_skill_float("raise_shield", "stack_duration", 6.0)
+				_cs_aura_stacks = mini(max_st, _cs_aura_stacks + 1)
+				_cs_aura_stack_timer = st_dur
+		elif cs_hit_strong_kb:
+			_break_corrupt_shield_guard()
+
 	# SHIELD-01 破盾判定（死亡時已由 _die() 取消且不爆波）
 	if _shield_v2_guard_active:
 		if v2_strong_kb_break:
@@ -3670,7 +3729,7 @@ func receive_damage(packet: DamagePacket) -> float:
 	var basic_minion: bool = _is_basic_minion()
 	var triggered_stun: bool = false
 	# SHIELD-01：舉盾期間正面直擊 0% 累積暈眩值；背面照常累積
-	var v2_skip_stun: bool = was_v2_guarding and v2_is_front and packet.is_direct_hit
+	var v2_skip_stun: bool = (was_v2_guarding and v2_is_front and packet.is_direct_hit) or (was_cs_guarding and packet.is_direct_hit)
 	if not basic_minion and not v2_skip_stun and is_instance_valid(stun_component):
 		triggered_stun = stun_component.add_stun_from_damage(actual, packet.get_effective_stun_multiplier(), packet.is_direct_hit, false, packet.allow_stun_accumulation)
 
@@ -3750,6 +3809,7 @@ func _die() -> void:
 	_clear_holy_flame_beam()
 	_clear_shield_v2_m3_telegraph()
 	_cancel_shield_v2_guard_on_death()
+	_cancel_corrupt_shield_on_death()
 	if _corrupt_aura_root != null and is_instance_valid(_corrupt_aura_root):
 		_corrupt_aura_root.visible = false
 	if is_instance_valid(ground_facing_indicator):
@@ -4255,6 +4315,8 @@ func _get_effective_move_speed() -> float:
 		mult *= 1.40
 	if _shield_v2_guard_active:
 		mult *= data.get_skill_float("raise_shield_v2", "move_speed_mult", 0.5)
+	elif _cs_guard_active:
+		mult *= data.get_skill_float("raise_shield", "move_speed_mult", 0.5)
 	elif _shield_guard_timer > 0.0:
 		mult *= 0.65
 	if data != null and data.faction == "enemy" and not data.is_boss:
@@ -4483,72 +4545,93 @@ func _build_corrupt_aura_if_needed() -> void:
 	if data == null or not data.skills.has("corrupt_aura"):
 		return
 	_has_corrupt_aura = true
-	_corrupt_aura_dps = data.get_skill_float("corrupt_aura", "dps", 3.0)
-	_corrupt_aura_radius = data.get_skill_float("corrupt_aura", "radius", 2.6)
-	_corrupt_aura_tick = maxf(0.2, data.get_skill_float("corrupt_aura", "tick", 0.5))
+	_corrupt_aura_dps = data.get_skill_float("corrupt_aura", "min_dps", 4.0)
+	_corrupt_aura_radius = data.get_skill_float("corrupt_aura", "radius", 3.0)
+	_corrupt_aura_tick = maxf(0.10, data.get_skill_float("corrupt_aura", "tick", 0.5))
 	_corrupt_aura_acc = 0.0
 	_corrupt_aura_time = 0.0
+	_cs_aura_anim_t = 0.0
 
 	_corrupt_aura_root = Node3D.new()
-	_corrupt_aura_root.position = Vector3(0.0, 0.04, 0.0)
+	_corrupt_aura_root.position = Vector3(0.0, 0.05, 0.0)
 	add_child(_corrupt_aura_root)
 
-	var disc := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = _corrupt_aura_radius
-	cyl.bottom_radius = _corrupt_aura_radius
-	cyl.height = 0.02
-	_corrupt_aura_disc_mat = StandardMaterial3D.new()
-	_corrupt_aura_disc_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_corrupt_aura_disc_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_corrupt_aura_disc_mat.albedo_color = Color(0.36, 0.08, 0.48, 0.22)
-	cyl.material = _corrupt_aura_disc_mat
-	disc.mesh = cyl
-	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_corrupt_aura_root.add_child(disc)
-
-	var ring := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = maxf(0.1, _corrupt_aura_radius - 0.10)
-	torus.outer_radius = _corrupt_aura_radius
-	var rmat := StandardMaterial3D.new()
-	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rmat.albedo_color = Color(0.66, 0.18, 0.86, 0.72)
-	torus.material = rmat
-	ring.mesh = torus
-	ring.position.y = 0.02
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_corrupt_aura_root.add_child(ring)
+	# SHIELD-02：純 Sprite 腐化地面光環（vfx_corrupt_aura_ground_loop_1x6.png，零純色 Mesh 佔位）
+	var tex: Texture2D = load("res://assets/vfx/gapfill/vfx_corrupt_aura_ground_loop_1x6.png") as Texture2D
+	if tex != null:
+		var sp := Sprite3D.new()
+		sp.texture = tex
+		sp.hframes = 6
+		sp.vframes = 1
+		sp.frame = 0
+		sp.axis = Vector3.AXIS_Y
+		sp.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		sp.shaded = false
+		sp.double_sided = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		var fw: float = maxf(1.0, float(tex.get_width()) / 6.0)
+		sp.pixel_size = (_corrupt_aura_radius * 2.0) / fw
+		sp.modulate = Color(1.0, 1.0, 1.0, 0.72)
+		sp.render_priority = 4
+		_corrupt_aura_root.add_child(sp)
+		_cs_aura_sprite = sp
 
 
 func _tick_corrupt_aura(delta: float) -> void:
 	_corrupt_aura_time += delta
-	_corrupt_aura_acc += delta
-	if _corrupt_aura_disc_mat != null:
-		var pulse: float = 0.17 + 0.08 * (0.5 + 0.5 * sin(_corrupt_aura_time * 4.5))
-		_corrupt_aura_disc_mat.albedo_color = Color(0.36, 0.08, 0.48, pulse)
+	if _cs_aura_sprite != null and is_instance_valid(_cs_aura_sprite):
+		_cs_aura_anim_t += delta
+		_cs_aura_sprite.frame = int(_cs_aura_anim_t * 10.0) % 6
+		var stack_glow: float = 1.0 + float(_cs_aura_stacks) * 0.08
+		_cs_aura_sprite.modulate = Color(stack_glow, 1.0 - float(_cs_aura_stacks) * 0.05, stack_glow, 0.72 + float(_cs_aura_stacks) * 0.04)
 
-	var tick_dmg: float = _corrupt_aura_dps * _corrupt_aura_tick
-	while _corrupt_aura_acc >= _corrupt_aura_tick:
-		_corrupt_aura_acc -= _corrupt_aura_tick
-		var target_group: String = "enemy_units" if data.faction == "ally" else "ally_units"
-		for node in get_tree().get_nodes_in_group(target_group):
-			if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
-				continue
-			if node.has_method("is_alive") and not bool(node.call("is_alive")):
-				continue
-			var t3 := node as Node3D
-			var tr_val: Variant = t3.get("collision_radius")
-			var target_r: float = float(tr_val) if tr_val != null else 0.45
-			var dist: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
-			if dist <= _corrupt_aura_radius + target_r:
-				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.GROUND_AOE, tick_dmg, 0.0, false, 0.0)
-				pkt.set_source_position(global_position)
-				pkt.causes_hitstun = false
-				pkt.hit_style = "dot"
-				if t3.has_method("receive_damage"):
-					t3.call("receive_damage", pkt)
+	# 每 0.15s 掃描 3.0m 內敵對目標，透過 StatusManager 套用不疊加光環 DoT（取最強）與 -15% 緩速（離開後 0.5s 消退）
+	_corrupt_aura_acc += delta
+	if _corrupt_aura_acc < 0.15:
+		return
+	_corrupt_aura_acc = 0.0
+
+	var hp_pct: float = data.get_skill_float("corrupt_aura", "hp_pct_dps", 0.015)
+	var min_dps: float = data.get_skill_float("corrupt_aura", "min_dps", 4.0)
+	var max_dps: float = data.get_skill_float("corrupt_aura", "max_dps", 12.0)
+	var stack_bonus: float = data.get_skill_float("raise_shield", "stack_bonus_pct", 0.10)
+	var slow_linger: float = data.get_skill_float("corrupt_aura", "slow_linger", 0.5)
+	var stack_mult: float = 1.0 + float(_cs_aura_stacks) * stack_bonus
+
+	var target_group: String = "ally_units" if data.faction == "enemy" else "enemy_units"
+	var targets: Array[Node] = get_tree().get_nodes_in_group(target_group)
+	if data.faction == "enemy" and ArenaManager.hero != null and is_instance_valid(ArenaManager.hero):
+		targets.append(ArenaManager.hero)
+	for node in targets:
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var t3: Node3D = node as Node3D
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d > _corrupt_aura_radius:
+			continue
+		var sm: Variant = t3.get("status_manager")
+		if sm == null or not is_instance_valid(sm):
+			continue
+		var t_max_hp: float = 900.0
+		var t_is_boss: bool = false
+		var t_inv: bool = false
+		if t3 == ArenaManager.hero:
+			t_max_hp = float(t3.get("max_hp")) if t3.get("max_hp") != null else 900.0
+			t_inv = float(t3.get("invincible_timer")) > 0.0 if t3.get("invincible_timer") != null else false
+		else:
+			t_max_hp = float(t3.get("effective_max_hp")) if t3.get("effective_max_hp") != null else 200.0
+			var td: Variant = t3.get("data")
+			t_is_boss = (td != null and bool(td.get("is_boss")))
+		var base_dps: float = clampf(t_max_hp * hp_pct, min_dps, max_dps)
+		var final_dps: float = base_dps * stack_mult
+		var tick_dmg: float = final_dps * 0.5
+		sm.call("apply_corrupt_aura_dot", tick_dmg, 0.65, self, data.unit_id, data.faction, t_inv)
+		if not t_is_boss:
+			sm.call("apply_status", "corrupt_aura_slow", slow_linger, -1.0, 1.0, t_inv)
 
 
 func _build_overhead_bars() -> void:
@@ -4743,6 +4826,8 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 			ArenaManager.stage_telemetry.record_unit_damage(data.faction, data.unit_id, effective_dot, dot_from_hero, "dot" if dot_from_hero else "", dot_att_side, dot_att_uid)
 			if status_id == "bleed":
 				ArenaManager.stage_telemetry.record_bleed_damage(effective_dot)
+			if status_id == "corrupt_aura_dot":
+				ArenaManager.stage_telemetry.record_corrupt_shield_aura_damage(effective_dot)
 	if data != null and data.is_boss and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
 		var is_p2: bool = (_stone_slime_behavior != null and _stone_slime_behavior.phase >= 2) or (current_hp <= effective_max_hp * 0.5)
 		ArenaManager.boss_telemetry.record_boss_damage(effective_dot, dot_from_hero, 0, "dot" if dot_from_hero else "", dot_att_uid, is_p2)
@@ -4788,6 +4873,8 @@ func _on_status_applied(status_id: String, _duration: float) -> void:
 		_cancel_current_action()
 		if _shield_v2_guard_active:
 			_break_shield_v2_guard()
+		if _cs_guard_active:
+			_break_corrupt_shield_guard()
 
 
 func _on_status_removed(status_id: String) -> void:
@@ -4806,11 +4893,17 @@ func _is_shield_v2() -> bool:
 	return data != null and data.unit_id == "ally_shield" and data.skills.has("raise_shield_v2")
 
 
+func _is_corrupt_shield_v2() -> bool:
+	return data != null and data.unit_id == "enemy_shield" and data.skills.has("shield_cleave_270")
+
+
 func _is_shield_v2_super_armor() -> bool:
 	if _active_action_name == "shield_cleave_270":
 		return not _s2_phase.is_empty() and _s2_phase != "recovery"
 	if _active_action_name == "shield_heavy_slam":
 		return not _action_fired
+	if _active_action_name == "shield_slam" and _is_corrupt_shield_v2():
+		return _cs_slam_phase == "windup"
 	return false
 
 
@@ -5062,7 +5155,10 @@ func _start_shield_v2_m1(target: Node3D) -> void:
 		_action_dir = Vector3.RIGHT if data.faction == "ally" else Vector3.LEFT
 	_facing_dir = _action_dir
 	if ArenaManager.is_stage_telemetry_active():
-		ArenaManager.stage_telemetry.record_shield_m1_cast()
+		if _is_corrupt_shield_v2():
+			ArenaManager.stage_telemetry.record_corrupt_shield_m1_cast()
+		else:
+			ArenaManager.stage_telemetry.record_shield_m1_cast()
 	_play_sprite_anim(&"attack")
 
 
@@ -5076,7 +5172,8 @@ func _tick_shield_v2_m1(_delta: float) -> void:
 		var r: float = data.get_skill_float("shield_quick_swing", "radius", 1.9)
 		var ha: float = data.get_skill_float("shield_quick_swing", "half_angle_deg", 60.0)
 		var slash_pos: Vector3 = global_position + _action_dir * (collision_radius + 0.60) + Vector3(0.0, data.collision_height * special_visual_scale * 0.52, 0.0)
-		CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_SMEAR_GOLD, slash_pos, _action_dir)
+		var m1_slot: String = CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW if _is_corrupt_shield_v2() else CombatJuice.VFX_SLOT_SMEAR_GOLD
+		CombatJuice.spawn_vfx_slot(m1_slot, slash_pos, _action_dir)
 		_deliver_shield_sector_hit(mult, stun_m, 0.0, r, ha)
 	if _action_timer >= _action_total:
 		_finish_current_action(false)
@@ -5099,7 +5196,10 @@ func _start_shield_v2_m2(target: Node3D) -> void:
 		_action_dir = Vector3.RIGHT if data.faction == "ally" else Vector3.LEFT
 	_facing_dir = _action_dir
 	if ArenaManager.is_stage_telemetry_active():
-		ArenaManager.stage_telemetry.record_shield_m2_cast()
+		if _is_corrupt_shield_v2():
+			ArenaManager.stage_telemetry.record_corrupt_shield_m2_cast()
+		else:
+			ArenaManager.stage_telemetry.record_shield_m2_cast()
 	var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.35) + Vector3(0.0, data.collision_height * special_visual_scale * 0.78, 0.0)
 	CombatJuice.spawn_parry_timing_ring(glint_pos, minf(_action_windup, 1.5), Color(1.0, 0.90, 0.20, 0.96), 1.45)
 	_play_sprite_anim(&"idle")
@@ -5172,8 +5272,11 @@ func _fire_shield_m2_hit(hit_idx: int) -> void:
 	var kb: float = data.get_skill_float("shield_cleave_270", "kb", 0.8)
 	var r: float = data.get_skill_float("shield_cleave_270", "radius", 2.4)
 	var ha: float = data.get_skill_float("shield_cleave_270", "half_angle_deg", 135.0)
-	var slash_pos: Vector3 = global_position + _action_dir * (collision_radius + 0.65) + Vector3(0.0, data.collision_height * special_visual_scale * 0.55, 0.0)
-	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW, slash_pos, _action_dir)
+	var vfx_scale: float = maxf(1.0, r / 2.4)
+	var slash_pos: Vector3 = global_position + _action_dir * (collision_radius + 0.65 * vfx_scale) + Vector3(0.0, data.collision_height * special_visual_scale * 0.55, 0.0)
+	var slash_fx: Node3D = CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW, slash_pos, _action_dir)
+	if slash_fx != null and is_instance_valid(slash_fx) and vfx_scale > 1.01:
+		slash_fx.scale *= vfx_scale
 	_deliver_shield_sector_hit(mult, stun_m, kb, r, ha)
 
 
@@ -5276,7 +5379,10 @@ func _start_shield_v2_m3(target: Node3D) -> void:
 	_s3_aoe_id = GroundAoeWarning._next_aoe_id
 	GroundAoeWarning._next_aoe_id += 1
 	if ArenaManager.is_stage_telemetry_active():
-		ArenaManager.stage_telemetry.record_shield_m3_cast()
+		if _is_corrupt_shield_v2():
+			ArenaManager.stage_telemetry.record_corrupt_shield_m3_cast()
+		else:
+			ArenaManager.stage_telemetry.record_shield_m3_cast()
 	_spawn_shield_v2_m3_telegraph(_s3_center, radius)
 	GameEvents.ground_aoe_spawned.emit(_s3_aoe_id, _s3_center, radius, data.faction)
 	_play_sprite_anim(&"skill_shield_bash")
@@ -5534,3 +5640,474 @@ func _cancel_shield_v2_guard_on_death() -> void:
 	_clear_shield_v2_taunts()
 	if data != null and data.skills.has("raise_shield_v2"):
 		_skill_cooldowns["raise_shield_v2"] = data.get_skill_float("raise_shield_v2", "cd", 10.0)
+
+# ==============================================================================
+# SHIELD-02：腐化盾兵（enemy_shield）MH AI、腐化舉盾 raise_shield 與腐化衝鋒 shield_slam
+# - 與人類盾兵共用 M1/M2/M3 時間軸與判定架構
+# ==============================================================================
+
+func _count_hostile_minions_in_radius_360(radius: float) -> int:
+	if data == null or get_tree() == null:
+		return 0
+	var hostile_group: String = "ally_units" if data.faction == "enemy" else "enemy_units"
+	var count: int = 0
+	for node in get_tree().get_nodes_in_group(hostile_group):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var ud: Variant = node.get("data")
+		if ud != null and bool(ud.get("is_boss")):
+			continue
+		var n3: Node3D = node as Node3D
+		var d: float = Vector2(n3.global_position.x - global_position.x, n3.global_position.z - global_position.z).length()
+		if d <= radius:
+			count += 1
+	return count
+
+
+func _can_raise_corrupt_shield() -> bool:
+	if _cs_guard_active or not _skill_ready("raise_shield"):
+		return false
+	var r: float = data.get_skill_float("raise_shield", "taunt_radius", 5.5)
+	var min_n: int = int(data.get_skill_float("raise_shield", "taunt_min_enemies", 2.0))
+	return _count_hostile_minions_in_radius_360(r) >= min_n
+
+
+func _tick_corrupt_shield_ai(delta: float, tgt: Node3D) -> void:
+	var net_dist: float = _compute_net_distance(tgt)
+	var dec_range: float = data.decision_range if data.decision_range > 0.0 else 3.5
+
+	# 舉盾期間：禁止 M1/M2/M3 與 shield_slam，移速 0.5x 面向敵人推進
+	if _cs_guard_active:
+		_rotate_facing_toward(_dir_to(tgt), 360.0 * delta)
+		if net_dist > data.attack_range:
+			_navigate_toward(tgt.global_position, 1.0)
+		else:
+			_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.35)
+		return
+
+	# 轉向／接近執行中的待發出招
+	if not _s2_pending_action.is_empty():
+		_rotate_facing_toward(_dir_to(tgt), 360.0 * delta)
+		var ang: float = _angle_to_target_deg(tgt)
+		if _s2_pending_action == "m1":
+			if net_dist > 1.9:
+				_navigate_toward(tgt.global_position, 1.0)
+				_s2_turn_timer += delta
+				if _s2_turn_timer >= 1.2:
+					_s2_pending_action = ""
+					_s2_turn_timer = 0.0
+				return
+			_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.35)
+			if ang <= 25.0:
+				_s2_pending_action = ""
+				_s2_turn_timer = 0.0
+				_start_shield_v2_m1(tgt)
+				return
+			_s2_turn_timer += delta
+			if _s2_turn_timer >= 0.45:
+				_s2_pending_action = ""
+				_s2_turn_timer = 0.0
+			return
+		elif _s2_pending_action == "m2":
+			_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.35)
+			if ang <= 25.0:
+				_s2_pending_action = ""
+				_s2_turn_timer = 0.0
+				_start_shield_v2_m2(tgt)
+				return
+			_s2_turn_timer += delta
+			if _s2_turn_timer >= 0.45:
+				_s2_pending_action = ""
+				_s2_turn_timer = 0.0
+			return
+		elif _s2_pending_action == "m3":
+			_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.35)
+			if ang <= 25.0:
+				_s2_pending_action = ""
+				_s2_turn_timer = 0.0
+				_start_shield_v2_m3(tgt)
+				return
+			_s2_turn_timer += delta
+			if _s2_turn_timer >= 0.45:
+				_s2_pending_action = ""
+				_s2_turn_timer = 0.0
+			return
+		elif _s2_pending_action == "slam":
+			_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.35)
+			if ang <= 25.0:
+				_s2_pending_action = ""
+				_s2_turn_timer = 0.0
+				_start_corrupt_shield_slam(tgt)
+				return
+			_s2_turn_timer += delta
+			if _s2_turn_timer >= 0.45:
+				_s2_pending_action = ""
+				_s2_turn_timer = 0.0
+			return
+
+	# dist > 5.0m：追擊
+	if net_dist > 5.0:
+		_rotate_facing_toward(_dir_to(tgt), 360.0 * delta)
+		_navigate_toward(tgt.global_position, 1.0)
+		return
+
+	var locked: bool = _shield_shared_lock_timer > 0.0
+	var ang_deg: float = _angle_to_target_deg(tgt)
+
+	# 3.5 < dist <= 5.0：shield_slam 優先（CD 好且非共用鎖）；其次 raise_shield；都不行就追擊
+	if net_dist > dec_range:
+		if (not locked) and _skill_ready("shield_slam"):
+			if shield_v2_record_decisions:
+				_shield_v2_decision_log.append("slam")
+			if ang_deg > 25.0:
+				_s2_pending_action = "slam"
+				_s2_turn_timer = 0.0
+			else:
+				_start_corrupt_shield_slam(tgt)
+			return
+		if _can_raise_corrupt_shield():
+			if shield_v2_record_decisions:
+				_shield_v2_decision_log.append("raise")
+			_start_corrupt_raise_shield()
+			return
+		_rotate_facing_toward(_dir_to(tgt), 360.0 * delta)
+		_navigate_toward(tgt.global_position, 1.0)
+		return
+
+	# dist <= 3.5m：MH 情境權重抽籤
+	var m2_ok: bool = (not locked) and _skill_ready("shield_cleave_270")
+	var m3_ok: bool = (not locked) and _skill_ready("shield_heavy_slam")
+	var can_raise: bool = _can_raise_corrupt_shield()
+
+	var acts: Array[String] = []
+	var weights: Array[float] = []
+	var total_w: float = 0.0
+
+	if can_raise:
+		acts.append("raise")
+		weights.append(35.0)
+		total_w += 35.0
+
+	if net_dist <= 1.9 and ang_deg <= 60.0:
+		# A 區
+		acts.append("m1")
+		weights.append(45.0)
+		total_w += 45.0
+		if m2_ok:
+			acts.append("m2")
+			weights.append(35.0)
+			total_w += 35.0
+		if m3_ok:
+			acts.append("m3")
+			weights.append(20.0)
+			total_w += 20.0
+	elif net_dist <= 1.9:
+		# B 區
+		if m2_ok:
+			acts.append("m2")
+			weights.append(60.0)
+			total_w += 60.0
+		acts.append("m1")
+		weights.append(40.0)
+		total_w += 40.0
+	else:
+		# C 區（1.9 < dist <= 3.5）
+		if m3_ok:
+			acts.append("m3")
+			weights.append(50.0)
+			total_w += 50.0
+		if m2_ok:
+			acts.append("m2")
+			weights.append(30.0)
+			total_w += 30.0
+		acts.append("m1")
+		weights.append(20.0)
+		total_w += 20.0
+
+	var chosen: String = "m1"
+	if total_w > 0.0:
+		var roll: float = randf() * total_w
+		var acc: float = 0.0
+		for i in range(acts.size()):
+			acc += weights[i]
+			if roll <= acc:
+				chosen = acts[i]
+				break
+
+	if shield_v2_record_decisions:
+		_shield_v2_decision_log.append(chosen)
+		if m2_ok:
+			_shield_v2_m2_avail_decisions += 1
+			if chosen == "m2":
+				_shield_v2_m2_picked_when_avail += 1
+
+	match chosen:
+		"raise":
+			_start_corrupt_raise_shield()
+		"m1":
+			if net_dist <= 1.9 and ang_deg <= 60.0:
+				_start_shield_v2_m1(tgt)
+			else:
+				_s2_pending_action = "m1"
+				_s2_turn_timer = 0.0
+		"m2":
+			if ang_deg > 135.0:
+				_s2_pending_action = "m2"
+				_s2_turn_timer = 0.0
+			else:
+				_start_shield_v2_m2(tgt)
+		"m3":
+			if ang_deg > 60.0:
+				_s2_pending_action = "m3"
+				_s2_turn_timer = 0.0
+			else:
+				_start_shield_v2_m3(tgt)
+
+
+# --- 腐化舉盾 raise_shield（4.0s、360° -60% DR、0% 累暈、累積 144 破盾、疊層 +10%/層上限 5 層 6s、CD 12s 無共用鎖） ---
+func _start_corrupt_raise_shield() -> void:
+	if is_dead or _cs_guard_active:
+		return
+	_cs_guard_active = true
+	_cs_guard_timer = data.get_skill_float("raise_shield", "duration", 4.0)
+	_shield_guard_timer = _cs_guard_timer
+	_cs_guard_raw_cumul = 0.0
+	_cs_taunted_units.clear()
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_corrupt_shield_raise_cast()
+	_spawn_corrupt_shield_barrier_vfx()
+
+	# 嘲諷 360° / 5.5m 內敵對小兵 4.0s（排除 Boss 與主角；狼撲擊前搖／空中由 apply_taunt 免疫）
+	var t_radius: float = data.get_skill_float("raise_shield", "taunt_radius", 5.5)
+	var t_dur: float = data.get_skill_float("raise_shield", "taunt_duration", 4.0)
+	var hostile_group: String = "ally_units" if data.faction == "enemy" else "enemy_units"
+	for node in get_tree().get_nodes_in_group(hostile_group):
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var ud: Variant = node.get("data")
+		if ud != null and bool(ud.get("is_boss")):
+			continue
+		var n3: Node3D = node as Node3D
+		var d: float = Vector2(n3.global_position.x - global_position.x, n3.global_position.z - global_position.z).length()
+		if d > t_radius:
+			continue
+		if n3.has_method("apply_taunt"):
+			n3.call("apply_taunt", self, t_dur)
+			if n3.get("forced_taunt_target") == self:
+				_cs_taunted_units.append(n3)
+
+
+func _spawn_corrupt_shield_barrier_vfx() -> void:
+	_clear_corrupt_shield_barrier_vfx()
+	var tex: Texture2D = load("res://assets/vfx/gapfill/minion_enemy_shield_guard_barrier_loop_1x6.png") as Texture2D
+	if tex == null:
+		return
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.hframes = 6
+	sp.vframes = 1
+	sp.frame = 0
+	sp.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	sp.shaded = false
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	var fh: float = maxf(1.0, float(tex.get_height()))
+	sp.pixel_size = (data.collision_height * special_visual_scale * 1.18) / fh
+	sp.position = Vector3(0.0, data.collision_height * special_visual_scale * 0.50, 0.0)
+	sp.modulate = Color(1.0, 1.0, 1.0, 0.90)
+	sp.render_priority = 12
+	add_child(sp)
+	_cs_barrier_sprite = sp
+	_cs_barrier_anim_t = 0.0
+
+
+func _clear_corrupt_shield_barrier_vfx() -> void:
+	if _cs_barrier_sprite != null and is_instance_valid(_cs_barrier_sprite):
+		_cs_barrier_sprite.queue_free()
+	_cs_barrier_sprite = null
+
+
+func _clear_corrupt_shield_taunts() -> void:
+	for node in _cs_taunted_units:
+		if is_instance_valid(node) and not node.is_queued_for_deletion():
+			if node.get("forced_taunt_target") == self:
+				node.set("forced_taunt_target", null)
+				node.set("taunt_timer", 0.0)
+	_cs_taunted_units.clear()
+
+
+func _tick_corrupt_shield_guard(delta: float) -> void:
+	if _cs_barrier_sprite != null and is_instance_valid(_cs_barrier_sprite):
+		_cs_barrier_anim_t += delta
+		_cs_barrier_sprite.frame = int(_cs_barrier_anim_t * 10.0) % 6
+	_cs_guard_timer -= delta
+	_shield_guard_timer = maxf(0.0, _cs_guard_timer)
+	if _cs_guard_timer <= 0.0:
+		# 自然結束：進入 12s CD（不觸發共用鎖），保留目前光環強化層數與 6s 餘威期
+		_cs_guard_active = false
+		_cs_guard_timer = 0.0
+		_shield_guard_timer = 0.0
+		_clear_corrupt_shield_barrier_vfx()
+		_skill_cooldowns["raise_shield"] = data.get_skill_float("raise_shield", "cd", 12.0)
+
+
+func _break_corrupt_shield_guard() -> void:
+	if not _cs_guard_active:
+		return
+	_cs_guard_active = false
+	_cs_guard_timer = 0.0
+	_shield_guard_timer = 0.0
+	_cs_guard_raw_cumul = 0.0
+	_cs_aura_stacks = 0
+	_cs_aura_stack_timer = 0.0
+	_clear_corrupt_shield_barrier_vfx()
+	_clear_corrupt_shield_taunts()
+	_skill_cooldowns["raise_shield"] = data.get_skill_float("raise_shield", "cd", 12.0)
+	var b_stag: float = data.get_skill_float("raise_shield", "break_stagger", 1.5)
+	var b_vuln: float = data.get_skill_float("raise_shield", "break_vuln", 0.25)
+	_counter_stagger_timer = maxf(_counter_stagger_timer, b_stag)
+	_shield_vuln_timer = maxf(_shield_vuln_timer, b_stag)
+	_shield_vuln_bonus = maxf(_shield_vuln_bonus, b_vuln)
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_corrupt_shield_guard_break()
+	GameEvents.counter_triggered.emit("GUARD BREAK!", global_position + Vector3(0.0, data.collision_height + 0.55, 0.0))
+
+
+func _cancel_corrupt_shield_on_death() -> void:
+	if _cs_guard_active:
+		_cs_guard_active = false
+		_cs_guard_timer = 0.0
+		_shield_guard_timer = 0.0
+		_skill_cooldowns["raise_shield"] = data.get_skill_float("raise_shield", "cd", 12.0)
+	_cs_guard_raw_cumul = 0.0
+	_cs_aura_stacks = 0
+	_cs_aura_stack_timer = 0.0
+	_clear_corrupt_shield_barrier_vfx()
+	_clear_corrupt_shield_taunts()
+
+
+# --- 腐化衝鋒 shield_slam（0.30s 霸體前搖 → 9.5 m/s 衝鋒最長 5.0m → 撞首敵／撞牆／滿距放 210°/3.2m 震擊波） ---
+func _start_corrupt_shield_slam(target: Node3D) -> void:
+	_active_action_name = "shield_slam"
+	_cs_slam_phase = "windup"
+	_cs_slam_traveled = 0.0
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("shield_slam", "windup", 0.30)
+	_action_total = _action_windup + 1.5
+	_action_fired = false
+	_action_glint_fired = true
+	_use_frame_driven_attack = false
+	_action_dir = _dir_to(target) if is_instance_valid(target) else _facing_dir
+	if _action_dir.length_squared() < 0.0001:
+		_action_dir = Vector3.LEFT if data.faction == "enemy" else Vector3.RIGHT
+	_facing_dir = _action_dir
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_corrupt_shield_slam_cast()
+	var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.35) + Vector3(0.0, data.collision_height * special_visual_scale * 0.78, 0.0)
+	CombatJuice.spawn_parry_timing_ring(glint_pos, _action_windup, Color(1.0, 0.90, 0.20, 0.96), 1.35)
+	_play_sprite_anim(&"skill_shield_slam")
+
+
+func _tick_corrupt_shield_slam(delta: float) -> void:
+	if _cs_slam_phase == "windup":
+		_move_with_velocity(_compute_knockback_velocity())
+		if _action_timer >= _action_windup:
+			_cs_slam_phase = "dash"
+		return
+	if _cs_slam_phase == "dash":
+		var dash_spd: float = data.get_skill_float("shield_slam", "dash_speed", 9.5)
+		var max_dist: float = data.get_skill_float("shield_slam", "dash_dist", 5.0)
+		var step: float = minf(dash_spd * delta, maxf(0.0, max_dist - _cs_slam_traveled))
+		var prev_pos: Vector3 = global_position
+		# 撞到友軍直接穿過：衝鋒期間僅保留場地牆（Layer 1）碰撞，排除地板法線，敵人命中以顯式距離檢測
+		collision_mask = 1
+		velocity = Vector3(_action_dir.x * dash_spd, 0.0, _action_dir.z * dash_spd)
+		move_and_slide()
+		var moved: float = Vector2(global_position.x - prev_pos.x, global_position.z - prev_pos.z).length()
+		_cs_slam_traveled += moved
+		var hit_wall: bool = (Vector2(global_position.x, global_position.z).length() >= 19.3) or (step > 0.02 and moved < step * 0.25)
+		if not hit_wall:
+			for ci in range(get_slide_collision_count()):
+				var col: KinematicCollision3D = get_slide_collision(ci)
+				if col != null and absf(col.get_normal().y) < 0.5:
+					hit_wall = true
+					break
+		var hit_hostile: bool = _check_corrupt_slam_hit_hostile()
+		if hit_hostile or hit_wall or _cs_slam_traveled >= max_dist - 0.01:
+			_fire_corrupt_shield_slam_wave()
+			_skill_cooldowns["shield_slam"] = data.get_skill_float("shield_slam", "cd", 12.0)
+			_shield_shared_lock_timer = maxf(_shield_shared_lock_timer, data.get_skill_float("shield_slam", "shared_lock", 2.5))
+			_finish_current_action(false)
+
+
+func _check_corrupt_slam_hit_hostile() -> bool:
+	var hostile_group: String = "ally_units" if data.faction == "enemy" else "enemy_units"
+	var cands: Array[Node] = get_tree().get_nodes_in_group(hostile_group)
+	if data.faction == "enemy" and ArenaManager.hero != null and is_instance_valid(ArenaManager.hero):
+		cands.append(ArenaManager.hero)
+	for node in cands:
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var n3: Node3D = node as Node3D
+		var tr: float = float(n3.get("collision_radius")) if n3.get("collision_radius") != null else 0.45
+		var d: float = Vector2(n3.global_position.x - global_position.x, n3.global_position.z - global_position.z).length()
+		if d <= collision_radius + tr + 0.35:
+			return true
+	return false
+
+
+func _fire_corrupt_shield_slam_wave() -> void:
+	if is_dead:
+		return
+	_action_fired = true
+	_shield_v2_last_hit_times["slam"] = _action_timer
+	var mult: float = data.get_skill_float("shield_slam", "mult", 2.0)
+	var kb: float = data.get_skill_float("shield_slam", "kb", 2.5)
+	var stun_m: float = data.get_skill_float("shield_slam", "stun_mult", 1.5)
+	var w_radius: float = data.get_skill_float("shield_slam", "wave_radius", 3.2)
+	var w_half_deg: float = data.get_skill_float("shield_slam", "wave_half_angle_deg", 105.0)
+	var w_stag: float = data.get_skill_float("shield_slam", "stagger_non_player", 0.40)
+	var dmg: float = _get_effective_damage() * mult
+	var cos_lim: float = cos(deg_to_rad(w_half_deg))
+
+	var vpos: Vector3 = global_position + _action_dir * 0.9 + Vector3(0.0, data.collision_height * special_visual_scale * 0.45, 0.0)
+	CombatJuice.spawn_sprite_vfx("res://assets/vfx/gapfill/vfx_shield_bash_impact_1x6.png", vpos, 6, 18.0, 0.015, _action_dir)
+
+	var hostile_group: String = "ally_units" if data.faction == "enemy" else "enemy_units"
+	var cands: Array[Node] = get_tree().get_nodes_in_group(hostile_group)
+	if data.faction == "enemy" and ArenaManager.hero != null and is_instance_valid(ArenaManager.hero):
+		cands.append(ArenaManager.hero)
+	for node in cands:
+		if not (node is Node3D) or not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("weapon_minions"):
+			continue
+		if node.has_method("is_alive") and node.call("is_alive") != true:
+			continue
+		var n3: Node3D = node as Node3D
+		var delta_v := Vector3(n3.global_position.x - global_position.x, 0.0, n3.global_position.z - global_position.z)
+		var dist: float = delta_v.length()
+		if dist > w_radius:
+			continue
+		if dist > 0.05 and _action_dir.dot(delta_v / dist) < cos_lim:
+			continue
+		var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, stun_m, true, kb)
+		pkt.set_source_position(global_position)
+		if n3.has_method("receive_damage"):
+			var dealt: float = float(n3.call("receive_damage", pkt))
+			if dealt > 0.0:
+				if ArenaManager.is_stage_telemetry_active():
+					ArenaManager.stage_telemetry.record_corrupt_shield_slam_wave_hit()
+				if n3 != ArenaManager.hero and n3.has_method("apply_light_stagger"):
+					n3.call("apply_light_stagger", w_stag)

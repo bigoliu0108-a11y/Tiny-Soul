@@ -54,6 +54,14 @@ var shield_raise_casts: int = 0
 var shield_wave_hits: int = 0
 var shield_wave_dmg_total: float = 0.0
 var shield_guard_breaks: int = 0
+var corrupt_shield_m1_casts: int = 0
+var corrupt_shield_m2_casts: int = 0
+var corrupt_shield_m3_casts: int = 0
+var corrupt_shield_raise_casts: int = 0
+var corrupt_shield_guard_breaks: int = 0
+var corrupt_shield_slam_casts: int = 0
+var corrupt_shield_slam_wave_hits: int = 0
+var corrupt_shield_aura_dmg_total: float = 0.0
 
 ## hero_uptime_pct (matches BossModeTelemetry)
 var _hero_uptime_sec: float = 0.0
@@ -115,6 +123,14 @@ func start_stage(cfg: Dictionary) -> void:
 	shield_wave_hits = 0
 	shield_wave_dmg_total = 0.0
 	shield_guard_breaks = 0
+	corrupt_shield_m1_casts = 0
+	corrupt_shield_m2_casts = 0
+	corrupt_shield_m3_casts = 0
+	corrupt_shield_raise_casts = 0
+	corrupt_shield_guard_breaks = 0
+	corrupt_shield_slam_casts = 0
+	corrupt_shield_slam_wave_hits = 0
+	corrupt_shield_aura_dmg_total = 0.0
 	_hero_uptime_sec = 0.0
 	_hero_recent_dmg_timer = 0.0
 
@@ -194,6 +210,54 @@ func record_shield_guard_break() -> void:
 	if not active:
 		return
 	shield_guard_breaks += 1
+
+
+func record_corrupt_shield_m1_cast() -> void:
+	if not active:
+		return
+	corrupt_shield_m1_casts += 1
+
+
+func record_corrupt_shield_m2_cast() -> void:
+	if not active:
+		return
+	corrupt_shield_m2_casts += 1
+
+
+func record_corrupt_shield_m3_cast() -> void:
+	if not active:
+		return
+	corrupt_shield_m3_casts += 1
+
+
+func record_corrupt_shield_raise_cast() -> void:
+	if not active:
+		return
+	corrupt_shield_raise_casts += 1
+
+
+func record_corrupt_shield_guard_break() -> void:
+	if not active:
+		return
+	corrupt_shield_guard_breaks += 1
+
+
+func record_corrupt_shield_slam_cast() -> void:
+	if not active:
+		return
+	corrupt_shield_slam_casts += 1
+
+
+func record_corrupt_shield_slam_wave_hit() -> void:
+	if not active:
+		return
+	corrupt_shield_slam_wave_hits += 1
+
+
+func record_corrupt_shield_aura_damage(actual_dmg: float) -> void:
+	if not active or actual_dmg <= 0.0:
+		return
+	corrupt_shield_aura_dmg_total += actual_dmg
 
 
 func tick(delta: float, hero_within_3m: bool) -> void:
@@ -403,6 +467,14 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,shield_wave_hits,%d" % shield_wave_hits)
 	f.store_line("result,shield_wave_dmg_total,%.1f" % shield_wave_dmg_total)
 	f.store_line("result,shield_guard_breaks,%d" % shield_guard_breaks)
+	f.store_line("result,corrupt_shield_m1_casts,%d" % corrupt_shield_m1_casts)
+	f.store_line("result,corrupt_shield_m2_casts,%d" % corrupt_shield_m2_casts)
+	f.store_line("result,corrupt_shield_m3_casts,%d" % corrupt_shield_m3_casts)
+	f.store_line("result,corrupt_shield_raise_casts,%d" % corrupt_shield_raise_casts)
+	f.store_line("result,corrupt_shield_guard_breaks,%d" % corrupt_shield_guard_breaks)
+	f.store_line("result,corrupt_shield_slam_casts,%d" % corrupt_shield_slam_casts)
+	f.store_line("result,corrupt_shield_slam_wave_hits,%d" % corrupt_shield_slam_wave_hits)
+	f.store_line("result,corrupt_shield_aura_dmg_total,%.1f" % corrupt_shield_aura_dmg_total)
 	f.store_line("")
 
 	f.store_line("[unit_stats]")

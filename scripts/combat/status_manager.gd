@@ -23,7 +23,7 @@ const STONE_EXPLODE_DOT_PCT_PER_TICK: float = 0.005  # 每層 -1% Max HP / s => 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
 	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "bleed", "armor_break",
-	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "slime_snare",
+	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "slime_snare",
 	"stone_explode_dot", "freeze", "stun", "time_stasis"
 ]
 
@@ -43,6 +43,8 @@ const DEFAULT_SPECS: Dictionary = {
 	"chill":              {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slow_30":            {"duration": 2.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slow_40":            {"duration": 2.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"corrupt_aura_dot":   {"duration": 0.65, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
+	"corrupt_aura_slow":  {"duration": 0.50, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slime_snare":        {"duration": 1.2,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"stun":               {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
@@ -496,22 +498,69 @@ func has_death_prevention() -> bool:
 
 ## 移速倍率：冰緩 -35%（遞減半效時 -17.5%）、物理緩速 slow_40 -40%、黏液池 slime_snare -55%、加速 +25%、戰場號令 +25%
 func get_move_speed_multiplier() -> float:
-	var mult: float = 1.0
+	var slow_mult: float = 1.0
 	if active_statuses.has("chill"):
 		var chill_scale: float = float(active_statuses["chill"]["intensity"])
-		mult *= (1.0 - 0.35 * chill_scale)
+		slow_mult *= (1.0 - 0.35 * chill_scale)
 	if active_statuses.has("slow_30"):
-		mult *= 0.70
+		slow_mult *= 0.70
 	if active_statuses.has("slow_40"):
 		var slow_scale: float = clampf(float(active_statuses["slow_40"]["intensity"]), 0.1, 1.5)
-		mult *= maxf(0.2, 1.0 - 0.40 * slow_scale)
+		slow_mult *= maxf(0.2, 1.0 - 0.40 * slow_scale)
 	if active_statuses.has("slime_snare"):
-		mult *= 0.45
+		slow_mult *= 0.45
+	# SHIELD-02：腐化光環 -15% 緩速與其他腐化盾兵／其他緩速皆不疊加，取最強
+	if active_statuses.has("corrupt_aura_slow"):
+		var ca_scale: float = clampf(float(active_statuses["corrupt_aura_slow"].get("intensity", 1.0)), 0.1, 1.0)
+		slow_mult = minf(slow_mult, 1.0 - 0.15 * ca_scale)
+	var mult: float = slow_mult
 	if active_statuses.has("haste"):
 		mult *= 1.25
 	if active_statuses.has("battle_frenzy"):
 		mult *= 1.25
 	return maxf(0.2, mult)
+
+
+## SHIELD-02 腐化光環 DoT（不疊加、同目標僅取當下最強 final_dps，同施加者層數變動可即時更新）
+func apply_corrupt_aura_dot(
+	tick_dmg: float,
+	duration: float,
+	applier_node: Node,
+	applier_unit_id: String,
+	applier_faction: String,
+	target_invincible: bool = false
+) -> bool:
+	if target_invincible or tick_dmg <= 0.0:
+		return false
+	var dur: float = maxf(0.2, duration)
+	if active_statuses.has("corrupt_aura_dot"):
+		var existing: Dictionary = active_statuses["corrupt_aura_dot"]
+		var prev_node: Variant = existing.get("applier_node", null)
+		var prev_alive: bool = (prev_node != null and is_instance_valid(prev_node) and (not prev_node.has_method("is_alive") or prev_node.call("is_alive") == true))
+		var same_applier: bool = (prev_node == applier_node)
+		var prev_dmg: float = float(existing.get("tick_damage", 0.0))
+		if (not prev_alive) or same_applier or tick_dmg >= prev_dmg:
+			existing["tick_damage"] = tick_dmg
+			existing["remaining"] = dur
+			existing["duration"] = dur
+			existing["applier_node"] = applier_node
+			set_status_applier("corrupt_aura_dot", false, applier_faction, applier_unit_id)
+			return true
+		return false
+	active_statuses["corrupt_aura_dot"] = {
+		"remaining": dur,
+		"duration": dur,
+		"tick_damage": tick_dmg,
+		"tick_heal": 0.0,
+		"tick_interval": TICK_INTERVAL,
+		"tick_acc": 0.0,
+		"intensity": 1.0,
+		"is_negative": true,
+		"applier_node": applier_node,
+	}
+	set_status_applier("corrupt_aura_dot", false, applier_faction, applier_unit_id)
+	status_applied.emit("corrupt_aura_dot", dur)
+	return true
 
 
 ## 白絲黏液池壓制閃避（供 HeroController.try_dodge 查詢）
