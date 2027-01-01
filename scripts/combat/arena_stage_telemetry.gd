@@ -46,6 +46,14 @@ var wolf_pounce_casts: int = 0
 var wolf_pounce_hits: int = 0
 var bleed_dmg_total: float = 0.0
 var wolf_lifesteal_heal: float = 0.0
+var shield_m1_casts: int = 0
+var shield_m2_casts: int = 0
+var shield_m3_casts: int = 0
+var shield_m2_parried: int = 0
+var shield_raise_casts: int = 0
+var shield_wave_hits: int = 0
+var shield_wave_dmg_total: float = 0.0
+var shield_guard_breaks: int = 0
 
 ## hero_uptime_pct (matches BossModeTelemetry)
 var _hero_uptime_sec: float = 0.0
@@ -99,6 +107,14 @@ func start_stage(cfg: Dictionary) -> void:
 	wolf_pounce_hits = 0
 	bleed_dmg_total = 0.0
 	wolf_lifesteal_heal = 0.0
+	shield_m1_casts = 0
+	shield_m2_casts = 0
+	shield_m3_casts = 0
+	shield_m2_parried = 0
+	shield_raise_casts = 0
+	shield_wave_hits = 0
+	shield_wave_dmg_total = 0.0
+	shield_guard_breaks = 0
 	_hero_uptime_sec = 0.0
 	_hero_recent_dmg_timer = 0.0
 
@@ -135,6 +151,49 @@ func record_wolf_lifesteal_heal(actual_heal: float) -> void:
 	if not active or actual_heal <= 0.0:
 		return
 	wolf_lifesteal_heal += actual_heal
+
+
+func record_shield_m1_cast() -> void:
+	if not active:
+		return
+	shield_m1_casts += 1
+
+
+func record_shield_m2_cast() -> void:
+	if not active:
+		return
+	shield_m2_casts += 1
+
+
+func record_shield_m3_cast() -> void:
+	if not active:
+		return
+	shield_m3_casts += 1
+
+
+func record_shield_m2_parried() -> void:
+	if not active:
+		return
+	shield_m2_parried += 1
+
+
+func record_shield_raise_cast() -> void:
+	if not active:
+		return
+	shield_raise_casts += 1
+
+
+func record_shield_wave_hit(actual_dmg: float) -> void:
+	if not active:
+		return
+	shield_wave_hits += 1
+	shield_wave_dmg_total += maxf(0.0, actual_dmg)
+
+
+func record_shield_guard_break() -> void:
+	if not active:
+		return
+	shield_guard_breaks += 1
 
 
 func tick(delta: float, hero_within_3m: bool) -> void:
@@ -336,6 +395,14 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,wolf_pounce_hits,%d" % wolf_pounce_hits)
 	f.store_line("result,bleed_dmg_total,%.1f" % bleed_dmg_total)
 	f.store_line("result,wolf_lifesteal_heal,%.1f" % wolf_lifesteal_heal)
+	f.store_line("result,shield_m1_casts,%d" % shield_m1_casts)
+	f.store_line("result,shield_m2_casts,%d" % shield_m2_casts)
+	f.store_line("result,shield_m3_casts,%d" % shield_m3_casts)
+	f.store_line("result,shield_m2_parried,%d" % shield_m2_parried)
+	f.store_line("result,shield_raise_casts,%d" % shield_raise_casts)
+	f.store_line("result,shield_wave_hits,%d" % shield_wave_hits)
+	f.store_line("result,shield_wave_dmg_total,%.1f" % shield_wave_dmg_total)
+	f.store_line("result,shield_guard_breaks,%d" % shield_guard_breaks)
 	f.store_line("")
 
 	f.store_line("[unit_stats]")

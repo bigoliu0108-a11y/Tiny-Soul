@@ -263,7 +263,8 @@ func _run() -> void:
 			if bf.begins_with(base_name):
 				base_path = "/workspace/tinysoul/form_log_sample/baseline/" + bf
 		var pbase: Dictionary = _parse(base_path)
-		_check(str(pbase["order"]) == str(pc["order"]), "案例C %s meta/config/result 欄位清單與改前一致" % base_name)
+		var pc_prefix: Array = (pc["order"] as Array).slice(0, (pbase["order"] as Array).size())
+		_check(str(pbase["order"]) == str(pc_prefix), "案例C %s meta/config/result 既有欄位順序與改前一致" % base_name)
 		_check(str(pbase["sections"]) == str(pc["sections"]) and str(pbase["headers"]) == str(pc["headers"]), "案例C %s 明細表與表頭與改前一致" % base_name)
 		if base_name == "stage4":
 			var k4: Array[String] = []

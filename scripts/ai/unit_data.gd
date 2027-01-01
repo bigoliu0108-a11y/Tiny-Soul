@@ -24,6 +24,7 @@ extends Resource
 @export var prefer_backline: bool = false       # 刺客／騎兵優先切後排
 @export var detect_range_mult: float = 1.0      # 索敵／突襲切入距離倍率（刺客 = 2.0）
 @export var attack_range: float = 1.5
+@export var decision_range: float = 0.0           # 獨立決策距離（>0 時供 MH 情境權重 AI 使用，如 ally_shield = 3.5m）
 @export var basic_attack_cooldown: float = 1.25
 @export var basic_attack_stun_mult: float = 1.0
 @export var is_ranged: bool = false

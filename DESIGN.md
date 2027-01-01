@@ -241,3 +241,14 @@
 - **正式 `.tres` 基準升格**：全 14 種非玩家 AI 單位基礎 `max_hp × 2`（不含主角 `hero` `900` HP），`enemy_wolf` 基礎 `base_damage × 2`（`9.5 → 19.0`，全招與流血皆由 `.tres` 動態倍率自動連動，無寫死舊數值）。
 - **防重複倍率鎖定**：F1／F2 數值調整閥全 15 列預設維持 **`100%`（`1.0`）**，不再疊加 `200%` 滑桿。
 - **首領縮放對齊**：`boss_warden` `2400 → 4800`、`boss_stone_slime` `2600 → 5200`（P1→P2 轉階血線依 `effective_max_hp * 0.5` 自動等比於 `2600` 觸發）。
+
+### 6.6 人類盾兵重做（2027-01-01 `SHIELD-01`）
+- **適用範圍與隔離**：僅重做 `ally_shield`（`enemy_human_shield` 透過陣營反轉自動鏡像對稱）。腐化盾兵 `enemy_shield` 維持舊版 `raise_shield`／`shield_slam` 完全不動。
+- **基準屬性（`ally_shield.tres`）**：`max_hp 1380.0`、`base_damage 15.0`、`move_speed 3.5`、`collision_radius 0.58`、`collision_height 1.9`、`collision_tier 2`、`aoe_dodge_chance 0.1`、`attack_range 1.5`、`decision_range 3.5`。移除舊 `shield_bash`，以獨立時間軸＋獨立 CD 取代舊普攻節奏。
+- **招式與時間軸**：
+  - **Mode 1 `shield_quick_swing`**：`0.85×`（`12.75`）、`stun_mult 0.8`、前方 `120°` 半徑 `1.9m`、可格擋／PARRY；`0.35s` 判定（無霸體）、總長 `1.10s`；VFX 登記 `vfx_shield_swing_fast`（沿用 `vfx_smear_slash_arc_gold_1x4`）。
+  - **Mode 2 `shield_cleave_270`**：三連擊每段 `1.5×`（`22.5`，全中 `67.5`）、`stun_mult 1.0`、`kb 0.8m`、前方 `270°` 半徑 `2.4m`、每段可格擋／PARRY；每段前 `0.18s` 向前墊步最多 `0.5m`（三段合計最多 `1.5m`，鎖定正面 ±30° 最近存活敵人，禁 180° 轉身，撞牆／單位停）；判定點 `2.00 / 2.55 / 3.10s`、總長 `4.60s`（蓄力霸體，含黃環＋末 `0.30s` 高亮閃爍）；任一段被 PARRY 立即取消剩餘連擊，進入 `1.2s` 失衡＋`+20%` 易傷；獨立 CD `6.0s`＋`2.5s` 攻擊共用鎖。
+  - **Mode 3 `shield_heavy_slam`**：發動鎖定前方 `center_offset 1.8m`、`radius 2.4m` 地面紅圈（`vfx_telegraph_circle_red_1x8`）；`4.0×`（`60.0`）、強擊退 `kb 4.5m`、`stun_mult 2.2`、非玩家硬直 `0.50s`、**不可格擋／不可 PARRY**（AI 依 `aoe_dodge_chance` 閃避）；`2.50s` 判定（蓄力霸體）、總長 `4.00s`；獨立 CD `7.0s`＋`2.5s` 共用鎖；硬控中斷不產生判定。
+  - **舉盾 `raise_shield_v2`**：CD `10.0s`（結束／破盾／死亡起算，無共用鎖）、持續 `4.0s`、移速 `0.5×`（`1.75`）、期間禁放 M1～M3、掛載循環護罩 `minion_ally_shield_guard_barrier_loop_1x6`。發動嘲諷前方 `210° / 5.5m` 敵對小兵 `4.0s`（排除 Boss／主角；**WOLF-02 例外**：狼撲擊前搖＋空中免疫嘲諷，落地後吃嘲諷）。正面 `±105°` 直傷 `-80%`、`0%` 暈眩累積、免疫輕擊退（`kb < 2.0m`）；背面 `>105°` 吃滿 `100%`、正常累暈與擊退。DoT／穿透／紅圈技穿透減傷且不蓄能、不計背擊破盾。強擊退（`kb >= 2.0m`）不分角度破盾並擊退；共用背擊累計器（主角 `1.25×`、小兵 `1.0×`）達 `12% max_hp`（`165.6`）破盾，硬控亦破盾。破盾取消盾擊波、清嘲諷、進入 `1.5s` 失衡＋`+25%` 易傷；死亡取消盾擊波並清嘲諷。`t = 4.0s` 自然結束觸發盾擊波（`210° / 4.0m`、`kb 2.5m` 刻意鏡像互破、`stun_mult 1.2`、硬直 `0.35s`、傷害 `clamp(15 + raw*0.5, 15, 90)`、`vfx_shield_bash_impact_1x6`）。
+- **MH 情境權重 AI**：轉向 `360°/s`（閾值 `±25°`、超時 `0.45s`）；舉盾條件統一為「CD 好＋前方 `5.5m / 210°` 敵對小兵 `>= 2`」（無血量條件）；`dist <= 3.5m` 依 A/B/C 區間與 `2.5s` 共用鎖動態抽籤，禁止固定 1→2→3 循環。
+- **CSV v1.1 遙測（`result` 區段）**：新增 `shield_m1_casts`、`shield_m2_casts`、`shield_m3_casts`、`shield_m2_parried`、`shield_raise_casts`、`shield_wave_hits`、`shield_wave_dmg_total`、`shield_guard_breaks`。

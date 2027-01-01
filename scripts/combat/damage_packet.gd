@@ -26,6 +26,7 @@ var source_position: Vector3 = Vector3.ZERO     # 攻擊來源世界座標（無
 var has_source_position: bool = false
 var aoe_id: int = -1                            # GROUND_AOE 唯一識別碼（AI 單次擲骰防抖用）
 var is_boss_aoe: bool = false                   # 僅首領「腐化守將」的 GROUND_AOE 不可反制；一般小兵／特種兵紅圈可反制
+var is_unblockable: bool = false                # SHIELD-01 Mode 3 等不可格擋／不可 PARRY 攻擊
 var causes_hitstun: bool = true                 # 長矛內圈懲罰設為 false
 var hit_style: String = "normal"                # "normal" / "crit" / "weak" / "dot" / "heal"
 var damage_cause: String = ""                   # 死因／來源標籤（boss_melee / leap_crush / boulder_throw / stone_explode / slime_pool / dot / other）
@@ -78,7 +79,7 @@ func get_effective_stun_multiplier() -> float:
 
 ## 僅首領「腐化守將」的 GROUND_AOE 與非直擊持續傷害（地面 DoT / 腐化光環）不可反制；一般小兵與特種兵直擊紅圈開放反制
 func is_counterable() -> bool:
-	if not is_direct_hit:
+	if not is_direct_hit or is_unblockable:
 		return false
 	if attack_type == AttackType.GROUND_AOE:
 		return not is_boss_aoe
