@@ -1491,6 +1491,8 @@ func start_battle(ally_counts: Dictionary = {}, enemy_counts: Dictionary = {}, a
 
 	var spawned_ally: int = _spawn_faction_formation("ally", ally_counts)
 	var spawned_enemy: int = _spawn_faction_formation("enemy", enemy_counts)
+	# SIDE-BIAS-01：隨機打散雙方 AI 單位於場景樹之子節點順序，消除固定由 ally 先 tick／先手結算之順序偏差
+	_shuffle_combat_unit_tree_order()
 	if _formation_telemetry_running():
 		stage_telemetry.record_wave_spawned("ally", "1", spawned_ally)
 		stage_telemetry.record_wave_spawned("enemy", "1", spawned_enemy)
@@ -1625,6 +1627,23 @@ func clear_arena() -> void:
 	GameEvents.battle_cleared.emit()
 	if test_mode == TestMode.MOBA:
 		_emit_moba_status()
+
+
+func _shuffle_combat_unit_tree_order() -> void:
+	if arena_root == null:
+		return
+	var units: Array = []
+	for u in active_allies:
+		if is_instance_valid(u) and u.get_parent() == arena_root:
+			units.append(u)
+	for u in active_enemies:
+		if is_instance_valid(u) and u.get_parent() == arena_root:
+			units.append(u)
+	if units.size() <= 1:
+		return
+	units.shuffle()
+	for u in units:
+		arena_root.move_child(u, arena_root.get_child_count() - 1)
 
 
 func _clear_units_and_fx() -> void:

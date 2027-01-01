@@ -483,7 +483,7 @@ func apply_spd_multiplier(mult: float) -> void:
 
 func _init_skill_cooldowns() -> void:
 	_skill_cooldowns.clear()
-	if data != null and data.faction == "enemy" and not data.is_boss and mob_attack_cd_jitter_max > 0.0:
+	if data != null and not data.is_boss and data.unit_id != "enemy_wolf" and mob_attack_cd_jitter_max > 0.0:
 		_basic_cd_timer = randf_range(0.0, mob_attack_cd_jitter_max)
 	for sk in data.skills.keys():
 		# 刺客突襲開局即就緒以便開戰／遠程施法瞬間切入；其餘技能錯開 0.4s～1.2s
@@ -1427,7 +1427,7 @@ func _tick_auto_engage(_delta: float) -> void:
 			if net_dist <= standoff_dist:
 				var to_t: Vector3 = _dir_to(tgt)
 				var tangent := Vector3(-to_t.z, 0.0, to_t.x) * _ambush_flank_sign
-				var spd: float = _get_effective_move_speed() * (0.72 if data.faction == "ally" else 0.60)
+				var spd: float = _get_effective_move_speed() * 0.66
 				var sep: Vector3 = _compute_swarm_separation_vector()
 				var back_off: Vector3 = (-to_t * (spd * 0.35)) if net_dist < standoff_dist - 0.35 else Vector3.ZERO
 				var wait_vel: Vector3 = tangent * spd + sep + back_off
@@ -1604,7 +1604,7 @@ func _try_attack_or_skill(target: Node3D) -> void:
 	# 2. 基礎普通攻擊（一般 1.0x；腐化狼 2.0x 攻速 / 0.6x 基礎傷害倍率；非首領敵軍附加錯峰）
 	if _basic_cd_timer <= 0.0:
 		var atk_speed: float = status_manager.get_attack_speed_multiplier() if is_instance_valid(status_manager) else 1.0
-		var cd_jitter: float = randf_range(0.0, mob_attack_cd_jitter_max) if (data.faction == "enemy" and not data.is_boss and data.unit_id != "enemy_wolf" and mob_attack_cd_jitter_max > 0.0) else 0.0
+		var cd_jitter: float = randf_range(0.0, mob_attack_cd_jitter_max) if (not data.is_boss and data.unit_id != "enemy_wolf" and mob_attack_cd_jitter_max > 0.0) else 0.0
 		_basic_cd_timer = (data.basic_attack_cooldown + cd_jitter) / maxf(atk_speed, 0.3)
 		if data.is_ranged:
 			var r_mult: float = data.get_skill_float("basic_orb", "mult", 1.0) if data.unit_id == "enemy_mage" else 1.0
@@ -3515,7 +3515,7 @@ func _finish_current_action(apply_recovery_pause: bool = true) -> void:
 	_ambush_target = null
 	_multi_hit_remaining = 0
 	collision_mask = _normal_collision_mask
-	if apply_recovery_pause and had_action and data != null and data.faction == "enemy" and not data.is_boss and data.unit_id != "enemy_wolf" and mob_post_attack_pause > 0.0:
+	if apply_recovery_pause and had_action and data != null and not data.is_boss and data.unit_id != "enemy_wolf" and mob_post_attack_pause > 0.0:
 		_post_attack_pause_timer = maxf(_post_attack_pause_timer, mob_post_attack_pause)
 
 

@@ -561,3 +561,8 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
 - 手把驅動 3-Tab 選單（ui/arena_menu.gd）：由 ESC／Menu／+（menu_toggle）開啟並暫停遊戲，具顯式雙狀態機（NAVIGATE 導覽 ↔ EDIT 編輯）；三分頁為「陣列配置」（頂部模式切換：陣列／週期出兵［含出兵間隔與波數列］／首領［含首領場景與無限耐力／0 CD 作弊開關］＋5 槽讀寫＋兵種微調）、「木樁練習」（含 3.0s 黃閃反擊木樁與被動／作弊開關）、「系統設定」（手把設定檔 AUTO/XBOX/SWITCH、獨立確認鍵位置 AUTO/SOUTH/EAST、時間倍率、返回／離開）。
 - 戰鬥快捷鍵與 UI 清理：F5／D-Pad↑ 觸發 quick_start（中途重開結算 outcome=ABORTED）、F6／D-Pad↓ 長按 600ms（Time.get_ticks_msec()）觸發 quick_clear；BattleUI 移除 Tab 浮動測試面板、單點放置 UI 與波次倒數 UI（保留 ArenaManager 波次程式碼與核心戰鬥 HUD）。
 - 驗收與實體手把清單：tools/check_ui_pad_01.gd 61/61 PASS（模擬 InputEvent 覆蓋導覽/編輯、Xbox↔Switch 與獨立確認鍵覆蓋、5 槽原子存檔與舊→新/未知 key 處理、F5/F6 快捷鍵與 CSV 欄位、木樁純精靈圖黃閃）；實體手把實測步驟見 docs/UI_PAD_TEST_CHECKLIST.md。
+
+【SIDE-BIAS-01 陣營對稱與左右邊偏差修正（2027-01-02）】
+- 根因：原 `ai_unit.gd` 僅對 `faction == "enemy"` 套用開局冷卻錯峰（`0～0.35s`）、每次普攻冷卻錯峰（`0～0.35s`）與收招停頓（`mob_post_attack_pause = 0.32s`），且近戰側翼繞行移速不對稱（`ally 0.72×` vs `enemy 0.60×`），加上 `ArenaManager.start_battle()` 固定先生成 `ally` 導致場景樹先 tick 優勢，造成 5 槍＋2 弓純鏡像 `ally` 5/5 全勝。
+- 修正：上述四項冷卻錯峰／收招停頓／繞行移速（統一 `0.66×`）改為雙陣營非首領（排除 `enemy_wolf`）完全對稱，並於 `ArenaManager.start_battle()` 開戰後隨機打散雙方 AI 單位於 `arena_root` 的子節點順序（`_shuffle_combat_unit_tree_order`）。
+- 驗證：5 槍＋2 弓純鏡像常規 20 場 `ally 11 / enemy 9`、換邊對稱 20 場 `ally 10 / enemy 10`（合計 40 場 `21 vs 19`，52.5% vs 47.5%）。
