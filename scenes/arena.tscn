@@ -113,6 +113,7 @@ collision_mask = 0
 shape = SubResource("BoxShape3D_wall_ew")
 
 [node name="ArenaBorderLines" type="Node3D" parent="."]
+visible = false
 
 [node name="BorderNorth" type="MeshInstance3D" parent="ArenaBorderLines"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.02, -20)
