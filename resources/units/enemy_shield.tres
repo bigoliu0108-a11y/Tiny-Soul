@@ -9,6 +9,7 @@ display_name = "腐化盾兵"
 faction = "enemy"
 formation_row = "front"
 is_boss = false
+is_tank = true
 max_hp = 1440.0
 base_damage = 16.0
 move_speed = 3.5

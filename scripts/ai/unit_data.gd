@@ -7,6 +7,7 @@ extends Resource
 @export var faction: String = "ally"            # "ally" / "enemy"
 @export var formation_row: String = "front"     # "front" / "mid" / "back"
 @export var is_boss: bool = false
+@export var is_tank: bool = false
 
 ## 基礎屬性（對齊企劃書 4.1 / 6.1 節換算數值）
 @export var max_hp: float = 120.0

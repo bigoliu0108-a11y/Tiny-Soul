@@ -127,6 +127,9 @@ var _late_parry_damage_refund: float = 0.0
 var _late_parry_attacker: Variant = null
 var _input_buffer: Dictionary = {}              # Unscaled 輸入緩衝表：action_name -> remaining real sec
 var rts_cmd_anim_timer: float = 0.0             # RTS 指令短播動畫計時（真實時間）
+var _corrupt_dot_vfx_sprite: Sprite3D = null
+var _corrupt_dot_vfx_stacks: int = 0
+var _corrupt_dot_vfx_elapsed: float = 0.0
 
 var knockback_timer: float = 0.0
 var knockback_initial_speed: float = 0.0
@@ -315,6 +318,7 @@ func _process(delta: float) -> void:
 			_late_parry_attacker = null
 	if hurt_flash_timer > 0.0:
 		hurt_flash_timer = maxf(0.0, hurt_flash_timer - real_dt)
+	_update_hero_corrupt_dot_vfx(delta)
 	if rts_cmd_anim_timer > 0.0:
 		rts_cmd_anim_timer = maxf(0.0, rts_cmd_anim_timer - real_dt)
 	_tick_unscaled_input_buffer(real_dt)
@@ -1667,6 +1671,8 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 			ArenaManager.stage_telemetry.record_bleed_damage(effective_dot)
 		if status_id == "corrupt_aura_dot":
 			ArenaManager.stage_telemetry.record_corrupt_shield_aura_damage(effective_dot)
+		if status_id == "corrupt_dot":
+			ArenaManager.stage_telemetry.record_mage_dot_damage(effective_dot, false)
 	GameEvents.hero_hp_changed.emit(current_hp, max_hp)
 	if current_hp <= 0.0:
 		_die()
@@ -1682,3 +1688,41 @@ func _on_battle_reset_requested(_enemy_total: int) -> void:
 
 func _on_battle_cleared() -> void:
 	reset_for_battle()
+
+
+func _update_hero_corrupt_dot_vfx(delta: float) -> void:
+	var stacks: int = 0
+	if current_state != HeroState.DEAD and is_instance_valid(status_manager) and status_manager.has_method("get_corrupt_dot_stack_count"):
+		stacks = int(status_manager.call("get_corrupt_dot_stack_count"))
+	if stacks <= 0:
+		if _corrupt_dot_vfx_sprite != null and is_instance_valid(_corrupt_dot_vfx_sprite):
+			_corrupt_dot_vfx_sprite.visible = false
+		_corrupt_dot_vfx_stacks = 0
+		return
+	if _corrupt_dot_vfx_sprite == null or not is_instance_valid(_corrupt_dot_vfx_sprite):
+		var sp := Sprite3D.new()
+		sp.name = "HeroCorruptDotVfx"
+		sp.hframes = 8
+		sp.vframes = 1
+		sp.frame = 0
+		sp.pixel_size = 0.0115
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.shaded = false
+		sp.transparent = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = 48
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.position = Vector3(0.0, 1.35, 0.0)
+		add_child(sp)
+		_corrupt_dot_vfx_sprite = sp
+		_corrupt_dot_vfx_stacks = 0
+	var target_stack: int = 2 if stacks >= 2 else 1
+	if _corrupt_dot_vfx_stacks != target_stack:
+		var path: String = "res://assets/vfx/specials/vfx_corrupt_dot_stack2_1x8.png" if target_stack >= 2 else "res://assets/vfx/specials/vfx_corrupt_dot_stack1_1x8.png"
+		var tex: Texture2D = load(path) as Texture2D
+		if tex != null:
+			_corrupt_dot_vfx_sprite.texture = tex
+		_corrupt_dot_vfx_stacks = target_stack
+	_corrupt_dot_vfx_sprite.visible = true
+	_corrupt_dot_vfx_elapsed += delta
+	_corrupt_dot_vfx_sprite.frame = int(_corrupt_dot_vfx_elapsed * 10.0) % 8

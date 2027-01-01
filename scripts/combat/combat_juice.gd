@@ -139,6 +139,22 @@ const ATTACK_FRAME_TABLE: Dictionary = {
 		"hold_frame": 1, "hold_sec": 0.40, "hit_frame": 2, "active_frames": [2, 3],
 		"snap_speed": 1.50, "vfx_type": "whip", "counterable": true,
 	},
+	"enemy_mage__skill_corrupt_bolt": {
+		"hold_frame": 4, "hold_sec": 0.05, "hit_frame": 5, "active_frames": [5],
+		"snap_speed": 1.00, "vfx_type": "none", "counterable": true,
+	},
+	"enemy_mage__skill_corrupt_burst_charge": {
+		"hold_frame": 6, "hold_sec": 1.50, "hit_frame": 9, "active_frames": [9],
+		"snap_speed": 1.00, "vfx_type": "none", "counterable": false,
+	},
+	"enemy_mage__skill_corrupt_blink": {
+		"hold_frame": 2, "hold_sec": 0.13, "hit_frame": 3, "active_frames": [3],
+		"snap_speed": 1.00, "vfx_type": "none", "counterable": false,
+	},
+	"enemy_mage__skill_corrupt_mire": {
+		"hold_frame": 4, "hold_sec": 0.13, "hit_frame": 6, "active_frames": [6],
+		"snap_speed": 1.00, "vfx_type": "none", "counterable": false,
+	},
 	"enemy_mage__skill_empower": {
 		"hold_frame": 1, "hold_sec": 0.34, "hit_frame": 2, "active_frames": [2, 3, 4],
 		"snap_speed": 1.40, "vfx_type": "none", "counterable": false,

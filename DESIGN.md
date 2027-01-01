@@ -265,3 +265,14 @@
 - **被動光環 `corrupt_aura`**：半徑 `3.0m`、`0.5s` 跳、常駐（破盾失衡期照跳）、純 Sprite3D `vfx_corrupt_aura_ground_loop_1x6`。走 `StatusManager`：`base_dps = clamp(target.max_hp × 0.015, 4.0, 12.0)`、`final_dps = base_dps × (1 + stacks × 0.10)`（滿 5 層上限 `18.0 DPS`、每跳 `9.0`；層數僅加光環）。多隻腐化盾兵 DoT 與 `-15%` 緩速（離圈 `0.5s` 消退，主角吃、Boss 免疫）皆不疊加取最強。
 - **MH AI**：`dist > 5.0m` 追擊；`3.5 < dist <= 5.0` 優先 `shield_slam`，次選 `raise_shield`（`360° / 5.5m` 敵對小兵 `>=2`），否則追擊；`dist <= 3.5m` 權重同 A/B/C 三區（舉盾權重 `35`，共用鎖排除 M2/M3/衝鋒）。
 - **CSV v1.1 遙測（`result` 區段）**：新增 `corrupt_shield_m1_casts`、`corrupt_shield_m2_casts`、`corrupt_shield_m3_casts`、`corrupt_shield_raise_casts`、`corrupt_shield_guard_breaks`、`corrupt_shield_slam_casts`、`corrupt_shield_slam_wave_hits`、`corrupt_shield_aura_dmg_total`（與人類盾兵 `shield_*` 嚴格分流）。
+
+### MAGE-01：腐化術士（`enemy_mage`）重做
+- **坦克標記（`UnitData.is_tank`）**：預設 `false`，僅 `ally_shield`（含陣營反轉 `enemy_human_shield`）與 `enemy_shield` 為 `true`。主角不算坦且不受 F1 HP 滑桿影響（固定以 `base_max_hp = 900` 吃非坦 4%：1 層 `25.2 DPS`、2 層 `36.0 DPS`）；首領一律吃非坦比率。
+- **基準屬性（`enemy_mage.tres`）**：`max_hp 300`、`base_damage 16.5`、`move_speed 3.5`、`collision_radius 0.35`、`collision_height 1.5`、`collision_tier 2`、`aoe_dodge_chance 0.0`、`can_evade_or_kite false`、`is_ranged true`、`formation_row "back"`、`attack_range 8.5`、`basic_attack_cooldown 1.55`、`basic_attack_stun_mult 1.0`。零友傷；移除 `corrupt_empower` 與 `basic_orb`。
+- **技能組**：
+  - **`corrupt_bolt`**：`0.35× = 5.775`、可格擋、彈速 `20`、射程 `10`、前搖 `0.30s`、總長 `1.55s`。只處理第 1 層 DoT（<1 層補至 1 層；否則只刷新第 1 層為 `4.0s`，絕不刷新第 2 層）。
+  - **`corrupt_burst`**：`0.55× = 9.075`、暈 `1.0`、**不可格擋**、半徑 `2.4m` 鎖定中心、紅圈 `2.00s` 前搖帶小霸體、`t=2.00s` 瞬間判定並生成紫柱 VFX、總長 `3.50s`、CD `6.5s`。硬控打斷或死亡立即清紅圈且仍進 `6.5s` CD。命中疊加 1 層 DoT（最高 2 層，滿層刷新剩餘最短層）。
+  - **`corrupt_blink`**：CD `11.0s`、距離 `5.0m`、`0.20s` 紫霧前搖。最近威脅 `≤3.0m` 時觸發；先算安全點（遠離威脅重心，依序試 `0° / ±45° / ±90°`，可走邊界內縮 `0.35m`，落點離所有敵人 `≥3.0m`），無安全點則不起手不吃 CD；僅前搖被打斷才吃 CD；`corrupt_burst` 前搖中不可 blink。
+  - **`corrupt_mire`**：CD `10.0s`、前搖 `0.40s`、射程 `8.5m`、半徑 `2.8m`、持續 `4.0s`。AI 小兵 `-40%` 移速且封鎖新起位移技（人類盾 M2、騎兵衝鋒、狼撲、腐化盾 `shield_slam`）；主角 `-20%` 且可翻滾脫離；首領免疫。緩速取最強來源不疊加。
+  - **`corrupt_dot`**：最多 2 層各自 `4.0s` 計時、每 `0.5s` 跳傷且相位不重置；`full_dps = min(max_hp × (0.06 坦 / 0.04 其他), 90)`，1 層 `70%`（上限 `63`）、2 層 `100%`（上限 `90`）。層數按陣營共用、傷害歸最後刷新術士、施法者死後持續、目標死亡清層；走 `StatusManager` / `_on_dot_tick`（護盾先吸收、遵守 `battle_frenzy` 1HP 鎖）。
+- **AI 與遙測**：射程內有坦優先打坦，否則打最近；優先序 `blink > mire（群聚 ≥2 或坦不在泥沼）> burst（群聚 ≥2、坦或被緩速目標）> bolt`，沿用既有不規則停頓。CSV v1.1 新增 `mage_bolt_casts`、`mage_burst_casts`、`mage_blink_casts`、`mage_mire_casts`、`mage_dot_dmg_total`、`mage_dot_tank_dmg`。

@@ -23,7 +23,7 @@ const STONE_EXPLODE_DOT_PCT_PER_TICK: float = 0.005  # 每層 -1% Max HP / s => 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
 	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "bleed", "armor_break",
-	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "slime_snare",
+	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "corrupt_dot", "corrupt_mire", "slime_snare",
 	"stone_explode_dot", "freeze", "stun", "time_stasis"
 ]
 
@@ -45,6 +45,7 @@ const DEFAULT_SPECS: Dictionary = {
 	"slow_40":            {"duration": 2.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"corrupt_aura_dot":   {"duration": 0.65, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
 	"corrupt_aura_slow":  {"duration": 0.50, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"corrupt_mire":       {"duration": 0.25, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slime_snare":        {"duration": 1.2,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"stun":               {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
@@ -83,6 +84,9 @@ var independent_stacks: Dictionary = {
 var _bleed_stacks: Array[Dictionary] = []
 var _bleed_current_applier: Dictionary = {"from_hero": false, "side": "enemy", "unit_id": "enemy_wolf", "applier_node": null}
 
+## MAGE-01 腐化 DoT（上限 2 層、各自 4.0s 計時、按陣營共用、跳傷相位不重置）
+var _corrupt_dot_pools: Dictionary = {}
+
 ## 冰控 8.0s 遞減追蹤
 var ice_dr_count: int = 0
 var ice_dr_timer: float = 0.0
@@ -107,6 +111,7 @@ func _process(delta: float) -> void:
 
 	# 獨立計時 5 層狀態（破石 HoT / 爆石 DoT）即使 active_statuses 為空亦須正常倒數與 0.5s 結算
 	_tick_independent_stacks(delta)
+	_tick_corrupt_dot(delta)
 
 	if active_statuses.is_empty():
 		_tick_accumulator = 0.0
@@ -218,6 +223,9 @@ func remove_status(status_id: String) -> void:
 
 func clear_all() -> void:
 	var ids: Array = active_statuses.keys()
+	if not _corrupt_dot_pools.is_empty():
+		ids.append("corrupt_dot")
+	_corrupt_dot_pools.clear()
 	active_statuses.clear()
 	for k in independent_stacks.keys():
 		(independent_stacks[k] as Array).clear()
@@ -420,6 +428,8 @@ func refresh_existing_status(status_id: String, min_duration: float = -1.0) -> b
 
 
 func has_status(status_id: String) -> bool:
+	if status_id == "corrupt_dot":
+		return get_corrupt_dot_stack_count() > 0
 	return active_statuses.has(status_id)
 
 
@@ -513,6 +523,10 @@ func get_move_speed_multiplier() -> float:
 	if active_statuses.has("corrupt_aura_slow"):
 		var ca_scale: float = clampf(float(active_statuses["corrupt_aura_slow"].get("intensity", 1.0)), 0.1, 1.0)
 		slow_mult = minf(slow_mult, 1.0 - 0.15 * ca_scale)
+	# MAGE-01：腐化泥沼緩速（AI -40% / 主角 -20%），取最強來源不疊加
+	if active_statuses.has("corrupt_mire"):
+		var mire_slow: float = clampf(float(active_statuses["corrupt_mire"].get("intensity", 0.40)), 0.05, 0.90)
+		slow_mult = minf(slow_mult, 1.0 - mire_slow)
 	var mult: float = slow_mult
 	if active_statuses.has("haste"):
 		mult *= 1.25
@@ -561,6 +575,217 @@ func apply_corrupt_aura_dot(
 	set_status_applier("corrupt_aura_dot", false, applier_faction, applier_unit_id)
 	status_applied.emit("corrupt_aura_dot", dur)
 	return true
+
+
+
+
+## MAGE-01：解析目標是否為坦克與基準 Max HP（主角不算坦且不受 F1 血量滑桿影響；Boss 吃非坦比率）
+func _resolve_corrupt_dot_ref() -> Dictionary:
+	var p: Node = get_parent()
+	if p == null or not is_instance_valid(p):
+		return {"max_hp": 100.0, "is_tank": false}
+	var ud: Variant = p.get("data")
+	if ud is UnitData:
+		var udata: UnitData = ud as UnitData
+		var is_t: bool = (not udata.is_boss) and bool(udata.is_tank)
+		var eff: Variant = p.get("effective_max_hp")
+		var ref_hp: float = float(eff) if (eff != null and float(eff) > 0.0) else float(udata.max_hp)
+		return {"max_hp": maxf(1.0, ref_hp), "is_tank": is_t}
+	# 主角（HeroController）：不算坦，且以 base_max_hp（900）為準，不受 F1 HP 滑桿影響
+	var base_hp_v: Variant = p.get("base_max_hp")
+	if base_hp_v != null and float(base_hp_v) > 0.0:
+		return {"max_hp": float(base_hp_v), "is_tank": false}
+	return {"max_hp": _resolve_owner_max_hp(), "is_tank": false}
+
+
+## MAGE-01：計算腐化 DoT 每秒傷害（full_dps = min(max_hp * (0.06 坦 / 0.04 其他), 90)，1 層 70%、2 層 100%）
+func compute_corrupt_dot_dps(stacks: int) -> float:
+	if stacks <= 0:
+		return 0.0
+	var info: Dictionary = _resolve_corrupt_dot_ref()
+	var ref_hp: float = float(info.get("max_hp", 100.0))
+	var is_t: bool = bool(info.get("is_tank", false))
+	var ratio: float = 0.06 if is_t else 0.04
+	var full_dps: float = minf(ref_hp * ratio, 90.0)
+	if stacks == 1:
+		return minf(full_dps * 0.70, 63.0)
+	return full_dps
+
+
+## MAGE-01 corrupt_bolt：只處理第 1 層（<1 層補到 1 層；否則只刷新第 1 層為 4.0s，絕不刷新第 2 層，不重置跳傷相位）
+func apply_corrupt_dot_bolt(
+	applier_faction: String,
+	applier_unit_id: String,
+	applier_node: Variant = null,
+	target_invincible: bool = false,
+	duration: float = 4.0
+) -> int:
+	if target_invincible:
+		return get_corrupt_dot_stack_count(applier_faction)
+	var dur: float = maxf(0.1, duration)
+	var key: String = applier_faction if not applier_faction.is_empty() else "enemy"
+	var was_empty: bool = not _corrupt_dot_pools.has(key)
+	if was_empty:
+		_corrupt_dot_pools[key] = {
+			"stacks": [dur],
+			"tick_acc": 0.0,
+			"applier_faction": key,
+			"applier_unit_id": applier_unit_id,
+			"applier_node": applier_node,
+		}
+		set_status_applier("corrupt_dot", false, key, applier_unit_id)
+		status_applied.emit("corrupt_dot", dur)
+		statuses_changed.emit()
+		return 1
+	var pool: Dictionary = _corrupt_dot_pools[key]
+	var arr: Array = pool["stacks"] as Array
+	if arr.is_empty():
+		arr.append(dur)
+		pool["tick_acc"] = 0.0
+	else:
+		# 僅刷新第 1 層（index 0），絕不碰第 2 層（index 1），亦不重置 tick_acc
+		arr[0] = dur
+	pool["applier_unit_id"] = applier_unit_id
+	pool["applier_node"] = applier_node
+	set_status_applier("corrupt_dot", false, key, applier_unit_id)
+	statuses_changed.emit()
+	return arr.size()
+
+
+## MAGE-01 corrupt_burst：疊加 1 層 DoT（上限 2 層；滿 2 層時刷新剩餘最短的那層，不重置跳傷相位）
+func apply_corrupt_dot_burst(
+	applier_faction: String,
+	applier_unit_id: String,
+	applier_node: Variant = null,
+	target_invincible: bool = false,
+	duration: float = 4.0
+) -> int:
+	if target_invincible:
+		return get_corrupt_dot_stack_count(applier_faction)
+	var dur: float = maxf(0.1, duration)
+	var key: String = applier_faction if not applier_faction.is_empty() else "enemy"
+	if not _corrupt_dot_pools.has(key):
+		_corrupt_dot_pools[key] = {
+			"stacks": [dur],
+			"tick_acc": 0.0,
+			"applier_faction": key,
+			"applier_unit_id": applier_unit_id,
+			"applier_node": applier_node,
+		}
+		set_status_applier("corrupt_dot", false, key, applier_unit_id)
+		status_applied.emit("corrupt_dot", dur)
+		statuses_changed.emit()
+		return 1
+	var pool: Dictionary = _corrupt_dot_pools[key]
+	var arr: Array = pool["stacks"] as Array
+	if arr.size() < 2:
+		arr.append(dur)
+	else:
+		var min_idx: int = 0 if float(arr[0]) <= float(arr[1]) else 1
+		arr[min_idx] = dur
+	pool["applier_unit_id"] = applier_unit_id
+	pool["applier_node"] = applier_node
+	set_status_applier("corrupt_dot", false, key, applier_unit_id)
+	statuses_changed.emit()
+	return arr.size()
+
+
+func get_corrupt_dot_stack_count(faction_filter: String = "") -> int:
+	if not faction_filter.is_empty():
+		if not _corrupt_dot_pools.has(faction_filter):
+			return 0
+		var pool: Dictionary = _corrupt_dot_pools[faction_filter]
+		return (pool["stacks"] as Array).size()
+	var total: int = 0
+	for k in _corrupt_dot_pools.keys():
+		var pool: Dictionary = _corrupt_dot_pools[k]
+		total = maxi(total, (pool["stacks"] as Array).size())
+	return total
+
+
+func get_corrupt_dot_timers(faction_filter: String = "") -> Array[float]:
+	var out: Array[float] = []
+	var key: String = faction_filter
+	if key.is_empty():
+		for k in _corrupt_dot_pools.keys():
+			key = str(k)
+			break
+	if key.is_empty() or not _corrupt_dot_pools.has(key):
+		return out
+	var pool: Dictionary = _corrupt_dot_pools[key]
+	for t in (pool["stacks"] as Array):
+		out.append(float(t))
+	return out
+
+
+func get_corrupt_dot_tick_acc(faction_filter: String = "") -> float:
+	var key: String = faction_filter
+	if key.is_empty():
+		for k in _corrupt_dot_pools.keys():
+			key = str(k)
+			break
+	if key.is_empty() or not _corrupt_dot_pools.has(key):
+		return 0.0
+	return float((_corrupt_dot_pools[key] as Dictionary).get("tick_acc", 0.0))
+
+
+func _tick_corrupt_dot(delta: float) -> void:
+	if _corrupt_dot_pools.is_empty():
+		return
+	var expired_keys: Array[String] = []
+	var changed: bool = false
+	for k in _corrupt_dot_pools.keys():
+		var pool: Dictionary = _corrupt_dot_pools[k]
+		var arr: Array = pool["stacks"] as Array
+		if arr.is_empty():
+			expired_keys.append(str(k))
+			continue
+		var acc: float = float(pool.get("tick_acc", 0.0)) + delta
+		while acc >= TICK_INTERVAL:
+			acc -= TICK_INTERVAL
+			var st_cnt: int = arr.size()
+			if st_cnt > 0:
+				var tick_dmg: float = compute_corrupt_dot_dps(st_cnt) * TICK_INTERVAL
+				if tick_dmg > 0.0:
+					# 施法者死後 DoT 仍持續，透過 is_instance_valid 安全處理歸屬
+					var a_node: Variant = pool.get("applier_node", null)
+					if a_node != null and not is_instance_valid(a_node):
+						pool["applier_node"] = null
+					set_status_applier("corrupt_dot", false, str(pool.get("applier_faction", k)), str(pool.get("applier_unit_id", "enemy_mage")))
+					dot_tick.emit("corrupt_dot", tick_dmg)
+		pool["tick_acc"] = acc
+		# 遞減各層計時；過期移除（若 slot 0 過期則 slot 1 自動遞補成第 1 層）
+		var i: int = arr.size() - 1
+		while i >= 0:
+			var rem: float = float(arr[i]) - delta
+			if rem <= 0.0:
+				arr.remove_at(i)
+				changed = true
+			else:
+				arr[i] = rem
+			i -= 1
+		if arr.is_empty():
+			expired_keys.append(str(k))
+	for ek in expired_keys:
+		_corrupt_dot_pools.erase(ek)
+		changed = true
+	if changed:
+		if _corrupt_dot_pools.is_empty():
+			status_removed.emit("corrupt_dot")
+		statuses_changed.emit()
+
+
+## MAGE-01 腐化泥沼：AI -40% 緩速且封鎖新起位移技；主角 -20% 且可翻滾；Boss 免疫
+func apply_corrupt_mire(duration: float = 0.25, is_hero: bool = false, is_boss: bool = false, target_invincible: bool = false) -> bool:
+	if is_boss or target_invincible:
+		return false
+	var slow_val: float = 0.20 if is_hero else 0.40
+	return apply_status("corrupt_mire", maxf(0.15, duration), 0.0, slow_val, target_invincible)
+
+
+## MAGE-01：查詢是否被泥沼封鎖「新起」位移技（僅鎖定新起手，不中斷進行中）
+func is_movement_skill_locked() -> bool:
+	return active_statuses.has("corrupt_mire")
 
 
 ## 白絲黏液池壓制閃避（供 HeroController.try_dodge 查詢）

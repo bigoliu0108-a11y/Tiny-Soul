@@ -20,6 +20,10 @@ var statuses_to_apply: Array[Dictionary] = []
 var impact_pool_spec: Dictionary = {}
 var impact_vfx_path: String = ""
 var impact_vfx_frames: int = 4
+var impact_vfx_fps: float = 18.0
+var apply_corrupt_bolt_dot: bool = false
+var corrupt_bolt_dot_duration: float = 4.0
+var applier_unit_id: String = ""
 
 const MAX_PROJECTILE_POOL: int = 48
 static var _pool: Array[AiProjectile] = []
@@ -64,6 +68,10 @@ static func _acquire(parent: Node) -> AiProjectile:
 	proj.impact_pool_spec.clear()
 	proj.impact_vfx_path = ""
 	proj.impact_vfx_frames = 4
+	proj.impact_vfx_fps = 18.0
+	proj.apply_corrupt_bolt_dot = false
+	proj.corrupt_bolt_dot_duration = 4.0
+	proj.applier_unit_id = ""
 	proj._traveled = 0.0
 	proj._hit_targets.clear()
 	proj._anim_elapsed = 0.0
@@ -86,6 +94,8 @@ func _recycle() -> void:
 	_hit_targets.clear()
 	statuses_to_apply.clear()
 	impact_pool_spec.clear()
+	apply_corrupt_bolt_dot = false
+	applier_unit_id = ""
 	if get_parent() != null:
 		get_parent().remove_child(self)
 	if _pool.size() < MAX_PROJECTILE_POOL:
@@ -146,6 +156,46 @@ static func spawn_magic_orb(
 		proj.impact_vfx_path = "res://assets/vfx/gapfill/minion_enemy_plant_orb_impact_1x4.png"
 		proj.impact_vfx_frames = 4
 		proj._build_sprite_proj("res://assets/vfx/gapfill/vfx_proj_corrupt_orb_1x4.png", 4, 14.0, 0.0085, Color.WHITE)
+	return proj
+
+
+
+
+## MAGE-01 腐化術士 corrupt_bolt：可格擋、彈速 20、射程 10、命中補/刷新第 1 層 DoT（絕不碰第 2 層）
+static func spawn_corrupt_bolt(
+	parent: Node,
+	start_pos: Vector3,
+	dir: Vector3,
+	p_attacker: Variant,
+	p_faction: String,
+	p_damage: float,
+	p_stun_mult: float = 1.0,
+	p_speed: float = 20.0,
+	p_max_range: float = 10.0,
+	p_dot_duration: float = 4.0
+) -> AiProjectile:
+	var proj: AiProjectile = _acquire(parent)
+	proj.attacker = p_attacker
+	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
+	proj.source_faction = p_faction
+	var flat_dir := Vector3(dir.x, 0.0, dir.z)
+	proj.direction = flat_dir.normalized() if flat_dir.length_squared() > 0.0001 else Vector3.LEFT
+	proj.speed = p_speed
+	proj.max_range = p_max_range
+	proj.damage = p_damage
+	proj.stun_multiplier = p_stun_mult
+	proj.apply_corrupt_bolt_dot = true
+	proj.corrupt_bolt_dot_duration = p_dot_duration
+	proj.applier_unit_id = "enemy_mage"
+	if p_attacker != null and is_instance_valid(p_attacker):
+		var ud: Variant = p_attacker.get("data")
+		if ud is UnitData:
+			proj.applier_unit_id = (ud as UnitData).unit_id
+	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
+	proj.impact_vfx_path = "res://assets/vfx/specials/vfx_corrupt_bolt_hit_1x8.png"
+	proj.impact_vfx_frames = 8
+	proj.impact_vfx_fps = 30.0
+	proj._build_sprite_proj("res://assets/vfx/specials/vfx_corrupt_bolt_fly_1x8.png", 8, 20.0, 0.0085, Color.WHITE)
 	return proj
 
 
@@ -346,10 +396,16 @@ func _physics_process(delta: float) -> void:
 			if attacker_tier > 0:
 				pkt.attacker_tier = attacker_tier
 			pkt.statuses_to_apply = statuses_to_apply.duplicate(true)
+			var dealt_dmg: float = 0.0
 			if t3.has_method("receive_damage"):
-				t3.call("receive_damage", pkt)
+				dealt_dmg = float(t3.call("receive_damage", pkt))
+			if apply_corrupt_bolt_dot and dealt_dmg > 0.0:
+				var sm: Variant = t3.get("status_manager")
+				if sm != null and is_instance_valid(sm) and sm.has_method("apply_corrupt_dot_bolt"):
+					var t_inv: bool = (t3.get("invincible_timer") != null and float(t3.get("invincible_timer")) > 0.0) or (t3.get("realtime_invincible_timer") != null and float(t3.get("realtime_invincible_timer")) > 0.0)
+					sm.call("apply_corrupt_dot_bolt", source_faction, applier_unit_id, attacker if is_instance_valid(attacker) else null, t_inv, corrupt_bolt_dot_duration)
 			if not impact_vfx_path.is_empty():
-				CombatJuice.spawn_sprite_vfx(impact_vfx_path, t3.global_position + Vector3(0.0, 0.9, 0.0), impact_vfx_frames, 18.0, 0.0090, direction, get_parent())
+				CombatJuice.spawn_sprite_vfx(impact_vfx_path, t3.global_position + Vector3(0.0, 0.9, 0.0), impact_vfx_frames, impact_vfx_fps, 0.0090, direction, get_parent())
 			if not impact_pool_spec.is_empty():
 				_spawn_impact_pool(t3.global_position)
 			_recycle()

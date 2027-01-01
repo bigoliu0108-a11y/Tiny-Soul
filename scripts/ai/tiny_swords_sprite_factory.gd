@@ -325,6 +325,18 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 			var sk_path: String = "%s/%s.png" % [base, sk]
 			if ResourceLoader.exists(sk_path):
 				_add_strip(sf, StringName(sk), sk_path, 6, 11.0, sk == "skill_beam_cast")
+
+		# MAGE-01：腐化術士專屬 512x320 新序列幀（依 preview.png 標題 fps 與格數註冊）
+		if resolved == "enemy_mage":
+			var mage_specs: Array = [
+				[&"skill_corrupt_bolt", "%s/skill_corrupt_bolt_1x10.png" % base, 10, 16.0, false],
+				[&"skill_corrupt_burst_charge", "%s/skill_corrupt_burst_charge_1x14.png" % base, 14, 12.0, false],
+				[&"skill_corrupt_blink", "%s/skill_corrupt_blink_1x8.png" % base, 8, 30.0, false],
+				[&"skill_corrupt_mire", "%s/skill_corrupt_mire_1x10.png" % base, 10, 15.0, false],
+			]
+			for ms in mage_specs:
+				if ResourceLoader.exists(str(ms[1])):
+					_add_strip(sf, ms[0] as StringName, str(ms[1]), int(ms[2]), float(ms[3]), bool(ms[4]))
 		_cache[resolved] = sf
 		return sf
 

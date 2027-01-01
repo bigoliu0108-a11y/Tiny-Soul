@@ -62,6 +62,12 @@ var corrupt_shield_guard_breaks: int = 0
 var corrupt_shield_slam_casts: int = 0
 var corrupt_shield_slam_wave_hits: int = 0
 var corrupt_shield_aura_dmg_total: float = 0.0
+var mage_bolt_casts: int = 0
+var mage_burst_casts: int = 0
+var mage_blink_casts: int = 0
+var mage_mire_casts: int = 0
+var mage_dot_dmg_total: float = 0.0
+var mage_dot_tank_dmg: float = 0.0
 
 ## hero_uptime_pct (matches BossModeTelemetry)
 var _hero_uptime_sec: float = 0.0
@@ -131,6 +137,12 @@ func start_stage(cfg: Dictionary) -> void:
 	corrupt_shield_slam_casts = 0
 	corrupt_shield_slam_wave_hits = 0
 	corrupt_shield_aura_dmg_total = 0.0
+	mage_bolt_casts = 0
+	mage_burst_casts = 0
+	mage_blink_casts = 0
+	mage_mire_casts = 0
+	mage_dot_dmg_total = 0.0
+	mage_dot_tank_dmg = 0.0
 	_hero_uptime_sec = 0.0
 	_hero_recent_dmg_timer = 0.0
 
@@ -252,6 +264,33 @@ func record_corrupt_shield_slam_wave_hit() -> void:
 	if not active:
 		return
 	corrupt_shield_slam_wave_hits += 1
+
+
+func record_mage_bolt_cast() -> void:
+	if active:
+		mage_bolt_casts += 1
+
+
+func record_mage_burst_cast() -> void:
+	if active:
+		mage_burst_casts += 1
+
+
+func record_mage_blink_cast() -> void:
+	if active:
+		mage_blink_casts += 1
+
+
+func record_mage_mire_cast() -> void:
+	if active:
+		mage_mire_casts += 1
+
+
+func record_mage_dot_damage(amount: float, target_is_tank: bool = false) -> void:
+	if active and amount > 0.0:
+		mage_dot_dmg_total += amount
+		if target_is_tank:
+			mage_dot_tank_dmg += amount
 
 
 func record_corrupt_shield_aura_damage(actual_dmg: float) -> void:
@@ -475,6 +514,12 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,corrupt_shield_slam_casts,%d" % corrupt_shield_slam_casts)
 	f.store_line("result,corrupt_shield_slam_wave_hits,%d" % corrupt_shield_slam_wave_hits)
 	f.store_line("result,corrupt_shield_aura_dmg_total,%.1f" % corrupt_shield_aura_dmg_total)
+	f.store_line("result,mage_bolt_casts,%d" % mage_bolt_casts)
+	f.store_line("result,mage_burst_casts,%d" % mage_burst_casts)
+	f.store_line("result,mage_blink_casts,%d" % mage_blink_casts)
+	f.store_line("result,mage_mire_casts,%d" % mage_mire_casts)
+	f.store_line("result,mage_dot_dmg_total,%.1f" % mage_dot_dmg_total)
+	f.store_line("result,mage_dot_tank_dmg,%.1f" % mage_dot_tank_dmg)
 	f.store_line("")
 
 	f.store_line("[unit_stats]")

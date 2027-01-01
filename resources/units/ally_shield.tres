@@ -9,6 +9,7 @@ display_name = "盾兵"
 faction = "ally"
 formation_row = "front"
 is_boss = false
+is_tank = true
 max_hp = 1380.0
 base_damage = 15.0
 move_speed = 3.5

@@ -92,6 +92,18 @@ var _basic_cd_timer: float = 0.0
 var _post_attack_pause_timer: float = 0.0
 var _skill_cooldowns: Dictionary = {}
 
+## MAGE-01 腐化術士狀態
+var _mage_burst_center: Vector3 = Vector3.ZERO
+var _mage_burst_aoe_id: int = 0
+var _mage_burst_telegraph_sprite: Sprite3D = null
+var _mage_blink_dest: Vector3 = Vector3.ZERO
+var _mage_mire_center: Vector3 = Vector3.ZERO
+var _mage_mire_recover_timer: float = 0.0
+var _mage_v2_last_burst_hit_time: float = -1.0
+var _corrupt_dot_vfx_sprite: Sprite3D = null
+var _corrupt_dot_vfx_stacks: int = 0
+var _corrupt_dot_vfx_elapsed: float = 0.0
+
 ## 動作前搖／衝刺／特殊狀態
 var _active_action_name: String = ""
 var _action_timer: float = 0.0
@@ -1045,6 +1057,12 @@ func _tick_timers(delta: float) -> void:
 			current_hp = minf(effective_max_hp, current_hp + effective_max_hp * ArenaManager.ally_ooc_regen_rate * delta)
 	if _post_attack_pause_timer > 0.0:
 		_post_attack_pause_timer = maxf(0.0, _post_attack_pause_timer - delta)
+	_update_unit_corrupt_dot_vfx(delta)
+	if _mage_mire_recover_timer > 0.0:
+		_mage_mire_recover_timer = maxf(0.0, _mage_mire_recover_timer - delta)
+		if is_instance_valid(_anim_sprite):
+			var t_rec: float = 1.0 - (_mage_mire_recover_timer / 0.18)
+			_anim_sprite.scale.y = lerpf(0.93, 1.0, clampf(t_rec, 0.0, 1.0))
 	for sk in _skill_cooldowns.keys():
 		if float(_skill_cooldowns[sk]) > 0.0:
 			_skill_cooldowns[sk] = maxf(0.0, float(_skill_cooldowns[sk]) - delta)
@@ -1363,6 +1381,9 @@ func _tick_auto_engage(_delta: float) -> void:
 	if _is_corrupt_shield_v2():
 		_tick_corrupt_shield_ai(get_physics_process_delta_time(), tgt)
 		return
+	if _is_mage_v2():
+		_tick_mage_v2_ai(get_physics_process_delta_time(), tgt)
+		return
 	_face_target(tgt)
 	# 非首領敵軍攻擊收招後短暫停頓（乘算 Engine.time_scale），避免收刀瞬間立刻磁吸黏回玩家
 	if _post_attack_pause_timer > 0.0:
@@ -1407,7 +1428,7 @@ func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
 			if _skill_ready("ambush") and _is_ranged_enemy_target(target) and net_dist <= blink_rng:
 				return _start_assassin_ambush(target)
 		"ally_cavalry":
-			if _skill_ready("charge") and net_dist >= 1.5 and net_dist <= 7.5:
+			if (not _is_mire_locked()) and _skill_ready("charge") and net_dist >= 1.5 and net_dist <= 7.5:
 				_start_directional_charge(
 					"charge",
 					target,
@@ -1443,7 +1464,7 @@ func _try_gap_closer_skill(target: Node3D, net_dist: float) -> bool:
 				var p_min: float = data.get_skill_float("wolf_pounce", "min_range", 2.0)
 				var p_max: float = data.get_skill_float("wolf_pounce", "max_range", 7.0)
 				var pounce_tgt: Node3D = _find_wolf_pounce_target(p_min, p_max)
-				if pounce_tgt != null:
+				if pounce_tgt != null and not _is_mire_locked():
 					_start_wolf_pounce(pounce_tgt)
 					return true
 		"boss_warden":
@@ -2208,8 +2229,14 @@ func _resolve_attack_anim_name(act_name: String) -> StringName:
 			if act_name == "pierce_spike":
 				desired = &"skill_stab_spike_burst"
 		"enemy_mage":
-			if act_name in ["corrupt_burst_proj", "corrupt_burst"]:
-				desired = &"skill_corrupt_burst"
+			if act_name == "corrupt_bolt":
+				desired = &"skill_corrupt_bolt"
+			elif act_name in ["corrupt_burst_proj", "corrupt_burst"]:
+				desired = &"skill_corrupt_burst_charge"
+			elif act_name == "corrupt_blink":
+				desired = &"skill_corrupt_blink"
+			elif act_name == "corrupt_mire":
+				desired = &"skill_corrupt_mire"
 			elif act_name == "empower":
 				desired = &"skill_empower"
 		"enemy_shield":
@@ -2415,6 +2442,18 @@ func _tick_active_action(delta: float) -> void:
 		return
 	if _active_action_name == "shield_slam" and _is_corrupt_shield_v2():
 		_tick_corrupt_shield_slam(delta)
+		return
+	if _active_action_name == "corrupt_bolt" and _is_mage_v2():
+		_tick_mage_bolt(delta)
+		return
+	if _active_action_name == "corrupt_burst" and _is_mage_v2():
+		_tick_mage_burst(delta)
+		return
+	if _active_action_name == "corrupt_blink" and _is_mage_v2():
+		_tick_mage_blink(delta)
+		return
+	if _active_action_name == "corrupt_mire" and _is_mage_v2():
+		_tick_mage_mire(delta)
 		return
 
 	# 腐化狼指定飛撲（前搖霸體＋起跳鎖點＋跨排躍撲＋2.0m AOE）
@@ -3059,6 +3098,8 @@ func _is_wolf_pounce_super_armor() -> bool:
 
 
 func _start_wolf_pounce(target: Node3D) -> void:
+	if _is_mire_locked():
+		return
 	_active_action_name = "wolf_pounce"
 	_pounce_phase = "windup"
 	_pounce_target = target
@@ -3371,6 +3412,7 @@ func _finish_current_action(apply_recovery_pause: bool = true) -> void:
 	_wolf_claw_lunge_stopped = false
 	_clear_pounce_telegraph_vfx()
 	_clear_shield_v2_m3_telegraph()
+	_clear_mage_burst_telegraph()
 	_s2_phase = ""
 	_s2_flash_fired = false
 	_s2_hit_mask = 0
@@ -3401,6 +3443,11 @@ func _cancel_current_action() -> void:
 	elif _active_action_name == "shield_slam" and _is_corrupt_shield_v2():
 		_skill_cooldowns["shield_slam"] = data.get_skill_float("shield_slam", "cd", 12.0)
 		_shield_shared_lock_timer = maxf(_shield_shared_lock_timer, data.get_skill_float("shield_slam", "shared_lock", 2.5))
+	elif _active_action_name == "corrupt_burst" and _is_mage_v2():
+		_clear_mage_burst_telegraph()
+		_skill_cooldowns["corrupt_burst"] = data.get_skill_float("corrupt_burst", "cd", 6.5)
+	elif _active_action_name == "corrupt_blink" and _is_mage_v2() and not _action_fired:
+		_skill_cooldowns["corrupt_blink"] = data.get_skill_float("corrupt_blink", "cd", 11.0)
 	_s2_pending_action = ""
 	_s2_turn_timer = 0.0
 	# 腐化狼指定飛撲打斷 CD 分流：前搖被打斷設 CD 1.0s；滯空被打斷設 CD 6.0s 且不觸發落地 AOE
@@ -3808,7 +3855,12 @@ func _die() -> void:
 	_clear_charge_indicator()
 	_clear_holy_flame_beam()
 	_clear_shield_v2_m3_telegraph()
+	_clear_mage_burst_telegraph()
 	_cancel_shield_v2_guard_on_death()
+	if _corrupt_dot_vfx_sprite != null and is_instance_valid(_corrupt_dot_vfx_sprite):
+		_corrupt_dot_vfx_sprite.visible = false
+	if is_instance_valid(status_manager):
+		status_manager.clear_all()
 	_cancel_corrupt_shield_on_death()
 	if _corrupt_aura_root != null and is_instance_valid(_corrupt_aura_root):
 		_corrupt_aura_root.visible = false
@@ -3879,6 +3931,10 @@ func _acquire_target() -> Node3D:
 	if data.faction == "ally" and not is_in_group("weapon_minions") and rts_focus_timer > 0.0 and is_instance_valid(rts_focus_target):
 		if not rts_focus_target.is_queued_for_deletion() and (not rts_focus_target.has_method("is_alive") or rts_focus_target.call("is_alive") == true):
 			return rts_focus_target
+
+	# MAGE-01：腐化術士射程內有坦優先打坦，否則打最近
+	if _is_mage_v2():
+		return _acquire_mage_v2_target()
 
 	# WL6-3：首領模式下我方小兵優先打「非巨石且非倒數引爆」的小石頭
 	if data.faction == "ally" and ArenaManager.test_mode == ArenaManager.TestMode.BOSS and ArenaManager.ally_target_stones:
@@ -4828,6 +4884,8 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 				ArenaManager.stage_telemetry.record_bleed_damage(effective_dot)
 			if status_id == "corrupt_aura_dot":
 				ArenaManager.stage_telemetry.record_corrupt_shield_aura_damage(effective_dot)
+			if status_id == "corrupt_dot":
+				ArenaManager.stage_telemetry.record_mage_dot_damage(effective_dot, data != null and data.is_tank)
 	if data != null and data.is_boss and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
 		var is_p2: bool = (_stone_slime_behavior != null and _stone_slime_behavior.phase >= 2) or (current_hp <= effective_max_hp * 0.5)
 		ArenaManager.boss_telemetry.record_boss_damage(effective_dot, dot_from_hero, 0, "dot" if dot_from_hero else "", dot_att_uid, is_p2)
@@ -4908,7 +4966,7 @@ func _is_shield_v2_super_armor() -> bool:
 
 
 func _has_action_super_armor() -> bool:
-	return _is_wolf_pounce_super_armor() or _is_shield_v2_super_armor()
+	return _is_wolf_pounce_super_armor() or _is_shield_v2_super_armor() or _is_mage_burst_super_armor()
 
 
 func _angle_to_target_deg(tgt: Node3D) -> float:
@@ -5052,7 +5110,7 @@ func _tick_shield_v2_ai(delta: float, tgt: Node3D) -> void:
 	# dist <= 3.5m：MH 情境權重抽籤（禁止固定 1->2->3 循環）
 	var ang_deg: float = _angle_to_target_deg(tgt)
 	var locked: bool = _shield_shared_lock_timer > 0.0
-	var m2_ok: bool = (not locked) and _skill_ready("shield_cleave_270")
+	var m2_ok: bool = (not locked) and (not _is_mire_locked()) and _skill_ready("shield_cleave_270")
 	var m3_ok: bool = (not locked) and _skill_ready("shield_heavy_slam")
 	var can_raise: bool = _can_raise_shield_v2()
 
@@ -5181,6 +5239,8 @@ func _tick_shield_v2_m1(_delta: float) -> void:
 
 # --- Mode 2：shield_cleave_270（270° 三連擊，判定 t=2.00 / 2.55 / 3.10s，總長 4.60s） ---
 func _start_shield_v2_m2(target: Node3D) -> void:
+	if _is_mire_locked():
+		return
 	_active_action_name = "shield_cleave_270"
 	_s2_phase = "windup1"
 	_s2_flash_fired = false
@@ -5760,7 +5820,7 @@ func _tick_corrupt_shield_ai(delta: float, tgt: Node3D) -> void:
 
 	# 3.5 < dist <= 5.0：shield_slam 優先（CD 好且非共用鎖）；其次 raise_shield；都不行就追擊
 	if net_dist > dec_range:
-		if (not locked) and _skill_ready("shield_slam"):
+		if (not locked) and (not _is_mire_locked()) and _skill_ready("shield_slam"):
 			if shield_v2_record_decisions:
 				_shield_v2_decision_log.append("slam")
 			if ang_deg > 25.0:
@@ -5995,6 +6055,8 @@ func _cancel_corrupt_shield_on_death() -> void:
 
 # --- 腐化衝鋒 shield_slam（0.30s 霸體前搖 → 9.5 m/s 衝鋒最長 5.0m → 撞首敵／撞牆／滿距放 210°/3.2m 震擊波） ---
 func _start_corrupt_shield_slam(target: Node3D) -> void:
+	if _is_mire_locked():
+		return
 	_active_action_name = "shield_slam"
 	_cs_slam_phase = "windup"
 	_cs_slam_traveled = 0.0
@@ -6111,3 +6173,495 @@ func _fire_corrupt_shield_slam_wave() -> void:
 					ArenaManager.stage_telemetry.record_corrupt_shield_slam_wave_hit()
 				if n3 != ArenaManager.hero and n3.has_method("apply_light_stagger"):
 					n3.call("apply_light_stagger", w_stag)
+
+
+# ==============================================================================
+# MAGE-01：腐化術士（enemy_mage）完整重做
+# - corrupt_bolt / corrupt_burst / corrupt_blink / corrupt_mire / corrupt_dot
+# - 零友傷；不規則停頓沿用 mob_post_attack_pause + mob_attack_cd_jitter_max
+# ==============================================================================
+
+func _is_mage_v2() -> bool:
+	return data != null and data.unit_id == "enemy_mage" and data.skills.has("corrupt_bolt")
+
+
+func _is_mage_burst_super_armor() -> bool:
+	return _active_action_name == "corrupt_burst" and not _action_fired
+
+
+func _is_mire_locked() -> bool:
+	return is_instance_valid(status_manager) and status_manager.is_movement_skill_locked()
+
+
+func _is_target_tank(node: Node3D) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+	if is_instance_valid(ArenaManager.hero) and node == ArenaManager.hero:
+		return false
+	var ud: Variant = node.get("data")
+	if ud is UnitData:
+		return (not (ud as UnitData).is_boss) and bool((ud as UnitData).is_tank)
+	return false
+
+
+func _acquire_mage_v2_target() -> Node3D:
+	var hostiles: Array[Node3D] = _collect_hostile_targets()
+	var best_tank: Node3D = null
+	var best_tank_dist: float = INF
+	var best_any: Node3D = null
+	var best_any_dist: float = INF
+	var rng: float = data.attack_range if data != null else 8.5
+	for t3 in hostiles:
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d < best_any_dist:
+			best_any_dist = d
+			best_any = t3
+		if d <= rng and _is_target_tank(t3) and d < best_tank_dist:
+			best_tank_dist = d
+			best_tank = t3
+	return best_tank if best_tank != null else best_any
+
+
+func _count_hostiles_within(center: Vector3, radius: float) -> int:
+	var cnt: int = 0
+	for t3 in _collect_hostile_targets():
+		var d: float = Vector2(t3.global_position.x - center.x, t3.global_position.z - center.z).length()
+		if d <= radius:
+			cnt += 1
+	return cnt
+
+
+func _is_target_slowed(t3: Node3D) -> bool:
+	if t3 == null or not is_instance_valid(t3):
+		return false
+	var sm: Variant = t3.get("status_manager")
+	if sm != null and is_instance_valid(sm) and sm.has_method("get_move_speed_multiplier"):
+		return float(sm.call("get_move_speed_multiplier")) < 0.99
+	return false
+
+
+func _is_target_in_mire(t3: Node3D) -> bool:
+	if t3 == null or not is_instance_valid(t3):
+		return false
+	var sm: Variant = t3.get("status_manager")
+	if sm != null and is_instance_valid(sm) and sm.has_method("has_status"):
+		return bool(sm.call("has_status", "corrupt_mire"))
+	return false
+
+
+## 計算 Blink 安全落點：遠離威脅重心，依序試 0°、±45°、±90°，可走邊界內縮 0.35m，落點離所有敵人 >= 3.0m
+## 找不到回傳 {"ok": false, "pos": Vector3.ZERO}
+func compute_mage_blink_safe_point() -> Dictionary:
+	var trigger_dist: float = data.get_skill_float("corrupt_blink", "trigger_dist", 3.0)
+	var blink_dist: float = data.get_skill_float("corrupt_blink", "dist", 5.0)
+	var min_safe: float = data.get_skill_float("corrupt_blink", "min_safe_dist", 3.0)
+	var inset: float = data.get_skill_float("corrupt_blink", "wall_inset", 0.35)
+	var hostiles: Array[Node3D] = _collect_hostile_targets()
+	var threat_sum := Vector3.ZERO
+	var threat_cnt: int = 0
+	var nearest_dist: float = INF
+	var nearest_pos := Vector3.ZERO
+	for t3 in hostiles:
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d < nearest_dist:
+			nearest_dist = d
+			nearest_pos = t3.global_position
+		if d <= trigger_dist:
+			threat_sum += Vector3(t3.global_position.x, 0.0, t3.global_position.z)
+			threat_cnt += 1
+	if threat_cnt == 0:
+		return {"ok": false, "pos": Vector3.ZERO}
+	var centroid: Vector3 = threat_sum / float(threat_cnt)
+	var away := Vector3(global_position.x - centroid.x, 0.0, global_position.z - centroid.z)
+	if away.length_squared() < 0.0001:
+		away = Vector3(global_position.x - nearest_pos.x, 0.0, global_position.z - nearest_pos.z)
+	if away.length_squared() < 0.0001:
+		away = Vector3.RIGHT if data.faction == "enemy" else Vector3.LEFT
+	away = away.normalized()
+
+	var angles_deg: Array[float] = [0.0, 45.0, -45.0, 90.0, -90.0]
+	for deg in angles_deg:
+		var dir: Vector3 = away.rotated(Vector3.UP, deg_to_rad(deg))
+		var cand := Vector3(global_position.x + dir.x * blink_dist, 0.0, global_position.z + dir.z * blink_dist)
+		if not ArenaManager.is_inside_arena_oval(cand, inset):
+			continue
+		var safe: bool = true
+		for t3 in hostiles:
+			var d_e: float = Vector2(t3.global_position.x - cand.x, t3.global_position.z - cand.z).length()
+			if d_e < min_safe:
+				safe = false
+				break
+		if safe:
+			return {"ok": true, "pos": cand}
+	return {"ok": false, "pos": Vector3.ZERO}
+
+
+func _tick_mage_v2_ai(_delta: float, tgt: Node3D) -> void:
+	# 動態重檢目標：若射程內出現坦克，優先轉火坦克
+	var preferred: Node3D = _acquire_mage_v2_target()
+	if preferred != null and preferred != tgt:
+		current_target = preferred
+		tgt = preferred
+
+	_face_target(tgt)
+
+	# 沿用既有不規則停頓（避免 CD 一好就機械連發）
+	if _post_attack_pause_timer > 0.0:
+		_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.45)
+		return
+
+	# 優先序 1：blink（最近威脅 <= 3m 且能算出安全點才起手，找不到不起手不吃 CD）
+	if _skill_ready("corrupt_blink"):
+		var blink_res: Dictionary = compute_mage_blink_safe_point()
+		if bool(blink_res.get("ok", false)):
+			_start_mage_blink(blink_res["pos"] as Vector3)
+			return
+
+	var dist_xz: float = Vector2(tgt.global_position.x - global_position.x, tgt.global_position.z - global_position.z).length()
+	var atk_rng: float = data.attack_range if data != null else 8.5
+
+	if dist_xz > atk_rng:
+		_navigate_toward(tgt.global_position, 1.0)
+		return
+
+	_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.35)
+
+	# 優先序 2：mire（群聚 >= 2 或坦不在泥沼裡）
+	if _skill_ready("corrupt_mire"):
+		var mire_r: float = data.get_skill_float("corrupt_mire", "radius", 2.8)
+		var mire_rng: float = data.get_skill_float("corrupt_mire", "range", 8.5)
+		if dist_xz <= mire_rng:
+			var cluster_m: int = _count_hostiles_within(tgt.global_position, mire_r)
+			var tank_needs_mire: bool = _is_target_tank(tgt) and not _is_target_in_mire(tgt)
+			if cluster_m >= 2 or tank_needs_mire:
+				_start_mage_mire(tgt)
+				return
+
+	# 優先序 3：burst（群聚 >= 2、坦，或已被緩速的目標）
+	if _skill_ready("corrupt_burst"):
+		var burst_r: float = data.get_skill_float("corrupt_burst", "radius", 2.4)
+		var cluster_b: int = _count_hostiles_within(tgt.global_position, burst_r)
+		if cluster_b >= 2 or _is_target_tank(tgt) or _is_target_slowed(tgt):
+			_start_mage_burst(tgt)
+			return
+
+	# 優先序 4：bolt（普攻取代 basic_orb）
+	if _basic_cd_timer <= 0.0:
+		_start_mage_bolt(tgt)
+
+
+# --- corrupt_bolt：0.35x = 5.775、可格擋、彈速 20、射程 10、前搖 0.30s、總長 1.55s ---
+func _start_mage_bolt(target: Node3D) -> void:
+	_active_action_name = "corrupt_bolt"
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("corrupt_bolt", "windup", 0.30)
+	_action_total = data.get_skill_float("corrupt_bolt", "total", 1.55)
+	_action_fired = false
+	_action_glint_fired = false
+	_use_frame_driven_attack = false
+	_action_dir = _dir_to(target) if is_instance_valid(target) else _facing_dir
+	if _action_dir.length_squared() < 0.0001:
+		_action_dir = Vector3.LEFT if data.faction == "enemy" else Vector3.RIGHT
+	_facing_dir = _action_dir
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_mage_bolt_cast()
+	_play_sprite_anim(&"skill_corrupt_bolt")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.pause()
+		_anim_sprite.frame = 0
+
+
+func _tick_mage_bolt(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_corrupt_bolt":
+		# skill_corrupt_bolt_1x10：16fps, hold=4, hit=5（f4 黃閃可格擋，f5 發射）
+		if not _action_fired:
+			var frac: float = clampf(_action_timer / maxf(0.01, _action_windup), 0.0, 1.0)
+			_anim_sprite.frame = clampi(int(frac * 5.0), 0, 4)
+		else:
+			var post_t: float = _action_timer - _action_windup
+			_anim_sprite.frame = clampi(5 + int(post_t * 16.0), 5, 9)
+	if not _action_glint_fired and _action_timer >= _action_windup - 0.12:
+		_action_glint_fired = true
+		var glint_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.35) + Vector3(0.0, data.collision_height * special_visual_scale * 0.75, 0.0)
+		CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, glint_pos, _facing_dir)
+	if not _action_fired and _action_timer >= _action_windup:
+		_action_fired = true
+		if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_corrupt_bolt":
+			_anim_sprite.frame = 5
+		var mult: float = data.get_skill_float("corrupt_bolt", "mult", 0.35)
+		var stun_m: float = data.get_skill_float("corrupt_bolt", "stun_mult", 1.0)
+		var spd: float = data.get_skill_float("corrupt_bolt", "proj_speed", 20.0)
+		var rng: float = data.get_skill_float("corrupt_bolt", "proj_range", 10.0)
+		var dot_dur: float = data.get_skill_float("corrupt_dot", "duration", 4.0)
+		var dmg: float = _get_effective_damage() * mult
+		if get_parent() != null:
+			AiProjectile.spawn_corrupt_bolt(get_parent(), global_position, _action_dir, self, data.faction, dmg, stun_m, spd, rng, dot_dur)
+	if _action_timer >= _action_total:
+		_basic_cd_timer = randf_range(0.05, maxf(0.06, mob_attack_cd_jitter_max))
+		_finish_current_action(true)
+
+
+# --- corrupt_burst：0.55x = 9.075、暈 1.0、不可格擋、r2.4 鎖定中心、2.0s 紅圈小霸體、總長 3.50s、CD 6.5s ---
+func _start_mage_burst(target: Node3D) -> void:
+	_active_action_name = "corrupt_burst"
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("corrupt_burst", "windup", 2.00)
+	_action_total = data.get_skill_float("corrupt_burst", "total", 3.50)
+	_action_fired = false
+	_action_glint_fired = true
+	_use_frame_driven_attack = false
+	_action_dir = _dir_to(target) if is_instance_valid(target) else _facing_dir
+	if _action_dir.length_squared() < 0.0001:
+		_action_dir = Vector3.LEFT if data.faction == "enemy" else Vector3.RIGHT
+	_facing_dir = _action_dir
+	var radius: float = data.get_skill_float("corrupt_burst", "radius", 2.4)
+	var raw_center: Vector3 = target.global_position if is_instance_valid(target) else (global_position + _action_dir * 4.0)
+	_mage_burst_center = ArenaManager.clamp_to_arena_oval(raw_center, 0.35)
+	_mage_burst_aoe_id = GroundAoeWarning._next_aoe_id
+	GroundAoeWarning._next_aoe_id += 1
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_mage_burst_cast()
+	_spawn_mage_burst_telegraph(_mage_burst_center, radius)
+	GameEvents.ground_aoe_spawned.emit(_mage_burst_aoe_id, _mage_burst_center, radius, data.faction)
+	_play_sprite_anim(&"skill_corrupt_burst_charge")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.pause()
+		_anim_sprite.frame = 0
+
+
+func _spawn_mage_burst_telegraph(center: Vector3, radius: float) -> void:
+	_clear_mage_burst_telegraph()
+	var host_parent: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else get_parent()
+	if host_parent == null:
+		return
+	var tex: Texture2D = load("res://assets/vfx/gapfill/vfx_telegraph_circle_red_1x8.png") as Texture2D
+	if tex == null:
+		return
+	var sp := Sprite3D.new()
+	sp.name = "MageBurstTelegraph"
+	sp.texture = tex
+	sp.hframes = 8
+	sp.vframes = 1
+	sp.frame = 0
+	var fw: float = maxf(1.0, float(tex.get_width()) / 8.0)
+	sp.pixel_size = (radius * 2.0) / fw
+	sp.axis = Vector3.AXIS_Y
+	sp.shaded = false
+	sp.transparent = true
+	sp.double_sided = true
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.render_priority = -2
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sp.modulate = Color(1.15, 0.32, 0.38, 0.90)
+	sp.add_to_group("arena_transient_fx")
+	host_parent.add_child(sp)
+	sp.global_position = Vector3(center.x, 0.06, center.z)
+	_mage_burst_telegraph_sprite = sp
+
+
+func _clear_mage_burst_telegraph() -> void:
+	if _mage_burst_telegraph_sprite != null and is_instance_valid(_mage_burst_telegraph_sprite):
+		_mage_burst_telegraph_sprite.queue_free()
+	_mage_burst_telegraph_sprite = null
+
+
+func _tick_mage_burst(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	# skill_corrupt_burst_charge_1x14：12fps, hold=6 (loop f5..f7), hit=9
+	if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_corrupt_burst_charge":
+		if not _action_fired:
+			var f_intro: int = int(_action_timer * 12.0)
+			if f_intro < 5:
+				_anim_sprite.frame = f_intro
+			else:
+				_anim_sprite.frame = 5 + (int((_action_timer - 5.0 / 12.0) * 12.0) % 3)
+		else:
+			var post_t: float = _action_timer - _action_windup
+			_anim_sprite.frame = clampi(9 + int(post_t * 12.0), 9, 13)
+	if not _action_fired:
+		if _mage_burst_telegraph_sprite != null and is_instance_valid(_mage_burst_telegraph_sprite):
+			var frac: float = clampf(_action_timer / maxf(0.01, _action_windup), 0.0, 0.999)
+			_mage_burst_telegraph_sprite.frame = clampi(int(frac * 8.0), 0, 7)
+		if _action_timer >= _action_windup:
+			_action_fired = true
+			_mage_v2_last_burst_hit_time = _action_timer
+			_clear_mage_burst_telegraph()
+			if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_corrupt_burst_charge":
+				_anim_sprite.frame = 9
+			var radius: float = data.get_skill_float("corrupt_burst", "radius", 2.4)
+			var mult: float = data.get_skill_float("corrupt_burst", "mult", 0.55)
+			var stun_m: float = data.get_skill_float("corrupt_burst", "stun_mult", 1.0)
+			var dot_dur: float = data.get_skill_float("corrupt_dot", "duration", 4.0)
+			var dmg: float = _get_effective_damage() * mult
+			# 生成爆破紫柱 VFX（512px, 20fps, 12f, 半徑 2.4m）
+			CombatJuice.spawn_sprite_vfx(
+				"res://assets/vfx/specials/vfx_corrupt_burst_pillar_1x12.png",
+				_mage_burst_center + Vector3(0.0, 1.80, 0.0),
+				12,
+				20.0,
+				(radius * 2.0) / 512.0,
+				_action_dir,
+				get_parent()
+			)
+			for t3 in _collect_hostile_targets():
+				var d_xz: float = Vector2(t3.global_position.x - _mage_burst_center.x, t3.global_position.z - _mage_burst_center.z).length()
+				if d_xz > radius:
+					continue
+				var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.GROUND_AOE, dmg, stun_m, true, 0.0, Vector3.ZERO, _mage_burst_aoe_id)
+				pkt.is_unblockable = true
+				pkt.set_source_position(_mage_burst_center)
+				var dealt: float = 0.0
+				if t3.has_method("receive_damage"):
+					dealt = float(t3.call("receive_damage", pkt))
+				if dealt > 0.0:
+					var sm: Variant = t3.get("status_manager")
+					if sm != null and is_instance_valid(sm) and sm.has_method("apply_corrupt_dot_burst"):
+						var t_inv: bool = (t3.get("invincible_timer") != null and float(t3.get("invincible_timer")) > 0.0) or (t3.get("realtime_invincible_timer") != null and float(t3.get("realtime_invincible_timer")) > 0.0)
+						sm.call("apply_corrupt_dot_burst", data.faction, data.unit_id, self, t_inv, dot_dur)
+	if _action_timer >= _action_total:
+		_skill_cooldowns["corrupt_burst"] = data.get_skill_float("corrupt_burst", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
+		_finish_current_action(true)
+
+
+# --- corrupt_blink：CD 11、5m、0.20s 紫霧前搖（僅前搖被打斷才吃 CD） ---
+func _start_mage_blink(dest: Vector3) -> void:
+	_active_action_name = "corrupt_blink"
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("corrupt_blink", "windup", 0.20)
+	_action_total = _action_windup + 0.16
+	_action_fired = false
+	_action_glint_fired = true
+	_use_frame_driven_attack = false
+	_mage_blink_dest = Vector3(dest.x, 0.0, dest.z)
+	_play_sprite_anim(&"skill_corrupt_blink")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.pause()
+		_anim_sprite.frame = 0
+	# 原地消失紫霧（256px, 30fps, 10f）
+	CombatJuice.spawn_sprite_vfx(
+		"res://assets/vfx/specials/vfx_corrupt_blink_start_1x10.png",
+		global_position + Vector3(0.0, 0.90, 0.0),
+		10,
+		30.0,
+		0.011,
+		_facing_dir,
+		get_parent()
+	)
+
+
+func _tick_mage_blink(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	# skill_corrupt_blink_1x8：30fps, hold=2, hit=3
+	if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_corrupt_blink":
+		if not _action_fired:
+			var frac: float = clampf(_action_timer / maxf(0.01, _action_windup), 0.0, 1.0)
+			_anim_sprite.frame = clampi(int(frac * 3.0), 0, 2)
+		else:
+			var post_t: float = _action_timer - _action_windup
+			_anim_sprite.frame = clampi(3 + int(post_t * 30.0), 3, 7)
+	if not _action_fired and _action_timer >= _action_windup:
+		_action_fired = true
+		global_position = _mage_blink_dest
+		_skill_cooldowns["corrupt_blink"] = data.get_skill_float("corrupt_blink", "cd", 11.0)
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_mage_blink_cast()
+		# 落地爆霧（256px, 20fps, 10f）
+		CombatJuice.spawn_sprite_vfx(
+			"res://assets/vfx/specials/vfx_corrupt_blink_end_1x10.png",
+			global_position + Vector3(0.0, 0.90, 0.0),
+			10,
+			20.0,
+			0.011,
+			_facing_dir,
+			get_parent()
+		)
+	if _action_timer >= _action_total:
+		_finish_current_action(true)
+
+
+# --- corrupt_mire：CD 10、前搖 0.40s、射程 8.5、r2.8、持續 4s ---
+func _start_mage_mire(target: Node3D) -> void:
+	_active_action_name = "corrupt_mire"
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("corrupt_mire", "windup", 0.40)
+	_action_total = _action_windup + 0.45
+	_action_fired = false
+	_action_glint_fired = true
+	_use_frame_driven_attack = false
+	_action_dir = _dir_to(target) if is_instance_valid(target) else _facing_dir
+	if _action_dir.length_squared() < 0.0001:
+		_action_dir = Vector3.LEFT if data.faction == "enemy" else Vector3.RIGHT
+	_facing_dir = _action_dir
+	var raw_center: Vector3 = target.global_position if is_instance_valid(target) else (global_position + _action_dir * 4.0)
+	_mage_mire_center = ArenaManager.clamp_to_arena_oval(raw_center, 0.35)
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_mage_mire_cast()
+	_play_sprite_anim(&"skill_corrupt_mire")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.pause()
+		_anim_sprite.frame = 0
+
+
+func _tick_mage_mire(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	# skill_corrupt_mire_1x10：15fps, hold=4, hit=6
+	if is_instance_valid(_anim_sprite) and _anim_sprite.animation == &"skill_corrupt_mire":
+		if not _action_fired:
+			var frac: float = clampf(_action_timer / maxf(0.01, _action_windup), 0.0, 1.0)
+			_anim_sprite.frame = clampi(int(frac * 6.0), 0, 5)
+		else:
+			var post_t: float = _action_timer - _action_windup
+			_anim_sprite.frame = clampi(6 + int(post_t * 15.0), 6, 9)
+	if not _action_fired and _action_timer >= _action_windup:
+		_action_fired = true
+		var radius: float = data.get_skill_float("corrupt_mire", "radius", 2.8)
+		var dur: float = data.get_skill_float("corrupt_mire", "duration", 4.0)
+		var parent_node: Node = get_tree().current_scene if (get_tree() != null and get_tree().current_scene != null) else get_parent()
+		if parent_node != null:
+			CorruptMireZone.spawn(parent_node, _mage_mire_center, data.faction, radius, dur)
+	if _action_timer >= _action_total:
+		_skill_cooldowns["corrupt_mire"] = data.get_skill_float("corrupt_mire", "cd", 10.0) + randf_range(0.0, mob_attack_cd_jitter_max)
+		# f7-f9 收招仍略微彎腰，回 Idle 時補 0.18s 垂直彈性過渡
+		_mage_mire_recover_timer = 0.18
+		_finish_current_action(true)
+
+
+# --- 單位身上腐化 DoT 層數標記 VFX（stack1 / stack2 @ 10fps） ---
+func _update_unit_corrupt_dot_vfx(delta: float) -> void:
+	var stacks: int = 0
+	if not is_dead and is_instance_valid(status_manager) and status_manager.has_method("get_corrupt_dot_stack_count"):
+		stacks = int(status_manager.call("get_corrupt_dot_stack_count"))
+	if stacks <= 0:
+		if _corrupt_dot_vfx_sprite != null and is_instance_valid(_corrupt_dot_vfx_sprite):
+			_corrupt_dot_vfx_sprite.visible = false
+		_corrupt_dot_vfx_stacks = 0
+		return
+	if _corrupt_dot_vfx_sprite == null or not is_instance_valid(_corrupt_dot_vfx_sprite):
+		var sp := Sprite3D.new()
+		sp.name = "CorruptDotVfx"
+		sp.hframes = 8
+		sp.vframes = 1
+		sp.frame = 0
+		sp.pixel_size = 0.0110
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.shaded = false
+		sp.transparent = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = 48
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var h_off: float = (data.collision_height if data != null else 1.5) * special_visual_scale * 0.78
+		sp.position = Vector3(0.0, h_off, 0.0)
+		add_child(sp)
+		_corrupt_dot_vfx_sprite = sp
+		_corrupt_dot_vfx_stacks = 0
+	var target_stack: int = 2 if stacks >= 2 else 1
+	if _corrupt_dot_vfx_stacks != target_stack:
+		var path: String = "res://assets/vfx/specials/vfx_corrupt_dot_stack2_1x8.png" if target_stack >= 2 else "res://assets/vfx/specials/vfx_corrupt_dot_stack1_1x8.png"
+		var tex: Texture2D = load(path) as Texture2D
+		if tex != null:
+			_corrupt_dot_vfx_sprite.texture = tex
+		_corrupt_dot_vfx_stacks = target_stack
+	_corrupt_dot_vfx_sprite.visible = true
+	_corrupt_dot_vfx_elapsed += delta
+	_corrupt_dot_vfx_sprite.frame = int(_corrupt_dot_vfx_elapsed * 10.0) % 8
