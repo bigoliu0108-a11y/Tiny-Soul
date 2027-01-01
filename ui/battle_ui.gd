@@ -135,12 +135,12 @@ var _unit_spinboxes: Dictionary = {}
 var _enemy_human_toggle: Button = null
 
 ## 三種測試模式切換與獨立浮動 Debug Window 參照
-const PAUSE_MENU_SCRIPT := preload("res://ui/pause_menu.gd")
+const ARENA_MENU_SCRIPT := preload("res://ui/arena_menu.gd")
 
 var _debug_window: DebugValveWindow = null
 var _debug_window_btn: Button = null
 var _csv_log_check: CheckBox = null
-var _pause_menu: Control = null
+var _arena_menu: ArenaMenu = null
 var _mode_buttons: Dictionary = {}
 var _dummy_section: Control = null
 var _moba_section: Control = null
@@ -182,13 +182,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			if kev.keycode == KEY_F2 and _debug_window != null:
 				_debug_window.toggle_window()
 				_update_debug_window_btn_text()
-				get_viewport().set_input_as_handled()
-			elif kev.keycode == KEY_F1:
-				var next_mode: int = (int(ArenaManager.test_mode) + 1) % 4
-				ArenaManager.set_test_mode(next_mode)
-				get_viewport().set_input_as_handled()
-			elif kev.keycode == KEY_TAB:
-				_toggle_left_test_panel()
 				get_viewport().set_input_as_handled()
 
 
@@ -233,13 +226,9 @@ func _connect_signals() -> void:
 		_banner_sub.text = "英雄 HP 歸零！點擊左上「一鍵清除」或「一鍵開始」重試"
 		_banner_panel.visible = true
 	)
-	ArenaManager.placement_mode_changed.connect(_on_placement_mode_changed)
 	ArenaManager.test_mode_changed.connect(_refresh_test_mode_ui)
 	ArenaManager.debug_time_scale_changed.connect(func(_ts: float) -> void: _update_mode_badge())
-	ArenaManager.moba_wave_updated.connect(_on_moba_wave_updated)
-	ArenaManager.boss_mode_wave_updated.connect(_on_boss_mode_wave_updated)
 	ArenaManager.boss_mode_summary_ready.connect(_on_boss_mode_summary_ready)
-	ArenaManager.gauntlet_stage_updated.connect(_on_gauntlet_stage_updated)
 	ArenaManager.gauntlet_csv_written.connect(_on_gauntlet_csv_written)
 	ArenaManager.formation_csv_written.connect(_on_formation_csv_written)
 
@@ -282,16 +271,16 @@ func _build_ui() -> void:
 	_build_top_right_resonance()
 	_build_top_center_boss_bar()
 	_build_center_banner()
-	_build_top_left_sandbox_panel()
+	_build_top_left_shortcut_hint()
 
-	# 獨立可拖曳浮動測試閥／特種兵視窗（預設隱藏，按 F2 或左上鈕開關）
+	# 獨立可拖曳浮動測試閥／特種兵視窗（預設隱藏，按 F2 開關）
 	_debug_window = DebugValveWindow.new()
 	_debug_window.visibility_changed.connect(_update_debug_window_btn_text)
 	add_child(_debug_window)
 
-	# ESC 暫停選單與設定檔（主音量 / BGM / SFX / 視窗模式 / 一鍵重開競技場）
-	_pause_menu = PAUSE_MENU_SCRIPT.new() as Control
-	add_child(_pause_menu)
+	# UI-PAD-01 v2：ESC / Menu / + 手把驅動 3-Tab 選單（陣列配置／木樁練習／系統設定）
+	_arena_menu = ARENA_MENU_SCRIPT.new() as ArenaMenu
+	add_child(_arena_menu)
 
 
 func _make_panel_style(bg: Color, border: Color = Color(0.75, 0.78, 0.85, 0.35), radius: int = 6) -> StyleBoxFlat:
@@ -853,694 +842,32 @@ func _build_center_banner() -> void:
 
 
 ## 6. 左上可收合戰場測試面板（MOUSE_FILTER_STOP 防滑鼠穿透觸發攻擊）
-func _build_top_left_sandbox_panel() -> void:
+func _build_top_left_shortcut_hint() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	panel.offset_left = 14.0
+	panel.offset_left = 16.0
 	panel.offset_top = 14.0
-	panel.offset_right = 338.0
-	panel.offset_bottom = 528.0
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.07, 0.09, 0.12, 0.88), Color(0.75, 0.80, 0.90, 0.45)))
+	panel.offset_right = 430.0
+	panel.offset_bottom = 66.0
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.13, 0.78), Color(0.55, 0.70, 0.95, 0.45)))
 	add_child(panel)
 
-	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 6)
-	outer.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_child(outer)
-
-	_left_panel_container = panel
-	_toggle_panel_btn = Button.new()
-	_toggle_panel_btn.text = "▶ 展開測試面板 [Tab]" if _panel_collapsed else "▼ 收合測試面板 [Tab]"
-	_toggle_panel_btn.focus_mode = Control.FOCUS_NONE
-	_toggle_panel_btn.pressed.connect(_toggle_left_test_panel)
-	outer.add_child(_toggle_panel_btn)
-
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.mouse_filter = Control.MOUSE_FILTER_STOP
-	scroll.visible = not _panel_collapsed
-	outer.add_child(scroll)
-	_panel_body = scroll
-	panel.offset_bottom = 58.0 if _panel_collapsed else 528.0
-
-	var body := VBoxContainer.new()
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 6)
-	body.mouse_filter = Control.MOUSE_FILTER_STOP
-	scroll.add_child(body)
-
-	# --- A. 三種測試模式切換（木頭人 / MOBA / 陣列配置）＋ 獨立浮動測試閥視窗開關 ---
-	var sec_mode := Label.new()
-	sec_mode.text = "【測試模式切換 [F1]（切換自動乾淨重置）】"
-	sec_mode.add_theme_font_size_override("font_size", 11)
-	sec_mode.modulate = Color(1.0, 0.90, 0.55, 1.0)
-	body.add_child(sec_mode)
-
-	var mode_row := HBoxContainer.new()
-	mode_row.add_theme_constant_override("separation", 4)
-	body.add_child(mode_row)
-
-	_mode_buttons.clear()
-	var mode_defs: Array[Dictionary] = [
-		{"mode": int(ArenaManager.TestMode.GAUNTLET),  "label": "10關闖關"},
-		{"mode": int(ArenaManager.TestMode.DUMMY),     "label": "木頭人"},
-		{"mode": int(ArenaManager.TestMode.MOBA),      "label": "MOBA"},
-		{"mode": int(ArenaManager.TestMode.BOSS),      "label": "首領"},
-		{"mode": int(ArenaManager.TestMode.FORMATION), "label": "陣列"},
-	]
-	for md in mode_defs:
-		var m_val: int = int(md["mode"])
-		var mbtn := Button.new()
-		mbtn.text = str(md["label"])
-		mbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mbtn.focus_mode = Control.FOCUS_NONE
-		mbtn.add_theme_font_size_override("font_size", 11)
-		mbtn.pressed.connect(func() -> void: ArenaManager.set_test_mode(m_val))
-		mode_row.add_child(mbtn)
-		_mode_buttons[m_val] = mbtn
-
-	_debug_window_btn = Button.new()
-	_debug_window_btn.text = "⚙ 開啟 數值閥 & 特種兵視窗 [F2]"
-	_debug_window_btn.focus_mode = Control.FOCUS_NONE
-	_debug_window_btn.add_theme_font_size_override("font_size", 11)
-	_debug_window_btn.modulate = Color(0.65, 0.94, 1.0, 1.0)
-	_debug_window_btn.pressed.connect(func() -> void:
-		if _debug_window != null:
-			_debug_window.toggle_window()
-			_update_debug_window_btn_text()
-	)
-	body.add_child(_debug_window_btn)
-
-	_csv_log_check = CheckBox.new()
-	_csv_log_check.text = "匯出一般戰鬥 CSV 日誌（預設關閉）"
-	_csv_log_check.button_pressed = ArenaManager.csv_battle_log_enabled
-	_csv_log_check.focus_mode = Control.FOCUS_NONE
-	_csv_log_check.mouse_filter = Control.MOUSE_FILTER_STOP
-	_csv_log_check.add_theme_font_size_override("font_size", 11)
-	_csv_log_check.toggled.connect(func(on: bool) -> void: ArenaManager.set_csv_battle_log_enabled(on))
-	body.add_child(_csv_log_check)
-
-	body.add_child(HSeparator.new())
-
-	# --- 模式 1：木頭人模式控制區 ---
-	_dummy_section = _build_dummy_mode_section()
-	body.add_child(_dummy_section)
-
-	# --- 模式 2：MOBA 模式控制區 ---
-	_moba_section = _build_moba_mode_section()
-	body.add_child(_moba_section)
-
-	# --- 模式 3：首領模式（WL6）控制區 ---
-	_boss_section = _build_boss_mode_section()
-	body.add_child(_boss_section)
-
-	# --- 模式 4：Demo 10 關測試闖關模式控制區 ---
-	_gauntlet_section = _build_gauntlet_mode_section()
-	body.add_child(_gauntlet_section)
-
-	# --- 模式 3：陣列配置模式控制區（保留原有自走棋單點放置 + 12 兵種三列配置） ---
-	var formation_box := VBoxContainer.new()
-	formation_box.add_theme_constant_override("separation", 6)
-	formation_box.mouse_filter = Control.MOUSE_FILTER_STOP
-	body.add_child(formation_box)
-	_formation_section = formation_box
-
-	# --- B. 自走棋式單點放置模式 ---
-	var sec_b := Label.new()
-	sec_b.text = "【自走棋單點放置：選兵種 → 點草地生成 1 隻】"
-	sec_b.add_theme_font_size_override("font_size", 11)
-	sec_b.modulate = Color(0.55, 0.90, 1.0, 1.0)
-	formation_box.add_child(sec_b)
-
-	var place_hdr := HBoxContainer.new()
-	place_hdr.add_theme_constant_override("separation", 4)
-	formation_box.add_child(place_hdr)
-
-	_placement_status_label = Label.new()
-	_placement_status_label.text = "放置模式：關閉（正常戰鬥）"
-	_placement_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_placement_status_label.add_theme_font_size_override("font_size", 11)
-	place_hdr.add_child(_placement_status_label)
-
-	var exit_place_btn := Button.new()
-	exit_place_btn.text = "退出放置"
-	exit_place_btn.focus_mode = Control.FOCUS_NONE
-	exit_place_btn.add_theme_font_size_override("font_size", 11)
-	exit_place_btn.pressed.connect(func() -> void: ArenaManager.clear_placement_mode())
-	place_hdr.add_child(exit_place_btn)
-
-	var place_grid := GridContainer.new()
-	place_grid.columns = 3
-	place_grid.add_theme_constant_override("h_separation", 4)
-	place_grid.add_theme_constant_override("v_separation", 4)
-	formation_box.add_child(place_grid)
-
-	_placement_buttons.clear()
-	for def in ALL_UNIT_DEFS:
-		var uid: String = def["id"] as String
-		var btn := Button.new()
-		btn.text = def["short"] as String
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.add_theme_font_size_override("font_size", 11)
-		var f: String = def["faction"] as String
-		btn.modulate = Color(0.65, 0.88, 1.0, 1.0) if f == "ally" else (Color(0.92, 0.65, 1.0, 1.0) if f == "boss" else Color(1.0, 0.68, 0.68, 1.0))
-		btn.pressed.connect(func() -> void:
-			if ArenaManager.placement_unit_id == uid:
-				ArenaManager.clear_placement_mode()
-			else:
-				ArenaManager.set_placement_unit(uid)
-		)
-		place_grid.add_child(btn)
-		_placement_buttons[uid] = btn
-
-	formation_box.add_child(HSeparator.new())
-
-	# --- C. 12 兵種三列陣型數量配置 ＋ 一鍵開始／一鍵清除 ---
-	var sec_c_row := HBoxContainer.new()
-	formation_box.add_child(sec_c_row)
-	var sec_c := Label.new()
-	sec_c.text = "【三列陣型數量配置 (最小 0)】"
-	sec_c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sec_c.add_theme_font_size_override("font_size", 11)
-	sec_c.modulate = Color(0.75, 1.0, 0.72, 1.0)
-	sec_c_row.add_child(sec_c)
-
-	var zero_btn := Button.new()
-	zero_btn.text = "歸零(空場)"
-	zero_btn.focus_mode = Control.FOCUS_NONE
-	zero_btn.add_theme_font_size_override("font_size", 10)
-	zero_btn.pressed.connect(_zero_all_spinboxes)
-	sec_c_row.add_child(zero_btn)
-
-	var spin_grid := GridContainer.new()
-	spin_grid.columns = 2
-	spin_grid.add_theme_constant_override("h_separation", 8)
-	spin_grid.add_theme_constant_override("v_separation", 3)
-	formation_box.add_child(spin_grid)
-
-	_unit_spinboxes.clear()
-	for def in ALL_UNIT_DEFS:
-		var uid: String = def["id"] as String
-		var row := HBoxContainer.new()
-		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var lbl := Label.new()
-		lbl.text = def["short"] as String
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 11)
-		var f: String = def["faction"] as String
-		lbl.modulate = Color(0.65, 0.88, 1.0, 1.0) if f == "ally" else (Color(0.92, 0.65, 1.0, 1.0) if f == "boss" else Color(1.0, 0.68, 0.68, 1.0))
-		row.add_child(lbl)
-
-		var sb := SpinBox.new()
-		sb.min_value = 0
-		sb.max_value = 5 if f == "boss" else 30
-		sb.step = 1
-		sb.value = int(def["default"])
-		sb.custom_minimum_size = Vector2(68.0, 22.0)
-		row.add_child(sb)
-		spin_grid.add_child(row)
-		_unit_spinboxes[uid] = sb
-
-	# --- C-2. 敵方人類軍（反轉陣營，FORM-HUMAN-01）：獨立 key enemy_human_*，摺疊區塊避免擠爆面板 ---
-	var eh_toggle := Button.new()
-	eh_toggle.text = "▶ 敵方人類軍（反轉陣營）"
-	eh_toggle.toggle_mode = true
-	eh_toggle.focus_mode = Control.FOCUS_NONE
-	eh_toggle.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	eh_toggle.add_theme_font_size_override("font_size", 11)
-	eh_toggle.modulate = Color(1.0, 0.55, 0.72, 1.0)
-	formation_box.add_child(eh_toggle)
-
-	var eh_grid := GridContainer.new()
-	eh_grid.columns = 2
-	eh_grid.add_theme_constant_override("h_separation", 8)
-	eh_grid.add_theme_constant_override("v_separation", 3)
-	eh_grid.visible = false
-	formation_box.add_child(eh_grid)
-	eh_toggle.toggled.connect(func(on: bool) -> void:
-		eh_grid.visible = on
-		eh_toggle.text = ("▼ " if on else "▶ ") + "敵方人類軍（反轉陣營）"
-	)
-	_enemy_human_toggle = eh_toggle
-
-	for def in ENEMY_HUMAN_UNIT_DEFS:
-		var eh_uid: String = def["id"] as String
-		var eh_row := HBoxContainer.new()
-		eh_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var eh_lbl := Label.new()
-		eh_lbl.text = def["short"] as String
-		eh_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		eh_lbl.add_theme_font_size_override("font_size", 11)
-		eh_lbl.modulate = Color(1.0, 0.55, 0.72, 1.0)
-		eh_row.add_child(eh_lbl)
-
-		var eh_sb := SpinBox.new()
-		eh_sb.min_value = 0
-		eh_sb.max_value = 30
-		eh_sb.step = 1
-		eh_sb.value = int(def["default"])
-		eh_sb.custom_minimum_size = Vector2(68.0, 22.0)
-		eh_row.add_child(eh_sb)
-		eh_grid.add_child(eh_row)
-		_unit_spinboxes[eh_uid] = eh_sb
-
-	var action_row := HBoxContainer.new()
-	action_row.add_theme_constant_override("separation", 8)
-	formation_box.add_child(action_row)
-
-	var start_btn := Button.new()
-	start_btn.text = "一鍵開始"
-	start_btn.focus_mode = Control.FOCUS_NONE
-	start_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	start_btn.modulate = Color(0.55, 1.0, 0.62, 1.0)
-	start_btn.pressed.connect(_on_start_battle_pressed)
-	action_row.add_child(start_btn)
-
-	var clear_btn := Button.new()
-	clear_btn.text = "一鍵清除"
-	clear_btn.focus_mode = Control.FOCUS_NONE
-	clear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	clear_btn.modulate = Color(1.0, 0.58, 0.58, 1.0)
-	clear_btn.pressed.connect(func() -> void:
-		ArenaManager.clear_placement_mode()
-		ArenaManager.clear_arena()
-	)
-	action_row.add_child(clear_btn)
-
-	# FORM-LOG-01：陣列模式遙測 CSV 輸出路徑（預設寫出，不受「匯出一般戰鬥 CSV 日誌」開關影響）
-	var fl_csv_label := Label.new()
-	fl_csv_label.text = "遙測 CSV: user://arena_logs/formation_*.csv（結算或清除後自動寫出）"
-	fl_csv_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	fl_csv_label.add_theme_font_size_override("font_size", 10)
-	fl_csv_label.modulate = Color(0.85, 0.85, 0.7, 1.0)
-	formation_box.add_child(fl_csv_label)
-	_formation_csv_label = fl_csv_label
-
-
-func _build_dummy_mode_section() -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 5)
-	box.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	var hdr := Label.new()
-	hdr.text = "【木頭人練招模式】"
-	hdr.add_theme_font_size_override("font_size", 11)
-	hdr.modulate = Color(0.95, 0.85, 0.45, 1.0)
-	box.add_child(hdr)
-
-	var desc := Label.new()
-	desc.text = "敵方原地站樁不移動、不反擊；HP 歸零或 3.5s 未受擊自動回滿，方便測連招、疊層與 AOE。"
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 10)
-	desc.modulate = Color(0.82, 0.88, 0.94, 0.92)
-	box.add_child(desc)
-
-	_dummy_passive_chk = CheckBox.new()
-	_dummy_passive_chk.text = "敵方原地站樁（取消勾選改為會攻擊，測招架）"
-	_dummy_passive_chk.button_pressed = ArenaManager.dummy_passive_enabled
-	_dummy_passive_chk.focus_mode = Control.FOCUS_NONE
-	_dummy_passive_chk.add_theme_font_size_override("font_size", 11)
-	_dummy_passive_chk.toggled.connect(func(p: bool) -> void: ArenaManager.set_dummy_passive(p))
-	box.add_child(_dummy_passive_chk)
-
-	_dummy_inf_stam_chk = CheckBox.new()
-	_dummy_inf_stam_chk.text = "無限耐力"
-	_dummy_inf_stam_chk.focus_mode = Control.FOCUS_NONE
-	_dummy_inf_stam_chk.add_theme_font_size_override("font_size", 11)
-	_dummy_inf_stam_chk.toggled.connect(func(p: bool) -> void:
-		if is_instance_valid(ArenaManager.hero):
-			ArenaManager.hero.set("debug_infinite_stamina", p)
-	)
-	box.add_child(_dummy_inf_stam_chk)
-
-	_dummy_no_cd_chk = CheckBox.new()
-	_dummy_no_cd_chk.text = "技能無冷卻 (0 CD)"
-	_dummy_no_cd_chk.focus_mode = Control.FOCUS_NONE
-	_dummy_no_cd_chk.add_theme_font_size_override("font_size", 11)
-	_dummy_no_cd_chk.toggled.connect(func(p: bool) -> void:
-		if is_instance_valid(ArenaManager.hero):
-			ArenaManager.hero.set("debug_no_cooldown", p)
-	)
-	box.add_child(_dummy_no_cd_chk)
-
-	var fill_btn := Button.new()
-	fill_btn.text = "一鍵滿武器資源 ＋ 滿共鳴"
-	fill_btn.focus_mode = Control.FOCUS_NONE
-	fill_btn.add_theme_font_size_override("font_size", 11)
-	fill_btn.modulate = Color(1.0, 0.90, 0.45, 1.0)
-	fill_btn.pressed.connect(func() -> void:
-		var hero: Node = ArenaManager.hero
-		if is_instance_valid(hero):
-			hero.set("current_resonance", float(hero.get("max_resonance")))
-			GameEvents.hero_resonance_changed.emit(float(hero.get("current_resonance")), float(hero.get("max_resonance")))
-			var aw: Variant = hero.get("active_weapon")
-			if aw != null and is_instance_valid(aw) and aw.has_method("fill_weapon_resource"):
-				aw.call("fill_weapon_resource")
-	)
-	box.add_child(fill_btn)
-
-	var add_row := HBoxContainer.new()
-	add_row.add_theme_constant_override("separation", 4)
-	box.add_child(add_row)
-
-	var add_boss := Button.new()
-	add_boss.text = "+首領木樁"
-	add_boss.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_boss.focus_mode = Control.FOCUS_NONE
-	add_boss.add_theme_font_size_override("font_size", 10)
-	add_boss.pressed.connect(func() -> void: ArenaManager.spawn_dummy_unit_near_hero("boss_warden", 1))
-	add_row.add_child(add_boss)
-
-	var add_mobs := Button.new()
-	add_mobs.text = "+村民×3"
-	add_mobs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_mobs.focus_mode = Control.FOCUS_NONE
-	add_mobs.add_theme_font_size_override("font_size", 10)
-	add_mobs.pressed.connect(func() -> void: ArenaManager.spawn_dummy_unit_near_hero("enemy_villager", 3))
-	add_row.add_child(add_mobs)
-
-	var add_shield := Button.new()
-	add_shield.text = "+盾兵木樁"
-	add_shield.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_shield.focus_mode = Control.FOCUS_NONE
-	add_shield.add_theme_font_size_override("font_size", 10)
-	add_shield.pressed.connect(func() -> void: ArenaManager.spawn_dummy_unit_near_hero("enemy_shield", 1))
-	add_row.add_child(add_shield)
-
-	var reset_row := HBoxContainer.new()
-	reset_row.add_theme_constant_override("separation", 6)
-	box.add_child(reset_row)
-
-	var reset_dummy_btn := Button.new()
-	reset_dummy_btn.text = "重置木樁配置"
-	reset_dummy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	reset_dummy_btn.focus_mode = Control.FOCUS_NONE
-	reset_dummy_btn.modulate = Color(0.60, 0.95, 0.65, 1.0)
-	reset_dummy_btn.pressed.connect(func() -> void: ArenaManager.clear_units_and_reset_waves())
-	reset_row.add_child(reset_dummy_btn)
-
-	var clear_dummy_btn := Button.new()
-	clear_dummy_btn.text = "一鍵清除"
-	clear_dummy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	clear_dummy_btn.focus_mode = Control.FOCUS_NONE
-	clear_dummy_btn.modulate = Color(1.0, 0.58, 0.58, 1.0)
-	clear_dummy_btn.pressed.connect(func() -> void: ArenaManager.clear_arena())
-	reset_row.add_child(clear_dummy_btn)
-
-	return box
-
-
-func _build_moba_mode_section() -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	box.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	var hdr := Label.new()
-	hdr.text = "【MOBA 自動出兵模式】"
-	hdr.add_theme_font_size_override("font_size", 11)
-	hdr.modulate = Color(0.55, 0.94, 1.0, 1.0)
-	box.add_child(hdr)
-
-	var rule_lbl := Label.new()
-	rule_lbl.text = "每 20.0s（隨時間閥）自動推進：\n・我方：5 長槍兵 + 1 弓箭手\n・敵方：8 腐化村民 + 1 腐化植物\n・雙方常規兵上限各 50 隻（F2 特種兵空投不計入上限）"
-	rule_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rule_lbl.add_theme_font_size_override("font_size", 10)
-	rule_lbl.modulate = Color(0.84, 0.90, 0.96, 0.94)
-	box.add_child(rule_lbl)
-
-	_moba_wave_label = Label.new()
-	_moba_wave_label.text = "第 0 波  |  下波倒數：20.0s"
-	_moba_wave_label.add_theme_font_size_override("font_size", 12)
-	_moba_wave_label.modulate = Color(1.0, 0.92, 0.52, 1.0)
-	box.add_child(_moba_wave_label)
-
-	_moba_cap_label = Label.new()
-	_moba_cap_label.text = "我方 0/50 (+特種0)  vs  敵方 0/50 (+特種0)"
-	_moba_cap_label.add_theme_font_size_override("font_size", 11)
-	_moba_cap_label.modulate = Color(0.75, 0.96, 0.80, 1.0)
-	box.add_child(_moba_cap_label)
-
-	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 6)
-	box.add_child(row1)
-
-	_moba_pause_btn = Button.new()
-	_moba_pause_btn.text = "暫停出兵"
-	_moba_pause_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_moba_pause_btn.focus_mode = Control.FOCUS_NONE
-	_moba_pause_btn.pressed.connect(func() -> void:
-		ArenaManager.set_moba_paused(not ArenaManager.moba_paused)
-		_moba_pause_btn.text = "繼續出兵" if ArenaManager.moba_paused else "暫停出兵"
-	)
-	row1.add_child(_moba_pause_btn)
-
-	var next_wave_btn := Button.new()
-	next_wave_btn.text = "立即出一波"
-	next_wave_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	next_wave_btn.focus_mode = Control.FOCUS_NONE
-	next_wave_btn.modulate = Color(0.60, 0.92, 1.0, 1.0)
-	next_wave_btn.pressed.connect(func() -> void: ArenaManager.force_next_moba_wave())
-	row1.add_child(next_wave_btn)
-
-	var reset_wave_btn := Button.new()
-	reset_wave_btn.text = "一鍵清場／重置波次"
-	reset_wave_btn.focus_mode = Control.FOCUS_NONE
-	reset_wave_btn.modulate = Color(1.0, 0.62, 0.55, 1.0)
-	reset_wave_btn.pressed.connect(func() -> void: ArenaManager.clear_units_and_reset_waves())
-	box.add_child(reset_wave_btn)
-
-	return box
-
-
-func _build_boss_mode_section() -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
-	box.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	var hdr := Label.new()
-	hdr.text = "【首領模式（WL6：僅我方定時刷兵）】"
-	hdr.add_theme_font_size_override("font_size", 11)
-	hdr.modulate = Color(1.0, 0.72, 0.45, 1.0)
-	box.add_child(hdr)
-
-	_boss_wave_label = Label.new()
-	_boss_wave_label.text = "第 0 波  |  下波倒數：25.0s"
-	_boss_wave_label.add_theme_font_size_override("font_size", 12)
-	_boss_wave_label.modulate = Color(1.0, 0.92, 0.52, 1.0)
-	box.add_child(_boss_wave_label)
-
-	_boss_cap_label = Label.new()
-	_boss_cap_label.text = "我方存活：0 / 10  |  場景：S4"
-	_boss_cap_label.add_theme_font_size_override("font_size", 11)
-	_boss_cap_label.modulate = Color(0.75, 0.96, 0.80, 1.0)
-	box.add_child(_boss_cap_label)
-
-	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 6)
-	box.add_child(row1)
-
-	_boss_pause_btn = Button.new()
-	_boss_pause_btn.text = "暫停刷兵"
-	_boss_pause_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_boss_pause_btn.focus_mode = Control.FOCUS_NONE
-	_boss_pause_btn.pressed.connect(func() -> void:
-		ArenaManager.set_boss_mode_paused(not ArenaManager.boss_mode_paused)
-		_boss_pause_btn.text = "繼續刷兵" if ArenaManager.boss_mode_paused else "暫停刷兵"
-	)
-	row1.add_child(_boss_pause_btn)
-
-	var restart_btn := Button.new()
-	restart_btn.text = "重開本場"
-	restart_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	restart_btn.focus_mode = Control.FOCUS_NONE
-	restart_btn.modulate = Color(0.65, 0.92, 1.0, 1.0)
-	restart_btn.pressed.connect(func() -> void: ArenaManager.set_test_mode(ArenaManager.TestMode.BOSS))
-	row1.add_child(restart_btn)
-
-	_boss_summary_label = Label.new()
-	_boss_summary_label.text = "（結束後自動輸出 CSV 至 user://boss_mode_logs/ 並顯示摘要）"
-	_boss_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_boss_summary_label.add_theme_font_size_override("font_size", 10)
-	_boss_summary_label.modulate = Color(0.84, 0.92, 1.0, 0.92)
-	box.add_child(_boss_summary_label)
-
-	return box
-
-
-func _build_gauntlet_mode_section() -> Control:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 5)
-	box.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	var hdr := Label.new()
-	hdr.text = "【Demo 10 關測試闖關＋CSV Telemetry v1.1】"
-	hdr.add_theme_font_size_override("font_size", 11)
-	hdr.modulate = Color(1.0, 0.86, 0.36, 1.0)
-	box.add_child(hdr)
-
-	var stage_row := HBoxContainer.new()
-	stage_row.add_theme_constant_override("separation", 4)
-	box.add_child(stage_row)
-
-	_gauntlet_stage_opt = OptionButton.new()
-	_gauntlet_stage_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_gauntlet_stage_opt.focus_mode = Control.FOCUS_NONE
-	_gauntlet_stage_opt.add_theme_font_size_override("font_size", 11)
-	for st_def in ArenaManager.GAUNTLET_STAGES:
-		_gauntlet_stage_opt.add_item(str(st_def["title"]), int(st_def["stage"]))
-	_gauntlet_stage_opt.item_selected.connect(func(idx: int) -> void:
-		var st_num: int = _gauntlet_stage_opt.get_item_id(idx)
-		_sync_gauntlet_lineup_spinboxes_from_stage(st_num)
-		ArenaManager.start_gauntlet_stage(st_num, {}, false)
-	)
-	stage_row.add_child(_gauntlet_stage_opt)
-
-	var retry_btn := Button.new()
-	retry_btn.text = "重試本關"
-	retry_btn.focus_mode = Control.FOCUS_NONE
-	retry_btn.add_theme_font_size_override("font_size", 11)
-	retry_btn.modulate = Color(0.60, 0.95, 0.72, 1.0)
-	retry_btn.pressed.connect(func() -> void: ArenaManager.retry_gauntlet_stage())
-	stage_row.add_child(retry_btn)
-
-	_gauntlet_status_label = Label.new()
-	_gauntlet_status_label.text = "第 1 關｜等待開始"
-	_gauntlet_status_label.add_theme_font_size_override("font_size", 11)
-	_gauntlet_status_label.modulate = Color(0.75, 0.96, 1.0, 1.0)
-	box.add_child(_gauntlet_status_label)
-
-	var dbg_row := HBoxContainer.new()
-	dbg_row.add_theme_constant_override("separation", 6)
-	box.add_child(dbg_row)
-
-	_gauntlet_ignore_death_chk = CheckBox.new()
-	_gauntlet_ignore_death_chk.text = "主角陣亡不判負"
-	_gauntlet_ignore_death_chk.focus_mode = Control.FOCUS_NONE
-	_gauntlet_ignore_death_chk.button_pressed = ArenaManager.ignore_hero_death
-	_gauntlet_ignore_death_chk.add_theme_font_size_override("font_size", 10)
-	_gauntlet_ignore_death_chk.toggled.connect(func(on: bool) -> void: ArenaManager.set_ignore_hero_death(on))
-	dbg_row.add_child(_gauntlet_ignore_death_chk)
-
-	var p2_lbl := Label.new()
-	p2_lbl.text = "P2延遲(s):"
-	p2_lbl.add_theme_font_size_override("font_size", 10)
-	dbg_row.add_child(p2_lbl)
-
-	_gauntlet_p2_delay_sb = SpinBox.new()
-	_gauntlet_p2_delay_sb.min_value = 0.0
-	_gauntlet_p2_delay_sb.max_value = 20.0
-	_gauntlet_p2_delay_sb.step = 0.5
-	_gauntlet_p2_delay_sb.value = ArenaManager.p2_reinforce_delay_sec
-	_gauntlet_p2_delay_sb.custom_minimum_size = Vector2(62.0, 22.0)
-	_gauntlet_p2_delay_sb.value_changed.connect(func(v: float) -> void: ArenaManager.set_p2_reinforce_delay(v))
-	dbg_row.add_child(_gauntlet_p2_delay_sb)
-
-	_gauntlet_points_label = Label.new()
-	_gauntlet_points_label.text = "我方陣容微調（槍/弓 1點、特種 3點）｜0 點"
-	_gauntlet_points_label.add_theme_font_size_override("font_size", 10)
-	_gauntlet_points_label.modulate = Color(0.92, 0.90, 0.72, 1.0)
-	box.add_child(_gauntlet_points_label)
-
-	var g_grid := GridContainer.new()
-	g_grid.columns = 3
-	g_grid.add_theme_constant_override("h_separation", 4)
-	g_grid.add_theme_constant_override("v_separation", 2)
-	box.add_child(g_grid)
-
-	_gauntlet_ally_sbs.clear()
-	var g_units: Array[Array] = [
-		["ally_spearman", "槍(1)"], ["ally_archer", "弓(1)"], ["ally_shield", "盾(3)"],
-		["ally_cavalry", "騎(3)"], ["ally_assassin", "刺(3)"], ["ally_holy_mage", "法(3)"],
-	]
-	for pair in g_units:
-		var uid: String = str(pair[0])
-		var h := HBoxContainer.new()
-		var l := Label.new()
-		l.text = str(pair[1])
-		l.add_theme_font_size_override("font_size", 10)
-		h.add_child(l)
-		var sb := SpinBox.new()
-		sb.min_value = 0
-		sb.max_value = 15
-		sb.step = 1
-		sb.custom_minimum_size = Vector2(52.0, 20.0)
-		sb.value_changed.connect(func(_v: float) -> void: _update_gauntlet_points_label())
-		h.add_child(sb)
-		g_grid.add_child(h)
-		_gauntlet_ally_sbs[uid] = sb
-
-	var apply_row := HBoxContainer.new()
-	apply_row.add_theme_constant_override("separation", 6)
-	box.add_child(apply_row)
-
-	var apply_btn := Button.new()
-	apply_btn.text = "套用自訂陣容開戰"
-	apply_btn.focus_mode = Control.FOCUS_NONE
-	apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	apply_btn.add_theme_font_size_override("font_size", 10)
-	apply_btn.pressed.connect(func() -> void:
-		var custom: Dictionary = _collect_gauntlet_spinboxes()
-		ArenaManager.set_gauntlet_custom_ally_counts(custom)
-		ArenaManager.start_gauntlet_stage(ArenaManager.current_gauntlet_stage, custom, true)
-	)
-	apply_row.add_child(apply_btn)
-
-	var def_btn := Button.new()
-	def_btn.text = "還原預設"
-	def_btn.focus_mode = Control.FOCUS_NONE
-	def_btn.add_theme_font_size_override("font_size", 10)
-	def_btn.pressed.connect(func() -> void:
-		ArenaManager.reset_gauntlet_default_lineup()
-		_sync_gauntlet_lineup_spinboxes_from_stage(ArenaManager.current_gauntlet_stage)
-		ArenaManager.start_gauntlet_stage(ArenaManager.current_gauntlet_stage, {}, false)
-	)
-	apply_row.add_child(def_btn)
-
-	_gauntlet_csv_label = Label.new()
-	_gauntlet_csv_label.text = "CSV: user://arena_logs/（結算後自動寫出）"
-	_gauntlet_csv_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_gauntlet_csv_label.add_theme_font_size_override("font_size", 9)
-	_gauntlet_csv_label.modulate = Color(0.75, 0.85, 0.92, 0.88)
-	box.add_child(_gauntlet_csv_label)
-
-	_sync_gauntlet_lineup_spinboxes_from_stage(1)
-	return box
-
-
-func _collect_gauntlet_spinboxes() -> Dictionary:
-	var out: Dictionary = {}
-	for uid in _gauntlet_ally_sbs.keys():
-		var sb: SpinBox = _gauntlet_ally_sbs[uid] as SpinBox
-		var n: int = int(sb.value)
-		if n > 0:
-			out[uid] = n
-	return out
-
-
-func _sync_gauntlet_lineup_spinboxes_from_stage(stage_num: int) -> void:
-	var def_ally: Dictionary = ArenaManager.get_gauntlet_stage_def(stage_num).get("ally", {}) as Dictionary
-	for uid in _gauntlet_ally_sbs.keys():
-		var sb: SpinBox = _gauntlet_ally_sbs[uid] as SpinBox
-		sb.set_value_no_signal(float(int(def_ally.get(uid, 0))))
-	_update_gauntlet_points_label()
-
-
-func _update_gauntlet_points_label() -> void:
-	if _gauntlet_points_label == null:
-		return
-	var cur: Dictionary = _collect_gauntlet_spinboxes()
-	var pts: int = ArenaManager.compute_gauntlet_points(cur)
-	_gauntlet_points_label.text = "我方陣容微調（槍/弓 1點、特種 3點）｜目前 %d 點" % pts
-
-
-func _on_gauntlet_stage_updated(stage_num: int, status_text: String) -> void:
-	if _gauntlet_stage_opt != null and _gauntlet_stage_opt.selected != stage_num - 1:
-		_gauntlet_stage_opt.select(clampi(stage_num - 1, 0, _gauntlet_stage_opt.item_count - 1))
-	if _gauntlet_status_label != null:
-		_gauntlet_status_label.text = status_text
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 2)
+	panel.add_child(vbox)
+
+	var hint := Label.new()
+	hint.text = "[ESC / Menu / +] 戰術選單  |  [F5 / ↑] 開戰  |  [F6 / ↓長按] 清空"
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.86, 0.92, 1.0, 0.95))
+	vbox.add_child(hint)
+
+	_formation_csv_label = Label.new()
+	_formation_csv_label.text = ""
+	_formation_csv_label.add_theme_font_size_override("font_size", 10)
+	_formation_csv_label.add_theme_color_override("font_color", Color(0.68, 0.88, 0.74, 0.90))
+	vbox.add_child(_formation_csv_label)
 
 
 func _on_formation_csv_written(csv_path: String) -> void:
