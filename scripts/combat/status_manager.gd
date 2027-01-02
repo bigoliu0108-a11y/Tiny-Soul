@@ -23,7 +23,7 @@ const STONE_EXPLODE_DOT_PCT_PER_TICK: float = 0.005  # 每層 -1% Max HP / s => 
 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
-	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "bleed", "armor_break",
+	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "bleed", "armor_break", "corrupt_armor_break",
 	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "corrupt_dot", "corrupt_mire", "corrupt_mire_linger", "slime_snare",
 	"stone_explode_dot", "freeze", "stun", "time_stasis"
 ]
@@ -37,6 +37,7 @@ const DEFAULT_SPECS: Dictionary = {
 	"corrupt_lingering":  {"duration": 2.0,  "tick_damage": 10.0,  "tick_heal": 0.0,   "tick_interval": 1.0, "is_negative": true},
 	"holy_flame_dot":     {"duration": 2.0,  "tick_damage": 10.0,  "tick_heal": 0.0,   "tick_interval": 1.0, "is_negative": true},
 	"armor_break":        {"duration": 5.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
+	"corrupt_armor_break": {"duration": 6.5, "tick_damage": 0.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
 	"alchemy_vulnerable": {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
 	"brittle":            {"duration": 4.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"black_powder":       {"duration": 6.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
@@ -875,8 +876,15 @@ func get_vulnerability_multiplier() -> float:
 		mult *= 1.15
 	if active_statuses.has("alchemy_vulnerable"):
 		mult *= 1.20
+	# 破甲易傷（聖焰破甲 armor_break 與 腐化破甲 corrupt_armor_break）：取最強來源，不疊加
+	var ab_bonus: float = 0.0
 	if active_statuses.has("armor_break"):
-		mult *= 1.25
+		ab_bonus = maxf(ab_bonus, 0.25)
+	if active_statuses.has("corrupt_armor_break"):
+		var cab_val: float = clampf(float(active_statuses["corrupt_armor_break"].get("intensity", 0.25)), 0.0, 2.0)
+		ab_bonus = maxf(ab_bonus, cab_val)
+	if ab_bonus > 0.0:
+		mult *= (1.0 + ab_bonus)
 	if active_statuses.has("special_parry_vuln"):
 		var pv_bonus: float = clampf(float(active_statuses["special_parry_vuln"].get("intensity", 0.30)), 0.0, 2.0)
 		mult *= (1.0 + pv_bonus)
@@ -898,6 +906,16 @@ func get_reduction_multiplier() -> float:
 
 
 ## 承受傷害總倍率：ignore_reduction = true（真實衝擊傷，如煉獄崩解 3.2x）時忽略減傷，保留易傷增幅
+## MAGE-03：若目標受 corrupt_armor_break 破甲且未被同級或更高 armor_break 覆蓋，回傳其實際易傷加成（預設 0.25）
+func get_corrupt_armor_break_bonus() -> float:
+	if not active_statuses.has("corrupt_armor_break"):
+		return 0.0
+	var cab_val: float = clampf(float(active_statuses["corrupt_armor_break"].get("intensity", 0.25)), 0.0, 2.0)
+	if active_statuses.has("armor_break") and cab_val <= 0.25:
+		return 0.0
+	return cab_val
+
+
 func get_damage_taken_multiplier(ignore_reduction: bool = false) -> float:
 	var vuln: float = get_vulnerability_multiplier()
 	if ignore_reduction:
@@ -1006,3 +1024,4 @@ func _process_periodic_ticks() -> void:
 			dot_tick.emit(status_id as String, dmg)
 		if heal > 0.0:
 			hot_tick.emit(status_id as String, heal)
+

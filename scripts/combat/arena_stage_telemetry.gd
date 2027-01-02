@@ -71,6 +71,9 @@ var mage_blink_casts: int = 0
 var mage_mire_casts: int = 0
 var mage_dot_dmg_total: float = 0.0
 var mage_dot_tank_dmg: float = 0.0
+var mage_armor_break_applications: int = 0
+var mage_armor_break_bonus_dmg: float = 0.0
+var mage_mire_linger_unit_sec: float = 0.0
 var cavalry_charge_casts: int = 0
 var cavalry_charge_parried: int = 0
 var cavalry_breakthrough_casts: int = 0
@@ -163,6 +166,9 @@ func start_stage(cfg: Dictionary) -> void:
 	mage_mire_casts = 0
 	mage_dot_dmg_total = 0.0
 	mage_dot_tank_dmg = 0.0
+	mage_armor_break_applications = 0
+	mage_armor_break_bonus_dmg = 0.0
+	mage_mire_linger_unit_sec = 0.0
 	cavalry_charge_casts = 0
 	cavalry_charge_parried = 0
 	cavalry_breakthrough_casts = 0
@@ -325,6 +331,21 @@ func record_mage_dot_damage(amount: float, target_is_tank: bool = false) -> void
 		mage_dot_dmg_total += amount
 		if target_is_tank:
 			mage_dot_tank_dmg += amount
+
+
+func record_mage_armor_break_application() -> void:
+	if active:
+		mage_armor_break_applications += 1
+
+
+func record_mage_armor_break_bonus_damage(amount: float) -> void:
+	if active and amount > 0.0:
+		mage_armor_break_bonus_dmg += amount
+
+
+func record_mage_mire_linger_unit_sec(sec: float) -> void:
+	if active and sec > 0.0:
+		mage_mire_linger_unit_sec += sec
 
 
 func record_cavalry_charge_cast() -> void:
@@ -638,6 +659,9 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,mage_mire_casts,%d" % mage_mire_casts)
 	f.store_line("result,mage_dot_dmg_total,%.1f" % mage_dot_dmg_total)
 	f.store_line("result,mage_dot_tank_dmg,%.1f" % mage_dot_tank_dmg)
+	f.store_line("result,mage_armor_break_applications,%d" % mage_armor_break_applications)
+	f.store_line("result,mage_armor_break_bonus_dmg,%.1f" % mage_armor_break_bonus_dmg)
+	f.store_line("result,mage_mire_linger_unit_sec,%.2f" % mage_mire_linger_unit_sec)
 	f.store_line("result,cavalry_charge_casts,%d" % cavalry_charge_casts)
 	f.store_line("result,cavalry_charge_parried,%d" % cavalry_charge_parried)
 	f.store_line("result,cavalry_breakthrough_casts,%d" % cavalry_breakthrough_casts)

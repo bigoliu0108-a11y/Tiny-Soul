@@ -103,6 +103,8 @@ var _mage_v2_last_burst_hit_time: float = -1.0
 var _corrupt_dot_vfx_sprite: Sprite3D = null
 var _corrupt_dot_vfx_stacks: int = 0
 var _corrupt_dot_vfx_elapsed: float = 0.0
+var _corrupt_armor_break_vfx_sprite: Sprite3D = null
+var _corrupt_armor_break_vfx_elapsed: float = 0.0
 
 ## 動作前搖／衝刺／特殊狀態
 var _active_action_name: String = ""
@@ -1079,6 +1081,10 @@ func _tick_timers(delta: float) -> void:
 	if _post_attack_pause_timer > 0.0:
 		_post_attack_pause_timer = maxf(0.0, _post_attack_pause_timer - delta)
 	_update_unit_corrupt_dot_vfx(delta)
+	_update_unit_corrupt_armor_break_vfx(delta)
+	if not is_dead and is_instance_valid(status_manager) and status_manager.has_status("corrupt_mire_linger") and not status_manager.has_status("corrupt_mire"):
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_mage_mire_linger_unit_sec(delta)
 	if _mage_mire_recover_timer > 0.0:
 		_mage_mire_recover_timer = maxf(0.0, _mage_mire_recover_timer - delta)
 		if is_instance_valid(_anim_sprite):
@@ -3817,6 +3823,10 @@ func receive_damage(packet: DamagePacket) -> float:
 		if ArenaManager.is_stage_telemetry_active():
 			var h_src: String = BossModeTelemetry.classify_hero_damage_source(packet, ArenaManager.hero) if from_hero_g else ""
 			ArenaManager.stage_telemetry.record_unit_damage(data.faction, data.unit_id, effective_dmg, from_hero_g, h_src, att_side, att_uid)
+			if is_instance_valid(status_manager) and status_manager.has_method("get_corrupt_armor_break_bonus"):
+				var cab_bonus: float = float(status_manager.call("get_corrupt_armor_break_bonus"))
+				if cab_bonus > 0.0:
+					ArenaManager.stage_telemetry.record_mage_armor_break_bonus_damage(effective_dmg * (cab_bonus / (1.0 + cab_bonus)))
 	_hurt_flash_timer = maxf(_hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
 	if is_dummy_passive:
 		_dummy_idle_regen_timer = 3.5
@@ -4005,6 +4015,8 @@ func _die() -> void:
 	_cancel_shield_v2_guard_on_death()
 	if _corrupt_dot_vfx_sprite != null and is_instance_valid(_corrupt_dot_vfx_sprite):
 		_corrupt_dot_vfx_sprite.visible = false
+	if _corrupt_armor_break_vfx_sprite != null and is_instance_valid(_corrupt_armor_break_vfx_sprite):
+		_corrupt_armor_break_vfx_sprite.visible = false
 	if is_instance_valid(status_manager):
 		status_manager.clear_all()
 	_cancel_corrupt_shield_on_death()
@@ -6615,28 +6627,134 @@ func compute_mage_blink_safe_point() -> Dictionary:
 			threat_cnt += 1
 	if threat_cnt == 0:
 		return {"ok": false, "pos": Vector3.ZERO}
-	var centroid: Vector3 = threat_sum / float(threat_cnt)
-	var away := Vector3(global_position.x - centroid.x, 0.0, global_position.z - centroid.z)
-	if away.length_squared() < 0.0001:
-		away = Vector3(global_position.x - nearest_pos.x, 0.0, global_position.z - nearest_pos.z)
-	if away.length_squared() < 0.0001:
-		away = Vector3.RIGHT if data.faction == "enemy" else Vector3.LEFT
-	away = away.normalized()
 
-	var angles_deg: Array[float] = [0.0, 45.0, -45.0, 90.0, -90.0]
-	for deg in angles_deg:
-		var dir: Vector3 = away.rotated(Vector3.UP, deg_to_rad(deg))
-		var cand := Vector3(global_position.x + dir.x * blink_dist, 0.0, global_position.z + dir.z * blink_dist)
-		if not ArenaManager.is_inside_arena_oval(cand, inset):
+	# MAGE-03：己方側方向（敵方在 +X 往 -X 推進，友方在 -X 往 +X 推進）
+	var own_sign: float = 1.0 if data.faction == "enemy" else -1.0
+	var own_side_dir := Vector3(own_sign, 0.0, 0.0)
+	var threat_centroid: Vector3 = threat_sum / float(threat_cnt)
+	var threat_from_behind: bool = ((threat_centroid.x - global_position.x) * own_sign) > 0.25
+
+	# 收集存活的己方前排（槍兵／近戰），計算重心與最前線 X
+	var own_group: String = "enemy_units" if data.faction == "enemy" else "ally_units"
+	var fl_sum := Vector3.ZERO
+	var fl_cnt: int = 0
+	var fl_front_x: float = INF if own_sign > 0.0 else -INF
+	for u in get_tree().get_nodes_in_group(own_group):
+		if u == self or not is_instance_valid(u) or not (u is Node3D):
 			continue
-		var safe: bool = true
+		if u.has_method("is_alive") and not bool(u.call("is_alive")):
+			continue
+		var ud: Variant = u.get("data")
+		if ud == null or bool(ud.get("is_ranged")):
+			continue
+		var up: Vector3 = (u as Node3D).global_position
+		fl_sum += Vector3(up.x, 0.0, up.z)
+		fl_cnt += 1
+		if own_sign > 0.0:
+			fl_front_x = minf(fl_front_x, up.x)
+		else:
+			fl_front_x = maxf(fl_front_x, up.x)
+
+	var min_move_dist: float = 1.5
+	var eval_candidate := func(raw_pos: Vector3) -> Dictionary:
+		var cand: Vector3 = ArenaManager.clamp_to_arena_oval(Vector3(raw_pos.x, 0.0, raw_pos.z), inset)
+		var moved: float = Vector2(cand.x - global_position.x, cand.z - global_position.z).length()
+		if moved < min_move_dist:
+			return {"ok": false}
+		if fl_cnt > 0 and ((cand.x - fl_front_x) * own_sign) < 0.0:
+			return {"ok": false}
+		var min_h_dist: float = INF
 		for t3 in hostiles:
 			var d_e: float = Vector2(t3.global_position.x - cand.x, t3.global_position.z - cand.z).length()
 			if d_e < min_safe:
-				safe = false
-				break
-		if safe:
-			return {"ok": true, "pos": cand}
+				return {"ok": false}
+			if d_e < min_h_dist:
+				min_h_dist = d_e
+		return {"ok": true, "pos": cand, "min_h_dist": min_h_dist, "moved": moved}
+
+	if fl_cnt > 0:
+		var fl_centroid: Vector3 = fl_sum / float(fl_cnt)
+		var ideal_pos := Vector3(fl_centroid.x + own_sign * 2.5, 0.0, fl_centroid.z)
+		var raw_cands: Array[Vector3] = []
+		if threat_from_behind:
+			# 威脅來自背後（如刺客瞬移至身後）：改向側向閃現，仍絕不越過己方前排
+			var side_angles: Array[float] = [90.0, -90.0, 67.5, -67.5, 112.5, -112.5, 45.0, -45.0]
+			for deg in side_angles:
+				var dir: Vector3 = own_side_dir.rotated(Vector3.UP, deg_to_rad(deg))
+				raw_cands.append(Vector3(global_position.x + dir.x * blink_dist, 0.0, global_position.z + dir.z * blink_dist))
+		else:
+			# 優先鎖定己方槍兵／前排重心後方 2–3m 區間
+			for bd in [2.5, 2.0, 3.0]:
+				for z_off in [0.0, 1.5, -1.5, 3.0, -3.0]:
+					var target_p := Vector3(fl_centroid.x + own_sign * bd, 0.0, fl_centroid.z + z_off)
+					var delta_v := Vector3(target_p.x - global_position.x, 0.0, target_p.z - global_position.z)
+					var dlen: float = delta_v.length()
+					if dlen > blink_dist and dlen > 0.001:
+						target_p = global_position + delta_v * (blink_dist / dlen)
+					raw_cands.append(target_p)
+			for i in range(16):
+				var dir: Vector3 = own_side_dir.rotated(Vector3.UP, deg_to_rad(float(i) * 22.5))
+				raw_cands.append(Vector3(global_position.x + dir.x * blink_dist, 0.0, global_position.z + dir.z * blink_dist))
+
+		var best_ok: bool = false
+		var best_pos := Vector3.ZERO
+		var best_score: float = -INF
+		for rc in raw_cands:
+			var ev: Dictionary = eval_candidate.call(rc)
+			if not bool(ev.get("ok", false)):
+				continue
+			var cp: Vector3 = ev["pos"] as Vector3
+			var mhd: float = float(ev["min_h_dist"])
+			var behind_off: float = (cp.x - fl_centroid.x) * own_sign
+			var score: float = 0.0
+			if threat_from_behind:
+				var move_dir := Vector2(cp.x - global_position.x, cp.z - global_position.z).normalized()
+				score += absf(move_dir.y) * 8.0
+				score += minf(mhd, 8.0) * 1.2
+				if behind_off >= 2.0 and behind_off <= 3.0:
+					score += 2.0
+			else:
+				if behind_off >= 2.0 and behind_off <= 3.0:
+					score += 8.0
+				elif behind_off > 3.0:
+					score += 3.0 - (behind_off - 3.0) * 1.2
+				elif behind_off >= 0.0:
+					score -= (2.0 - behind_off) * 2.5
+				else:
+					score -= 10.0 + absf(behind_off) * 2.0
+				score -= cp.distance_to(ideal_pos) * 0.7
+				score += minf(mhd, 8.0) * 0.6
+			if score > best_score:
+				best_score = score
+				best_pos = cp
+				best_ok = true
+		if best_ok:
+			return {"ok": true, "pos": best_pos}
+		return {"ok": false, "pos": Vector3.ZERO}
+
+	# 前排全滅：背離最近威脅，但仍朝向己方側閃現（若威脅在背後則先試側向）
+	var away := Vector3(global_position.x - nearest_pos.x, 0.0, global_position.z - nearest_pos.z)
+	if away.length_squared() < 0.0001:
+		away = own_side_dir
+	else:
+		away = away.normalized()
+
+	var try_dirs: Array[Vector3] = []
+	if threat_from_behind:
+		for deg in [90.0, -90.0, 60.0, -60.0, 30.0, -30.0, 0.0]:
+			try_dirs.append(own_side_dir.rotated(Vector3.UP, deg_to_rad(deg)))
+	else:
+		for deg in [0.0, 30.0, -30.0, 45.0, -45.0, 60.0, -60.0, 90.0, -90.0]:
+			var d1: Vector3 = away.rotated(Vector3.UP, deg_to_rad(deg))
+			if d1.x * own_sign >= -0.05:
+				try_dirs.append(d1)
+		for deg in [0.0, 45.0, -45.0, 90.0, -90.0]:
+			try_dirs.append(own_side_dir.rotated(Vector3.UP, deg_to_rad(deg)))
+
+	for dir in try_dirs:
+		var ev: Dictionary = eval_candidate.call(Vector3(global_position.x + dir.x * blink_dist, 0.0, global_position.z + dir.z * blink_dist))
+		if bool(ev.get("ok", false)):
+			return {"ok": true, "pos": ev["pos"] as Vector3}
 	return {"ok": false, "pos": Vector3.ZERO}
 
 
@@ -6762,6 +6880,8 @@ func _start_mage_burst(target: Node3D) -> void:
 	if _action_dir.length_squared() < 0.0001:
 		_action_dir = Vector3.LEFT if data.faction == "enemy" else Vector3.RIGHT
 	_facing_dir = _action_dir
+	# MAGE-03：corrupt_burst 冷卻自前搖起手起算（週期 6.5s，不再於 2.70s 收招完畢後才起算）
+	_skill_cooldowns["corrupt_burst"] = data.get_skill_float("corrupt_burst", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
 	var radius: float = data.get_skill_float("corrupt_burst", "radius", 2.4)
 	var raw_center: Vector3 = target.global_position if is_instance_valid(target) else (global_position + _action_dir * 4.0)
 	_mage_burst_center = ArenaManager.clamp_to_arena_oval(raw_center, 0.35)
@@ -6870,8 +6990,14 @@ func _tick_mage_burst(_delta: float) -> void:
 					if sm != null and is_instance_valid(sm) and sm.has_method("apply_corrupt_dot_burst"):
 						var t_inv: bool = (t3.get("invincible_timer") != null and float(t3.get("invincible_timer")) > 0.0) or (t3.get("realtime_invincible_timer") != null and float(t3.get("realtime_invincible_timer")) > 0.0)
 						sm.call("apply_corrupt_dot_burst", data.faction, data.unit_id, self, t_inv, dot_dur, tank_t2_dur)
+						# MAGE-03 腐蝕破甲：命中 is_tank 掛 corrupt_armor_break（全來源 +25% 受傷，持續 6.5s，後續爆裂刷新、取最強不疊加）
+						if _is_target_tank(t3):
+							var ab_bonus: float = data.get_skill_float("corrupt_burst", "armor_break_bonus", 0.25)
+							if bool(sm.call("apply_status", "corrupt_armor_break", tank_t2_dur, 0.0, ab_bonus, t_inv)):
+								sm.call("set_status_applier", "corrupt_armor_break", false, data.faction, data.unit_id)
+								if ArenaManager.is_stage_telemetry_active():
+									ArenaManager.stage_telemetry.record_mage_armor_break_application()
 	if _action_timer >= _action_total:
-		_skill_cooldowns["corrupt_burst"] = data.get_skill_float("corrupt_burst", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
 		_finish_current_action(true)
 
 
@@ -7017,6 +7143,39 @@ func _update_unit_corrupt_dot_vfx(delta: float) -> void:
 	_corrupt_dot_vfx_sprite.visible = true
 	_corrupt_dot_vfx_elapsed += delta
 	_corrupt_dot_vfx_sprite.frame = int(_corrupt_dot_vfx_elapsed * 10.0) % 8
+
+
+# --- MAGE-03 腐蝕破甲 debuff 指示 VFX（沿用既有 armor_break_loop_1x6 Sprite3D 並調為腐化紫；待美術客製專屬圖） ---
+func _update_unit_corrupt_armor_break_vfx(delta: float) -> void:
+	var has_cab: bool = not is_dead and is_instance_valid(status_manager) and status_manager.has_status("corrupt_armor_break")
+	if not has_cab:
+		if _corrupt_armor_break_vfx_sprite != null and is_instance_valid(_corrupt_armor_break_vfx_sprite):
+			_corrupt_armor_break_vfx_sprite.visible = false
+		return
+	if _corrupt_armor_break_vfx_sprite == null or not is_instance_valid(_corrupt_armor_break_vfx_sprite):
+		var sp := Sprite3D.new()
+		sp.name = "CorruptArmorBreakVfx"
+		sp.hframes = 6
+		sp.vframes = 1
+		sp.frame = 0
+		sp.pixel_size = 0.0095
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.shaded = false
+		sp.transparent = true
+		sp.modulate = Color(0.85, 0.35, 1.0, 0.92)
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = 49
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var tex: Texture2D = load("res://assets/vfx/gapfill/minion_holy_mage_armor_break_loop_1x6.png") as Texture2D
+		if tex != null:
+			sp.texture = tex
+		var h_off: float = (data.collision_height if data != null else 1.5) * special_visual_scale * 0.95
+		sp.position = Vector3(0.0, h_off, 0.0)
+		add_child(sp)
+		_corrupt_armor_break_vfx_sprite = sp
+	_corrupt_armor_break_vfx_sprite.visible = true
+	_corrupt_armor_break_vfx_elapsed += delta
+	_corrupt_armor_break_vfx_sprite.frame = int(_corrupt_armor_break_vfx_elapsed * 10.0) % 6
 
 
 # ==============================================================================
@@ -7671,3 +7830,4 @@ func _tick_spitter_v2_retreat(_delta: float) -> void:
 	if _action_timer >= _action_total:
 		_skill_cooldowns["spike_retreat"] = data.get_skill_float("spike_retreat", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
 		_finish_current_action(true)
+
