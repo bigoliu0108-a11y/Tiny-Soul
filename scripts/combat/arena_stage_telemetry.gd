@@ -659,9 +659,6 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,mage_mire_casts,%d" % mage_mire_casts)
 	f.store_line("result,mage_dot_dmg_total,%.1f" % mage_dot_dmg_total)
 	f.store_line("result,mage_dot_tank_dmg,%.1f" % mage_dot_tank_dmg)
-	f.store_line("result,mage_armor_break_applications,%d" % mage_armor_break_applications)
-	f.store_line("result,mage_armor_break_bonus_dmg,%.1f" % mage_armor_break_bonus_dmg)
-	f.store_line("result,mage_mire_linger_unit_sec,%.2f" % mage_mire_linger_unit_sec)
 	f.store_line("result,cavalry_charge_casts,%d" % cavalry_charge_casts)
 	f.store_line("result,cavalry_charge_parried,%d" % cavalry_charge_parried)
 	f.store_line("result,cavalry_breakthrough_casts,%d" % cavalry_breakthrough_casts)
@@ -676,6 +673,9 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,spitter_retreat_casts,%d" % spitter_retreat_casts)
 	f.store_line("result,spitter_isolations,%d" % spitter_isolations)
 	f.store_line("result,spitter_pin_kills,%d" % spitter_pin_kills)
+	f.store_line("result,mage_armor_break_applications,%d" % mage_armor_break_applications)
+	f.store_line("result,mage_armor_break_bonus_dmg,%.1f" % mage_armor_break_bonus_dmg)
+	f.store_line("result,mage_mire_linger_unit_sec,%.2f" % mage_mire_linger_unit_sec)
 	f.store_line("")
 
 	f.store_line("[unit_stats]")
@@ -774,3 +774,4 @@ func _resolve_game_version() -> String:
 		if not s.is_empty():
 			return s
 	return "unknown"
+

@@ -567,3 +567,11 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
 - 修正：上述四項冷卻錯峰／收招停頓／繞行移速（統一 `0.66×`）改為雙陣營非首領（排除 `enemy_wolf`）完全對稱，並於 `ArenaManager.start_battle()` 開戰後隨機打散雙方 AI 單位於 `arena_root` 的子節點順序（`_shuffle_combat_unit_tree_order`）。
 - 驗證：5 槍＋2 弓純鏡像常規 20 場 `ally 11 / enemy 9`、換邊對稱 20 場 `ally 10 / enemy 10`（合計 40 場 `21 vs 19`，52.5% vs 47.5%）。
 - 刺客雙陣營對稱修正：修正 `ai_unit.gd` 中 `_tick_assassin_stealth_standby`／`_find_assassin_flank_anchor`／`_is_any_ally_or_hero_in_combat`／`_find_best_ranged_enemy_target` 原硬編碼 `enemy_units`／`active_allies` 問題，使敵方人類刺客正常潛行與突襲後排。新 4×4 交叉矩陣（80 場）見 `docs/balance/MATRIX_4x4_v2.md`（我方總勝率由 67/80 修正為 45/80，三組反對稱對戰完美互補）。
+
+
+【MAGE-03 腐化術士剋坦調整同步（2027-01-02，分支 mage-03）】
+- corrupt_mire：CD 10.0s → 7.0s；新增離圈殘留狀態 corrupt_mire_linger（持續 2.0s，AI 維持 -40% 移速與 -30% 攻速，走 StatusManager 取最強來源不疊加；主角與 Boss 規則不變；位移技封鎖僅於泥沼區內 corrupt_mire 生效，殘留期不鎖位移技）。
+- corrupt_blink：落點優先選於存活己方前排（槍兵／近戰）重心後方 2–3m，且絕不越過己方最前線；威脅來自背後（如刺客背刺）時改向側向閃現；全候選點以 ArenaManager.clamp_to_arena_oval(0.35) 邊界內縮；前排全滅時背離最近威脅並朝己方側閃現。
+- corrupt_burst：冷卻（6.5s）改自前搖起手起算（完整週期由 ~9.2s 縮短為 6.5s），前搖 1.20s 與收招 1.50s（總長 2.70s）維持不變。
+- 腐蝕破甲（corrupt_armor_break）：corrupt_burst 命中 is_tank 目標時透過 StatusManager 附加 +25% 全來源承受傷害易傷，持續 6.5s（對應坦克第 2 層 corrupt_dot），後續爆裂可刷新，與聖焰 armor_break 取最強不疊加；歸屬記錄為 enemy_mage；Sprite3D 指示暫沿用 minion_holy_mage_armor_break_loop_1x6.png（腐化紫調色），後續可請美術補專屬圖。
+- 遙測 CSV v1.1：保留 mage_blink_casts，於 result 末尾新增 mage_armor_break_applications、mage_armor_break_bonus_dmg、mage_mire_linger_unit_sec；驗收腳本 tools/check_mage_03.gd（25/25 PASS），實戰數據見 docs/balance/MAGE03.md。
