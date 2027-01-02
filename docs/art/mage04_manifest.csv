@@ -1,0 +1,9 @@
+file,frame_size,frames,fps,ticks,hold,hit,pivot,loop,notes
+assets/units/enemy_mage/skill_death_curse_channel_start_1x4.png,512x320,4,12,,,,"160,290",no,channel start; two-sheet split (_start then _loop); then go to skill_death_curse_channel_loop_1x6
+assets/units/enemy_mage/skill_death_curse_channel_loop_1x6.png,512x320,6,10,,,,"160,290",yes,channel loop; f0 connects from start f3
+assets/vfx/specials/vfx_death_curse_tether_red_1x8.png,512x64,8,12,,,,"256,32",yes,"horizontally tileable; energy flows toward -X (mage at left); stretch by tiling, do not scale X"
+assets/vfx/specials/vfx_death_curse_tether_cap_mage_1x8.png,64x64,8,12,,,,"56,32",yes,mage-end cap; pivot at right-center where its wisp joins the tether
+assets/vfx/specials/vfx_death_curse_tether_cap_target_1x8.png,64x64,8,12,,,,"8,32",yes,target-end cap; pivot at left-center where its wisps join the tether
+assets/vfx/specials/vfx_death_curse_mark_red_1x8.png,256x256,8,10,,,,"128,128",yes,ground sigil under target feet; draw below body armor-break icon
+assets/vfx/specials/vfx_death_curse_break_1x6.png,256x128,6,24,,,2,"128,64",no,tether snap on interrupt; ~0.25s
+assets/vfx/juice/vfx_parry_projectile_shatter_yellow_1x6.png,256x256,6,24,,,1,"128,128",no,precise parry of yellow projectiles; ~0.25s; low priority

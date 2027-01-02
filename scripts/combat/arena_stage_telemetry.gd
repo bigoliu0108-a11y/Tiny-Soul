@@ -88,6 +88,16 @@ var spitter_interrupts: int = 0
 var spitter_retreat_casts: int = 0
 var spitter_isolations: int = 0
 var spitter_pin_kills: int = 0
+## PARRY-PROJ-01：黃色投射物被主角 PARRY 碎裂消失數量
+var parry_projectile_shattered: int = 0
+## MAGE-04：索命咒 death_curse 遙測 5 欄
+var mage_curse_casts: int = 0
+var mage_curse_interrupted: int = 0
+var mage_curse_interrupted_by: Array[String] = []
+var mage_curse_dmg_total: float = 0.0
+var _mage_first_cursed_tank_id: int = -1
+var _mage_first_cursed_start_sec: float = -1.0
+var mage_tank_melt_sec: float = -1.0
 
 ## hero_uptime_pct (matches BossModeTelemetry)
 var _hero_uptime_sec: float = 0.0
@@ -183,6 +193,14 @@ func start_stage(cfg: Dictionary) -> void:
 	spitter_retreat_casts = 0
 	spitter_isolations = 0
 	spitter_pin_kills = 0
+	parry_projectile_shattered = 0
+	mage_curse_casts = 0
+	mage_curse_interrupted = 0
+	mage_curse_interrupted_by.clear()
+	mage_curse_dmg_total = 0.0
+	_mage_first_cursed_tank_id = -1
+	_mage_first_cursed_start_sec = -1.0
+	mage_tank_melt_sec = -1.0
 	_hero_uptime_sec = 0.0
 	_hero_recent_dmg_timer = 0.0
 
@@ -416,6 +434,41 @@ func record_spitter_isolation() -> void:
 func record_spitter_pin_kill() -> void:
 	if active:
 		spitter_pin_kills += 1
+
+
+func record_parry_projectile_shattered() -> void:
+	if active:
+		parry_projectile_shattered += 1
+
+
+func record_mage_curse_cast(target_node: Node) -> void:
+	if not active:
+		return
+	mage_curse_casts += 1
+	if _mage_first_cursed_tank_id < 0 and target_node != null and is_instance_valid(target_node):
+		_mage_first_cursed_tank_id = target_node.get_instance_id()
+		_mage_first_cursed_start_sec = elapsed_sec
+
+
+func record_mage_curse_interrupted(by_source: String) -> void:
+	if not active:
+		return
+	mage_curse_interrupted += 1
+	var src: String = by_source if not by_source.is_empty() else "unknown"
+	mage_curse_interrupted_by.append(src)
+
+
+func record_mage_curse_damage(amount: float) -> void:
+	if not active or amount <= 0.0:
+		return
+	mage_curse_dmg_total += amount
+
+
+func notify_mage_curse_tank_died(unit_node: Node) -> void:
+	if not active or _mage_first_cursed_tank_id < 0 or mage_tank_melt_sec >= 0.0:
+		return
+	if unit_node != null and unit_node.get_instance_id() == _mage_first_cursed_tank_id:
+		mage_tank_melt_sec = maxf(0.0, elapsed_sec - _mage_first_cursed_start_sec)
 
 
 ## MAGE-02：敵方單位對主角造成之 DoT 同步計入該單位 [unit_stats].dmg_dealt（不動 hero_dmg_dealt / ally_dmg_dealt，不影響 hero_dmg_share_pct 分母）
@@ -676,6 +729,14 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,mage_armor_break_applications,%d" % mage_armor_break_applications)
 	f.store_line("result,mage_armor_break_bonus_dmg,%.1f" % mage_armor_break_bonus_dmg)
 	f.store_line("result,mage_mire_linger_unit_sec,%.2f" % mage_mire_linger_unit_sec)
+	f.store_line("result,parry_projectile_shattered,%d" % parry_projectile_shattered)
+	f.store_line("result,mage_curse_casts,%d" % mage_curse_casts)
+	f.store_line("result,mage_curse_interrupted,%d" % mage_curse_interrupted)
+	var int_by_str: String = "N/A" if mage_curse_interrupted_by.is_empty() else ";".join(mage_curse_interrupted_by)
+	f.store_line("result,mage_curse_interrupted_by,%s" % int_by_str)
+	f.store_line("result,mage_curse_dmg_total,%.1f" % mage_curse_dmg_total)
+	var melt_str: String = "N/A" if mage_tank_melt_sec < 0.0 else ("%.2f" % mage_tank_melt_sec)
+	f.store_line("result,mage_tank_melt_sec,%s" % melt_str)
 	f.store_line("")
 
 	f.store_line("[unit_stats]")

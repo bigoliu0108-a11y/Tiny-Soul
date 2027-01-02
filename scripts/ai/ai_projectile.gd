@@ -36,6 +36,10 @@ var spitter_fan_shared_hits: Array = []
 var spitter_isolation_flag: Array = []
 
 const MAX_PROJECTILE_POOL: int = 48
+## PARRY-PROJ-01 / MAGE-04 美術包：黃色投射物被精準格擋碎裂 VFX（256x256, 6f, 24fps, hit=1, 不循環）
+const PARRY_SHATTER_VFX_PATH: String = "res://assets/vfx/juice/vfx_parry_projectile_shatter_yellow_1x6.png"
+const PARRY_SHATTER_VFX_FRAMES: int = 6
+const PARRY_SHATTER_VFX_FPS: float = 24.0
 static var _pool: Array[AiProjectile] = []
 
 var _traveled: float = 0.0
@@ -446,19 +450,19 @@ func _physics_process(delta: float) -> void:
 			var dealt_dmg: float = 0.0
 			if t3.has_method("receive_damage"):
 				dealt_dmg = float(t3.call("receive_damage", pkt))
+			# PARRY-PROJ-01：所有 allow_parry=true 的黃色投射物被主角 PARRY 時，共用「當場碎裂消失」規則
+			# 停止移動與貫穿、不傷後方單位、不觸發後續效果（背後骨刺／DoT／腐化池）、不反彈
+			if allow_parry and pkt.was_parried:
+				_handle_parried_shatter(old_pos, t3)
+				_recycle()
+				return
 			if is_spitter_main_spike:
-				if pkt.was_parried:
-					if attacker != null and is_instance_valid(attacker) and attacker.has_method("on_spitter_main_spike_parried"):
-						attacker.call("on_spitter_main_spike_parried")
-					_recycle()
-					return
-				else:
-					t3.set_meta("_spitter_pinned_until", Time.get_ticks_msec() + 3000)
-					_spawn_spitter_rear_fan(t3)
-					if was_alive_before and t3.get("is_dead") != null and bool(t3.get("is_dead")):
-						t3.remove_meta("_spitter_pinned_until")
-						if ArenaManager.is_stage_telemetry_active():
-							ArenaManager.stage_telemetry.record_spitter_pin_kill()
+				t3.set_meta("_spitter_pinned_until", Time.get_ticks_msec() + 3000)
+				_spawn_spitter_rear_fan(t3)
+				if was_alive_before and t3.get("is_dead") != null and bool(t3.get("is_dead")):
+					t3.remove_meta("_spitter_pinned_until")
+					if ArenaManager.is_stage_telemetry_active():
+						ArenaManager.stage_telemetry.record_spitter_pin_kill()
 			if is_spitter_fan_spike and ArenaManager.is_stage_telemetry_active():
 				var post_kb_t: float = float(t3.get("_knockback_timer")) if t3.get("_knockback_timer") != null else 0.0
 				if post_kb_t > prev_kb_t + 0.01:
@@ -483,6 +487,27 @@ func _physics_process(delta: float) -> void:
 	var out_of_arena: bool = absf(new_pos.x) >= ArenaManager.ARENA_HALF_EXTENT or absf(new_pos.z) >= ArenaManager.ARENA_HALF_EXTENT
 	if _traveled >= max_range or out_of_arena:
 		_recycle()
+
+
+func _handle_parried_shatter(_hit_pos: Vector3, parrier: Node3D) -> void:
+	# 音效沿用 hero_controller.gd -> CombatJuice.trigger_perfect_mechanic("PARRY") 的 sfx_parry_clang.wav，避免重複播放
+	var shatter_pos: Vector3 = Vector3(global_position.x, 1.05, global_position.z)
+	if parrier != null and is_instance_valid(parrier):
+		shatter_pos = (global_position + parrier.global_position) * 0.5
+		shatter_pos.y = 1.05
+	CombatJuice.spawn_sprite_vfx(
+		PARRY_SHATTER_VFX_PATH,
+		shatter_pos,
+		PARRY_SHATTER_VFX_FRAMES,
+		PARRY_SHATTER_VFX_FPS,
+		0.0110,
+		-direction,
+		get_parent()
+	)
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_parry_projectile_shattered()
+	if is_spitter_main_spike and attacker != null and is_instance_valid(attacker) and attacker.has_method("on_spitter_main_spike_parried"):
+		attacker.call("on_spitter_main_spike_parried")
 
 
 func _spawn_spitter_rear_fan(primary_target: Node3D) -> void:

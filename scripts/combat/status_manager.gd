@@ -14,6 +14,9 @@ signal statuses_changed()
 
 const TICK_INTERVAL: float = 0.5
 const CORRUPT_MIRE_LINGER_DURATION: float = 2.0
+const CORRUPT_DOT_TICK_DAMAGE: float = 4.5
+const CORRUPT_DOT_DAMAGE_MULT: float = 1.0
+const CORRUPT_DOT_MAX_STACKS: int = 2
 const ICE_DR_WINDOW: float = 8.0
 const DEFAULT_ALCHEMY_REACTION_COOLDOWN: float = 3.0
 const INDEPENDENT_STACK_MAX: int = 5
@@ -24,7 +27,7 @@ const STONE_EXPLODE_DOT_PCT_PER_TICK: float = 0.005  # 每層 -1% Max HP / s => 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
 	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "bleed", "armor_break", "corrupt_armor_break",
-	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "corrupt_dot", "corrupt_mire", "corrupt_mire_linger", "slime_snare",
+	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "corrupt_dot", "corrupt_mire", "corrupt_mire_linger", "death_curse_slow", "death_curse_dot", "slime_snare",
 	"stone_explode_dot", "freeze", "stun", "time_stasis"
 ]
 
@@ -49,6 +52,8 @@ const DEFAULT_SPECS: Dictionary = {
 	"corrupt_aura_slow":  {"duration": 0.50, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"corrupt_mire_linger": {"duration": 2.0, "tick_damage": 0.0, "tick_heal": 0.0, "is_negative": true},
 	"corrupt_mire":       {"duration": 0.25, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"death_curse_slow":   {"duration": 15.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"death_curse_dot":    {"duration": 1.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slime_snare":        {"duration": 1.2,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"stun":               {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
@@ -551,6 +556,10 @@ func get_move_speed_multiplier() -> float:
 	if active_statuses.has("corrupt_mire_linger"):
 		var linger_slow: float = clampf(float(active_statuses["corrupt_mire_linger"].get("intensity", 0.40)), 0.05, 0.90)
 		slow_mult = minf(slow_mult, 1.0 - linger_slow)
+	# MAGE-04：索命咒緩速（預設 80%），取最強來源不疊加
+	if active_statuses.has("death_curse_slow"):
+		var dc_slow: float = clampf(float(active_statuses["death_curse_slow"].get("intensity", 0.80)), 0.05, 0.95)
+		slow_mult = minf(slow_mult, 1.0 - dc_slow)
 	# CAVALRY-01 v2：slow_immune 僅豁免移速減緩，絕不解除 corrupt_mire 的 is_movement_skill_locked()
 	if active_statuses.has("slow_immune"):
 		slow_mult = 1.0
@@ -634,37 +643,45 @@ func _resolve_corrupt_dot_ref() -> Dictionary:
 	return {"max_hp": _resolve_owner_max_hp(), "is_tank": false}
 
 
-## MAGE-01：計算腐化 DoT 每秒傷害（full_dps = min(max_hp * (0.06 坦 / 0.04 其他), 90)，1 層 70%、2 層 100%）
-func compute_corrupt_dot_dps(stacks: int) -> float:
+## MAGE-04：將指定狀態剩餘時間限制在上限內（供索命咒結束時將破甲收斂為 <= 2.0s，不影響更短的狀態）
+func cap_status_remaining(status_id: String, max_rem: float) -> void:
+	if not active_statuses.has(status_id):
+		return
+	var entry: Dictionary = active_statuses[status_id]
+	var cur: float = float(entry.get("remaining", 0.0))
+	if cur > max_rem:
+		entry["remaining"] = maxf(0.0, max_rem)
+		statuses_changed.emit()
+
+
+## MAGE-04：計算固定值腐化 DoT 每秒傷害（每層 4.5 × damage_mult / 0.5s = 9 DPS；2 層 18 DPS，全目標一致）
+func compute_corrupt_dot_dps(stacks: int, tick_damage: float = CORRUPT_DOT_TICK_DAMAGE, damage_mult: float = CORRUPT_DOT_DAMAGE_MULT) -> float:
 	if stacks <= 0:
 		return 0.0
-	var info: Dictionary = _resolve_corrupt_dot_ref()
-	var ref_hp: float = float(info.get("max_hp", 100.0))
-	var is_t: bool = bool(info.get("is_tank", false))
-	var ratio: float = 0.06 if is_t else 0.04
-	var full_dps: float = minf(ref_hp * ratio, 90.0)
-	if stacks == 1:
-		return minf(full_dps * 0.70, 63.0)
-	return full_dps
+	var clamped_st: int = mini(stacks, CORRUPT_DOT_MAX_STACKS)
+	return float(clamped_st) * (tick_damage * damage_mult / TICK_INTERVAL)
 
 
-## MAGE-01 corrupt_bolt：只處理第 1 層（<1 層補到 1 層；否則只刷新第 1 層為 4.0s，絕不刷新第 2 層，不重置跳傷相位）
-func apply_corrupt_dot_bolt(
+## MAGE-04 corrupt_dot 統一疊層邏輯（bolt / burst 共用）：每層固定 4.5 × damage_mult / 0.5s、最多 2 層、再命中層數 +1 且持續時間重置為 4.0s（不延長）、不重置 0.5s 跳傷相位
+func _apply_corrupt_dot_fixed(
 	applier_faction: String,
 	applier_unit_id: String,
-	applier_node: Variant = null,
-	target_invincible: bool = false,
-	duration: float = 4.0
+	applier_node: Variant,
+	target_invincible: bool,
+	duration: float,
+	tick_damage: float,
+	damage_mult: float
 ) -> int:
 	if target_invincible:
 		return get_corrupt_dot_stack_count(applier_faction)
 	var dur: float = maxf(0.1, duration)
 	var key: String = applier_faction if not applier_faction.is_empty() else "enemy"
-	var was_empty: bool = not _corrupt_dot_pools.has(key)
-	if was_empty:
+	if not _corrupt_dot_pools.has(key):
 		_corrupt_dot_pools[key] = {
 			"stacks": [dur],
 			"tick_acc": 0.0,
+			"tick_damage": tick_damage,
+			"damage_mult": damage_mult,
 			"applier_faction": key,
 			"applier_unit_id": applier_unit_id,
 			"applier_node": applier_node,
@@ -679,8 +696,13 @@ func apply_corrupt_dot_bolt(
 		arr.append(dur)
 		pool["tick_acc"] = 0.0
 	else:
-		# 僅刷新第 1 層（index 0），絕不碰第 2 層（index 1），亦不重置 tick_acc
-		arr[0] = dur
+		if arr.size() < CORRUPT_DOT_MAX_STACKS:
+			arr.append(dur)
+		# 重置現有層持續時間為 dur（不延長、不重置 tick_acc）
+		for idx in range(arr.size()):
+			arr[idx] = dur
+	pool["tick_damage"] = tick_damage
+	pool["damage_mult"] = damage_mult
 	pool["applier_unit_id"] = applier_unit_id
 	pool["applier_node"] = applier_node
 	set_status_applier("corrupt_dot", false, key, applier_unit_id)
@@ -688,49 +710,30 @@ func apply_corrupt_dot_bolt(
 	return arr.size()
 
 
-## MAGE-01/02 corrupt_burst：疊加 1 層 DoT（上限 2 層；第 1 層 4.0s，第 2 層坦克 6.5s / 非坦 4.0s；滿 2 層時刷新剩餘最短的那層，不重置跳傷相位）
+## MAGE-04 corrupt_bolt：疊加／刷新固定值腐化 DoT
+func apply_corrupt_dot_bolt(
+	applier_faction: String,
+	applier_unit_id: String,
+	applier_node: Variant = null,
+	target_invincible: bool = false,
+	duration: float = 4.0,
+	tick_damage: float = CORRUPT_DOT_TICK_DAMAGE,
+	damage_mult: float = CORRUPT_DOT_DAMAGE_MULT
+) -> int:
+	return _apply_corrupt_dot_fixed(applier_faction, applier_unit_id, applier_node, target_invincible, duration, tick_damage, damage_mult)
+
+
+## MAGE-04 corrupt_burst：疊加／刷新固定值腐化 DoT
 func apply_corrupt_dot_burst(
 	applier_faction: String,
 	applier_unit_id: String,
 	applier_node: Variant = null,
 	target_invincible: bool = false,
 	duration: float = 4.0,
-	tank_tier2_duration: float = 6.5
+	tick_damage: float = CORRUPT_DOT_TICK_DAMAGE,
+	damage_mult: float = CORRUPT_DOT_DAMAGE_MULT
 ) -> int:
-	if target_invincible:
-		return get_corrupt_dot_stack_count(applier_faction)
-	var dur1: float = maxf(0.1, duration)
-	var info: Dictionary = _resolve_corrupt_dot_ref()
-	var is_t: bool = bool(info.get("is_tank", false))
-	var dur2: float = maxf(0.1, tank_tier2_duration) if is_t else dur1
-	var key: String = applier_faction if not applier_faction.is_empty() else "enemy"
-	if not _corrupt_dot_pools.has(key):
-		_corrupt_dot_pools[key] = {
-			"stacks": [dur1],
-			"tick_acc": 0.0,
-			"applier_faction": key,
-			"applier_unit_id": applier_unit_id,
-			"applier_node": applier_node,
-		}
-		set_status_applier("corrupt_dot", false, key, applier_unit_id)
-		status_applied.emit("corrupt_dot", dur1)
-		statuses_changed.emit()
-		return 1
-	var pool: Dictionary = _corrupt_dot_pools[key]
-	var arr: Array = pool["stacks"] as Array
-	if arr.is_empty():
-		arr.append(dur1)
-		pool["tick_acc"] = 0.0
-	elif arr.size() < 2:
-		arr.append(dur2)
-	else:
-		var min_idx: int = 0 if float(arr[0]) <= float(arr[1]) else 1
-		arr[min_idx] = dur1 if min_idx == 0 else dur2
-	pool["applier_unit_id"] = applier_unit_id
-	pool["applier_node"] = applier_node
-	set_status_applier("corrupt_dot", false, key, applier_unit_id)
-	statuses_changed.emit()
-	return arr.size()
+	return _apply_corrupt_dot_fixed(applier_faction, applier_unit_id, applier_node, target_invincible, duration, tick_damage, damage_mult)
 
 
 func get_corrupt_dot_stack_count(faction_filter: String = "") -> int:
@@ -788,7 +791,9 @@ func _tick_corrupt_dot(delta: float) -> void:
 			acc -= TICK_INTERVAL
 			var st_cnt: int = arr.size()
 			if st_cnt > 0:
-				var tick_dmg: float = compute_corrupt_dot_dps(st_cnt) * TICK_INTERVAL
+				var p_td: float = float(pool.get("tick_damage", CORRUPT_DOT_TICK_DAMAGE))
+				var p_dm: float = float(pool.get("damage_mult", CORRUPT_DOT_DAMAGE_MULT))
+				var tick_dmg: float = compute_corrupt_dot_dps(st_cnt, p_td, p_dm) * TICK_INTERVAL
 				if tick_dmg > 0.0:
 					# 施法者死後 DoT 仍持續，透過 is_instance_valid 安全處理歸屬
 					var a_node: Variant = pool.get("applier_node", null)
@@ -1035,4 +1040,3 @@ func _process_periodic_ticks() -> void:
 			dot_tick.emit(status_id as String, dmg)
 		if heal > 0.0:
 			hot_tick.emit(status_id as String, heal)
-

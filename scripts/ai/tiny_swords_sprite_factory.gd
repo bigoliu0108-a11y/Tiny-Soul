@@ -333,6 +333,8 @@ static func get_sprite_frames(mode: String) -> SpriteFrames:
 				[&"skill_corrupt_burst_charge", "%s/skill_corrupt_burst_charge_1x14.png" % base, 14, 12.0, false],
 				[&"skill_corrupt_blink", "%s/skill_corrupt_blink_1x8.png" % base, 8, 30.0, false],
 				[&"skill_corrupt_mire", "%s/skill_corrupt_mire_1x10.png" % base, 10, 15.0, false],
+				[&"skill_death_curse_channel_start", "%s/skill_death_curse_channel_start_1x4.png" % base, 4, 12.0, false],
+				[&"skill_death_curse_channel_loop", "%s/skill_death_curse_channel_loop_1x6.png" % base, 6, 10.0, true],
 			]
 			for ms in mage_specs:
 				if ResourceLoader.exists(str(ms[1])):

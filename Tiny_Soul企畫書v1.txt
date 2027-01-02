@@ -584,3 +584,18 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
 - 步驟 5 數值：步驟 1～4 後我方盾兵 vs 敵方騎兵 10 場仍為盾兵 10/10，達到「≥4/10」條件，因此套用 max_hp 550 → 620、move_speed 4.5 → 4.8。
 - CAVALRY-02 與 MAGE-03 合併後的泥沼規則：騎兵在泥沼區內（corrupt_mire）不被封鎖移動或技能，移速為 50%（突圍 slow_immune 不免除）；MAGE-03 的離圈殘留 corrupt_mire_linger 對騎兵同樣生效，但只作為緩速（AI -40%，與其他緩速取最強），殘留期本來就不鎖位移技。其他單位規則不變。
 - CAVALRY-02 驗證結果（未達標）：我方盾兵 vs 敵方人類騎兵，步驟 1～4 後 10 場為盾兵 10 勝；套用步驟 5 後再跑 10 場仍為盾兵 10 勝（另一次重跑前 8 場亦全為盾兵勝）。診斷：敵方騎兵起手衝鋒時目標為我方弓兵，但當時我方盾兵尚未舉盾（起手與去程開始時 _shield_v2_guard_active 皆為 false），因此步驟 1 的避盾路線在實戰中從未觸發；騎兵每場只衝鋒 1 次，約 9～13.6s 被我方槍兵擊殺。騎兵列部分結果（各 5 場，我方騎兵勝場）：vs 人類盾兵 0/5、vs 人類騎兵 3/5、vs 人類刺客 2/5；vs 腐化術士只完成 2 場（皆勝）即因停止調參而中止；刺客 vs 敵方騎兵未跑。完整 3×4 與腐化刺兵 A/B 未完成。狀態：待簽核，後續由 Antigravity 接手。
+
+【PARRY-PROJ-01 黃色投射物被精準格擋即碎裂消失（2027-01-02，待簽核）】
+- 共用基底規則（`scripts/ai/ai_projectile.gd`）：所有 `allow_parry = true` 的黃色投射物被主角 PARRY（`DamagePacket.was_parried == true`）時，當場於格擋點碎裂並回收（停止移動與貫穿、不傷害後方單位、不觸發後續效果如背後骨刺／DoT／腐化池、不做反彈）。腐化刺兵主刺取消邏輯已收斂至同一共用路徑。
+- 例外與既有規則：一般格擋維持既有行為；`allow_parry = false` 投射物（如腐化刺兵背後扇形骨刺）不受影響。原 PARRY 獎勵照舊（`special_parry_override` 硬直 1.8s、易傷 +30%、施放者進滿 CD）。
+- 視覺與音效：碎裂點播放 sprite 序列幀 `assets/vfx/juice/vfx_parry_spark_1x6.png`（不可用 Mesh；常數 `PARRY_SHATTER_VFX_PATH`，待美術交付 `vfx_parry_projectile_shatter_yellow_1x6.png` 後可直接替換）。音效沿用 `CombatJuice.trigger_perfect_mechanic("PARRY")` 之 `sfx_parry_clang.wav`（不重複播放）。
+- CSV Telemetry v1.1：於 `result` 區塊末尾新增扁平三欄 `result,parry_projectile_shattered,<數量>`。
+- 驗收：`tools/check_parry_proj_01.gd`（驗證主刺／弓箭／腐化法球碎裂、後方 3m 友軍無傷、骨刺不發射、無腐化池、`allow_parry=false` 骨刺與一般格擋行為不變、CSV 欄位輸出）。
+
+【MAGE-04 腐化術士重做同步（2027-01-02，待簽核）】
+- `corrupt_dot` 固定值化：移除 `tank_pct`、`other_pct`、`dps_cap`、`tank_tier2_duration`、`stack1_ratio` 與殘留引用；每層固定 `4.5 × damage_mult / 0.5s`（`damage_mult` 預設 `1.0`，不乘 `base_damage`），最多 2 層、4.0s 重置不延長且不重置 0.5s 跳傷相位（1 層 9 DPS、2 層 18 DPS，全目標一致）。`ally_holy_mage` 與其他共用 DoT 不受影響。
+- 新技能 `death_curse`「索命咒」：僅鎖 `is_tank == true && is_boss == false` 敵對單體（多術士互斥鎖）；`cast_range 8.5m`、`break_range 10.0m`、`windup 0.0s`、上限 `15.0s`、`CD 8.0s` 自結束瞬間起算。每 0.5s 一跳目標 `4% maxHP`（×易傷含破甲 +25% → 略過舉盾減傷 → 護盾吸收 → `battle_frenzy` 1 HP 鎖血；盾兵 1380 HP 約 10.0s 融化）。`allow_parry = false`（不可格擋／PARRY），不計入人類盾兵 `_shield_v2_front_dmg` 或腐化盾兵 `144.0` 破盾／光環強化層數。附 `80%` 緩速（取最強不疊加）與 `corrupt_armor_break`（結束時剩餘時間收斂為 `min(rem, 2.0s)`）。
+- 打斷與清理：暈眩／冰凍／時停／沉默／Boss 強擊飛、`ally_assassin`/`enemy_human_assassin`/`enemy_wolf` 有效直傷 > 0、主角重擊／武器技能直傷 > 0 或同次引導普攻累計 ≥ 術士 `maxHP 15%`（45）皆會打斷（排除零傷、閃避、DoT）；騎兵與腐化刺兵 `0.4s` 蓄力打斷與一般擊退不會打斷。清理同時掛於 `_die()` 與 `_exit_tree()`（零孤兒節點）。
+- 正式美術接入（`mage04_pack.zip` + `docs/art/mage04_manifest.csv`）：`skill_death_curse_channel_start_1x4`（12fps 不循環）→ `skill_death_curse_channel_loop_1x6`（10fps 循環）、水平 `tile` 拼接鎖鏈 `vfx_death_curse_tether_red_1x8`＋雙端 `cap_mage`/`cap_target`（12fps 循環）、腳底咒印 `vfx_death_curse_mark_red_1x8`（10fps 循環、`render_priority=-4`）、打斷特效 `vfx_death_curse_break_1x6`（24fps hit=2 不循環）、黃色投射物碎彈 `vfx_parry_projectile_shatter_yellow_1x6`（24fps hit=1 不循環，套用至 `PARRY-PROJ-01`）。
+- CSV Telemetry v1.1（`result` 末尾新增 5 欄）：`mage_curse_casts`、`mage_curse_interrupted`、`mage_curse_interrupted_by`、`mage_curse_dmg_total`、`mage_tank_melt_sec`。
+- 驗收腳本：`tools/check_mage_04.gd`（保留 `tools/check_mage_03.gd`）。

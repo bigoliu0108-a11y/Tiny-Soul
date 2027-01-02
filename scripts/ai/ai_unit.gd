@@ -105,6 +105,19 @@ var _corrupt_dot_vfx_stacks: int = 0
 var _corrupt_dot_vfx_elapsed: float = 0.0
 var _corrupt_armor_break_vfx_sprite: Sprite3D = null
 var _corrupt_armor_break_vfx_elapsed: float = 0.0
+## MAGE-04 索命咒 death_curse 引導狀態
+var _death_curse_target: Node3D = null
+var _death_curse_elapsed: float = 0.0
+var _death_curse_tick_acc: float = 0.0
+var _death_curse_hero_basic_dmg: float = 0.0
+var _death_curse_anim_elapsed: float = 0.0
+var _death_curse_start_done: bool = false
+var _pending_curse_interrupt_source: String = ""
+var _death_curse_tether_tiles: Array[Sprite3D] = []
+var _death_curse_cap_mage: Sprite3D = null
+var _death_curse_cap_target: Sprite3D = null
+var _death_curse_mark_sprite: Sprite3D = null
+var _death_curse_vfx_elapsed: float = 0.0
 
 ## 動作前搖／衝刺／特殊狀態
 var _active_action_name: String = ""
@@ -2544,6 +2557,9 @@ func _tick_active_action(delta: float) -> void:
 	if _active_action_name == "corrupt_mire" and _is_mage_v2():
 		_tick_mage_mire(delta)
 		return
+	if _active_action_name == "death_curse" and _is_mage_v2():
+		_tick_mage_death_curse(delta)
+		return
 	if _active_action_name == "charge" and not _cav_charge_phase.is_empty():
 		_tick_cavalry_v2_charge(delta)
 		return
@@ -3550,6 +3566,11 @@ func _cancel_current_action() -> void:
 		_skill_cooldowns["corrupt_burst"] = data.get_skill_float("corrupt_burst", "cd", 6.5)
 	elif _active_action_name == "corrupt_blink" and _is_mage_v2() and not _action_fired:
 		_skill_cooldowns["corrupt_blink"] = data.get_skill_float("corrupt_blink", "cd", 11.0)
+	elif _active_action_name == "death_curse" and _is_mage_v2():
+		var src_lbl: String = _pending_curse_interrupt_source if not _pending_curse_interrupt_source.is_empty() else "interrupt"
+		_pending_curse_interrupt_source = ""
+		_end_death_curse(true, src_lbl)
+		return
 	elif _active_action_name == "charge" and not _cav_charge_phase.is_empty() and data != null:
 		_clear_charge_indicator()
 		_skill_cooldowns["charge"] = data.get_skill_float("charge", "cd", 7.0) + randf_range(0.0, mob_attack_cd_jitter_max)
@@ -3834,6 +3855,26 @@ func receive_damage(packet: DamagePacket) -> float:
 				var cab_bonus: float = float(status_manager.call("get_corrupt_armor_break_bonus"))
 				if cab_bonus > 0.0:
 					ArenaManager.stage_telemetry.record_mage_armor_break_bonus_damage(effective_dmg * (cab_bonus / (1.0 + cab_bonus)))
+		# MAGE-04 索命咒打斷判定（僅術士端處理，不動 WOLF-02；排除零傷、閃避、DoT）
+		if _active_action_name == "death_curse" and _is_mage_v2() and not is_dead and packet.is_direct_hit:
+			var att_is_boss: bool = false
+			if packet.attacker != null and is_instance_valid(packet.attacker):
+				var ab_d: Variant = packet.attacker.get("data")
+				if ab_d is UnitData and (ab_d as UnitData).is_boss:
+					att_is_boss = true
+			if att_is_boss and packet.knockback_dist >= 2.0:
+				_interrupt_death_curse(att_uid if not att_uid.is_empty() else "boss")
+			elif att_uid in ["ally_assassin", "enemy_human_assassin", "enemy_wolf"]:
+				_interrupt_death_curse(att_uid)
+			elif from_hero_g:
+				var h_src_dc: String = BossModeTelemetry.classify_hero_damage_source(packet, ArenaManager.hero)
+				if h_src_dc in ["right_click", "Q", "E", "R"]:
+					_interrupt_death_curse("hero")
+				else:
+					_death_curse_hero_basic_dmg += effective_dmg
+					var threshold_pct: float = data.get_skill_float("death_curse", "hero_basic_interrupt_pct", 0.15)
+					if _death_curse_hero_basic_dmg >= effective_max_hp * threshold_pct:
+						_interrupt_death_curse("hero")
 	_hurt_flash_timer = maxf(_hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
 	if is_dummy_passive:
 		_dummy_idle_regen_timer = 3.5
@@ -3938,7 +3979,7 @@ func receive_damage(packet: DamagePacket) -> float:
 						ArenaManager.stage_telemetry.record_spitter_interrupt()
 		_hurt_timer = maxf(_hurt_timer, packet.charge_interrupt_dur)
 	# 一般直擊硬直 0.2s（首領、基礎小兵、腐化狼飛撲與 SHIELD-01 M2/M3 蓄力霸體期皆不觸發一般硬直）
-	elif not (packet.charge_interrupt_dur > 0.0 and not can_be_charge_interrupted()) and not basic_minion and not triggered_stun and not data.is_boss and not _has_action_super_armor() and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
+	elif not (packet.charge_interrupt_dur > 0.0 and not can_be_charge_interrupted()) and _active_action_name != "death_curse" and not basic_minion and not triggered_stun and not data.is_boss and not _has_action_super_armor() and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
 		_cancel_current_action()
 		_hurt_timer = HURT_STUN_DURATION
 
@@ -4019,6 +4060,10 @@ func _die() -> void:
 	_clear_shield_v2_m3_telegraph()
 	_clear_shield_m2_cleave_telegraph()
 	_clear_mage_burst_telegraph()
+	if _active_action_name == "death_curse" or _death_curse_target != null:
+		_end_death_curse(true, "death")
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.notify_mage_curse_tank_died(self)
 	_cancel_shield_v2_guard_on_death()
 	if _corrupt_dot_vfx_sprite != null and is_instance_valid(_corrupt_dot_vfx_sprite):
 		_corrupt_dot_vfx_sprite.visible = false
@@ -5061,6 +5106,8 @@ func _on_dot_tick(status_id: String, amount: float) -> void:
 				ArenaManager.stage_telemetry.record_corrupt_shield_aura_damage(effective_dot)
 			if status_id == "corrupt_dot":
 				ArenaManager.stage_telemetry.record_mage_dot_damage(effective_dot, data != null and data.is_tank)
+			if status_id == "death_curse_dot":
+				ArenaManager.stage_telemetry.record_mage_curse_damage(effective_dot)
 	if data != null and data.is_boss and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
 		var is_p2: bool = (_stone_slime_behavior != null and _stone_slime_behavior.phase >= 2) or (current_hp <= effective_max_hp * 0.5)
 		ArenaManager.boss_telemetry.record_boss_damage(effective_dot, dot_from_hero, 0, "dot" if dot_from_hero else "", dot_att_uid, is_p2)
@@ -5102,7 +5149,9 @@ func _on_stun_triggered(duration: float) -> void:
 func _on_status_applied(status_id: String, _duration: float) -> void:
 	if status_id == "stun" and is_instance_valid(stun_component):
 		stun_component.set_stun_active(true)
-	if status_id == "stun" or status_id == "freeze" or status_id == "time_stasis":
+	if status_id == "stun" or status_id == "freeze" or status_id == "time_stasis" or status_id == "silence":
+		if _active_action_name == "death_curse" and _is_mage_v2():
+			_pending_curse_interrupt_source = status_id
 		_cancel_current_action()
 		if _shield_v2_guard_active:
 			_break_shield_v2_guard()
@@ -6787,6 +6836,13 @@ func _tick_mage_v2_ai(_delta: float, tgt: Node3D) -> void:
 		_move_with_velocity(_compute_knockback_velocity() + _compute_swarm_separation_vector() * 0.45)
 		return
 
+	# 優先序 0（MAGE-04 最高）：death_curse（射程內有未被鎖定的 is_tank && !is_boss 且 CD 就緒）
+	if _skill_ready("death_curse"):
+		var curse_tgt: Node3D = _pick_mage_death_curse_target()
+		if curse_tgt != null:
+			_start_mage_death_curse(curse_tgt)
+			return
+
 	# 優先序 1：blink（最近威脅 <= 3m 且能算出安全點才起手，找不到不起手不吃 CD）
 	if _skill_ready("corrupt_blink"):
 		var blink_res: Dictionary = compute_mage_blink_safe_point()
@@ -6978,7 +7034,9 @@ func _tick_mage_burst(_delta: float) -> void:
 			var mult: float = data.get_skill_float("corrupt_burst", "mult", 0.55)
 			var stun_m: float = data.get_skill_float("corrupt_burst", "stun_mult", 1.0)
 			var dot_dur: float = data.get_skill_float("corrupt_dot", "duration", 4.0)
-			var tank_t2_dur: float = data.get_skill_float("corrupt_dot", "tank_tier2_duration", 6.5)
+			var dot_td: float = data.get_skill_float("corrupt_dot", "tick_damage", 4.5)
+			var dot_dm: float = data.get_skill_float("corrupt_dot", "damage_mult", 1.0)
+			var ab_dur: float = data.get_skill_float("corrupt_burst", "armor_break_duration", 6.5)
 			var dmg: float = _get_effective_damage() * mult
 			# 生成爆破紫柱 VFX（512px, 20fps, 12f, 半徑 2.4m）
 			CombatJuice.spawn_sprite_vfx(
@@ -7004,11 +7062,11 @@ func _tick_mage_burst(_delta: float) -> void:
 					var sm: Variant = t3.get("status_manager")
 					if sm != null and is_instance_valid(sm) and sm.has_method("apply_corrupt_dot_burst"):
 						var t_inv: bool = (t3.get("invincible_timer") != null and float(t3.get("invincible_timer")) > 0.0) or (t3.get("realtime_invincible_timer") != null and float(t3.get("realtime_invincible_timer")) > 0.0)
-						sm.call("apply_corrupt_dot_burst", data.faction, data.unit_id, self, t_inv, dot_dur, tank_t2_dur)
+						sm.call("apply_corrupt_dot_burst", data.faction, data.unit_id, self, t_inv, dot_dur, dot_td, dot_dm)
 						# MAGE-03 腐蝕破甲：命中 is_tank 掛 corrupt_armor_break（全來源 +25% 受傷，持續 6.5s，後續爆裂刷新、取最強不疊加）
 						if _is_target_tank(t3):
 							var ab_bonus: float = data.get_skill_float("corrupt_burst", "armor_break_bonus", 0.25)
-							if bool(sm.call("apply_status", "corrupt_armor_break", tank_t2_dur, 0.0, ab_bonus, t_inv)):
+							if bool(sm.call("apply_status", "corrupt_armor_break", ab_dur, 0.0, ab_bonus, t_inv)):
 								sm.call("set_status_applier", "corrupt_armor_break", false, data.faction, data.unit_id)
 								if ArenaManager.is_stage_telemetry_active():
 									ArenaManager.stage_telemetry.record_mage_armor_break_application()
@@ -7213,6 +7271,8 @@ func can_be_charge_interrupted() -> bool:
 	if _active_action_name in ["shield_cleave_270", "shield_heavy_slam"]:
 		return false
 	if _shield_v2_guard_active or _cs_guard_active:
+		return false
+	if _active_action_name == "death_curse":
 		return false
 	return true
 
@@ -7981,3 +8041,341 @@ func _tick_spitter_v2_retreat(_delta: float) -> void:
 		_skill_cooldowns["spike_retreat"] = data.get_skill_float("spike_retreat", "cd", 6.5) + randf_range(0.0, mob_attack_cd_jitter_max)
 		_finish_current_action(true)
 
+
+# ==============================================================================
+# MAGE-04：腐化術士新技能「索命咒」（death_curse）引導＋鎖鏈／咒印／打斷清理
+# ==============================================================================
+
+func _exit_tree() -> void:
+	if _death_curse_target != null or not _death_curse_tether_tiles.is_empty() or _death_curse_mark_sprite != null or _death_curse_cap_mage != null or _death_curse_cap_target != null:
+		_end_death_curse(false, "")
+
+
+func _pick_mage_death_curse_target() -> Node3D:
+	if data == null:
+		return null
+	var cast_rng: float = data.get_skill_float("death_curse", "cast_range", 8.5)
+	var best: Node3D = null
+	var best_d: float = INF
+	var my_id: int = get_instance_id()
+	for t3 in _collect_hostile_targets():
+		if not _is_target_tank(t3):
+			continue
+		var ud: Variant = t3.get("data")
+		if ud is UnitData and (ud as UnitData).is_boss:
+			continue
+		if t3.has_meta("_death_curse_owner_id"):
+			var owner_id: int = int(t3.get_meta("_death_curse_owner_id"))
+			if owner_id != my_id:
+				continue
+		var d_xz: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d_xz > cast_rng:
+			continue
+		if d_xz < best_d:
+			best_d = d_xz
+			best = t3
+	return best
+
+
+func _start_mage_death_curse(target: Node3D) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	_active_action_name = "death_curse"
+	_death_curse_target = target
+	_death_curse_elapsed = 0.0
+	_death_curse_tick_acc = 0.0
+	_death_curse_hero_basic_dmg = 0.0
+	_death_curse_anim_elapsed = 0.0
+	_death_curse_start_done = false
+	_death_curse_vfx_elapsed = 0.0
+	_pending_curse_interrupt_source = ""
+	_action_timer = 0.0
+	_action_windup = 0.0
+	_action_total = data.get_skill_float("death_curse", "max_duration", 15.0)
+	_action_fired = true
+	_action_glint_fired = true
+	_use_frame_driven_attack = false
+	_face_target(target)
+	target.set_meta("_death_curse_owner_id", get_instance_id())
+	var sm: StatusManager = target.get_node_or_null("StatusManager") as StatusManager
+	if sm != null:
+		var slow_val: float = data.get_skill_float("death_curse", "slow", 0.80)
+		var max_dur: float = data.get_skill_float("death_curse", "max_duration", 15.0)
+		var ab_bonus: float = data.get_skill_float("death_curse", "armor_break_bonus", 0.25)
+		sm.apply_status("death_curse_slow", max_dur + 0.5, 0.0, slow_val, false)
+		if sm.apply_status("corrupt_armor_break", 6.5, 0.0, ab_bonus, false):
+			sm.set_status_applier("corrupt_armor_break", false, data.faction, data.unit_id)
+			if ArenaManager.is_stage_telemetry_active():
+				ArenaManager.stage_telemetry.record_mage_armor_break_application()
+		if sm.apply_status("death_curse_dot", 1.0, 0.0, 1.0, false):
+			sm.set_status_applier("death_curse_dot", false, data.faction, data.unit_id)
+	_play_sprite_anim(&"skill_death_curse_channel_start")
+	if is_instance_valid(_anim_sprite):
+		_anim_sprite.play(&"skill_death_curse_channel_start")
+	_spawn_death_curse_vfx(target)
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_mage_curse_cast(target)
+
+
+func _interrupt_death_curse(by_source: String) -> void:
+	if _active_action_name != "death_curse":
+		return
+	_end_death_curse(true, by_source)
+
+
+func _tick_mage_death_curse(delta: float) -> void:
+	velocity = Vector3.ZERO
+	if _death_curse_target == null or not is_instance_valid(_death_curse_target) or _death_curse_target.is_queued_for_deletion():
+		_end_death_curse(false, "")
+		return
+	if _death_curse_target.has_method("is_alive") and _death_curse_target.call("is_alive") != true:
+		_end_death_curse(false, "")
+		return
+	var break_rng: float = data.get_skill_float("death_curse", "break_range", 10.0)
+	var max_dur: float = data.get_skill_float("death_curse", "max_duration", 15.0)
+	var dist_xz: float = Vector2(_death_curse_target.global_position.x - global_position.x, _death_curse_target.global_position.z - global_position.z).length()
+	if dist_xz > break_rng or _death_curse_elapsed >= max_dur:
+		_end_death_curse(false, "")
+		return
+
+	_face_target(_death_curse_target)
+	_death_curse_elapsed += delta
+	_death_curse_anim_elapsed += delta
+	_death_curse_vfx_elapsed += delta
+
+	if not _death_curse_start_done and _death_curse_anim_elapsed >= 4.0 / 12.0:
+		_death_curse_start_done = true
+		if is_instance_valid(_anim_sprite) and _anim_sprite.sprite_frames != null and _anim_sprite.sprite_frames.has_animation(&"skill_death_curse_channel_loop"):
+			_anim_sprite.play(&"skill_death_curse_channel_loop")
+
+	var sm: StatusManager = _death_curse_target.get_node_or_null("StatusManager") as StatusManager
+	if sm != null:
+		var slow_val: float = data.get_skill_float("death_curse", "slow", 0.80)
+		var ab_bonus: float = data.get_skill_float("death_curse", "armor_break_bonus", 0.25)
+		sm.apply_status("death_curse_slow", 1.0, 0.0, slow_val, false)
+		sm.apply_status("corrupt_armor_break", 1.0, 0.0, ab_bonus, false)
+		sm.set_status_applier("corrupt_armor_break", false, data.faction, data.unit_id)
+		sm.apply_status("death_curse_dot", 1.0, 0.0, 1.0, false)
+		sm.set_status_applier("death_curse_dot", false, data.faction, data.unit_id)
+
+	var tick_iv: float = data.get_skill_float("death_curse", "tick_interval", 0.5)
+	_death_curse_tick_acc += delta
+	while _death_curse_tick_acc >= tick_iv:
+		_death_curse_tick_acc -= tick_iv
+		if _death_curse_target == null or not is_instance_valid(_death_curse_target):
+			break
+		var eff_hp_v: Variant = _death_curse_target.get("effective_max_hp")
+		var tgt_max_hp: float = float(eff_hp_v) if (eff_hp_v != null and float(eff_hp_v) > 0.0) else 100.0
+		var pct: float = data.get_skill_float("death_curse", "hp_pct_per_tick", 0.04)
+		var raw_tick: float = tgt_max_hp * pct
+		var vuln_m: float = sm.get_vulnerability_multiplier() if sm != null else 1.0
+		var tick_dmg: float = raw_tick * vuln_m
+		if sm != null:
+			sm.set_status_applier("death_curse_dot", false, data.faction, data.unit_id)
+			sm.dot_tick.emit("death_curse_dot", tick_dmg)
+
+	_update_death_curse_vfx(_death_curse_target)
+
+
+func _end_death_curse(was_interrupted: bool, by_source: String) -> void:
+	var tgt: Node3D = _death_curse_target
+	var break_mid := Vector3(global_position.x, 1.0, global_position.z)
+	if tgt != null and is_instance_valid(tgt):
+		break_mid = (global_position + tgt.global_position) * 0.5
+		break_mid.y = 1.0
+		if tgt.has_meta("_death_curse_owner_id") and int(tgt.get_meta("_death_curse_owner_id")) == get_instance_id():
+			tgt.remove_meta("_death_curse_owner_id")
+		var sm: StatusManager = tgt.get_node_or_null("StatusManager") as StatusManager
+		if sm != null:
+			sm.remove_status("death_curse_slow")
+			sm.remove_status("death_curse_dot")
+			var linger: float = data.get_skill_float("death_curse", "armor_break_linger", 2.0) if data != null else 2.0
+			sm.cap_status_remaining("corrupt_armor_break", linger)
+
+	_clear_death_curse_vfx()
+
+	if was_interrupted:
+		_spawn_death_curse_break_vfx(break_mid)
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_mage_curse_interrupted(by_source)
+
+	var was_active: bool = (_active_action_name == "death_curse")
+	_death_curse_target = null
+	_death_curse_elapsed = 0.0
+	_death_curse_tick_acc = 0.0
+	_death_curse_hero_basic_dmg = 0.0
+	_death_curse_start_done = false
+	_pending_curse_interrupt_source = ""
+	if data != null and (was_active or tgt != null):
+		_skill_cooldowns["death_curse"] = data.get_skill_float("death_curse", "cd", 8.0)
+	if was_active:
+		_finish_current_action(false)
+
+
+func _get_death_curse_mage_hand_pos() -> Vector3:
+	return global_position + _facing_dir * 0.55 + Vector3(0.0, 1.05, 0.0)
+
+
+func _spawn_death_curse_vfx(target: Node3D) -> void:
+	_clear_death_curse_vfx()
+	var host: Node = get_parent()
+	if host == null:
+		return
+	var cap_m_tex: Texture2D = load("res://assets/vfx/specials/vfx_death_curse_tether_cap_mage_1x8.png") as Texture2D
+	if cap_m_tex != null:
+		var cm := Sprite3D.new()
+		cm.name = "DeathCurseCapMage"
+		cm.texture = cap_m_tex
+		cm.hframes = 8
+		cm.vframes = 1
+		cm.frame = 0
+		cm.pixel_size = 0.011
+		cm.offset = Vector2(-24.0, 0.0)
+		cm.shaded = false
+		cm.transparent = true
+		cm.double_sided = true
+		cm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		cm.render_priority = 26
+		cm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cm.add_to_group("arena_transient_fx")
+		host.add_child(cm)
+		_death_curse_cap_mage = cm
+
+	var cap_t_tex: Texture2D = load("res://assets/vfx/specials/vfx_death_curse_tether_cap_target_1x8.png") as Texture2D
+	if cap_t_tex != null:
+		var ct := Sprite3D.new()
+		ct.name = "DeathCurseCapTarget"
+		ct.texture = cap_t_tex
+		ct.hframes = 8
+		ct.vframes = 1
+		ct.frame = 0
+		ct.pixel_size = 0.011
+		ct.offset = Vector2(24.0, 0.0)
+		ct.shaded = false
+		ct.transparent = true
+		ct.double_sided = true
+		ct.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		ct.render_priority = 26
+		ct.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ct.add_to_group("arena_transient_fx")
+		host.add_child(ct)
+		_death_curse_cap_target = ct
+
+	var mark_tex: Texture2D = load("res://assets/vfx/specials/vfx_death_curse_mark_red_1x8.png") as Texture2D
+	if mark_tex != null:
+		var mk := Sprite3D.new()
+		mk.name = "DeathCurseMark"
+		mk.texture = mark_tex
+		mk.hframes = 8
+		mk.vframes = 1
+		mk.frame = 0
+		mk.pixel_size = 0.0095
+		mk.axis = Vector3.AXIS_Y
+		mk.shaded = false
+		mk.transparent = true
+		mk.double_sided = true
+		mk.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		mk.render_priority = -4
+		mk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mk.add_to_group("arena_transient_fx")
+		host.add_child(mk)
+		_death_curse_mark_sprite = mk
+
+	_update_death_curse_vfx(target)
+
+
+func _update_death_curse_vfx(target: Node3D) -> void:
+	if target == null or not is_instance_valid(target):
+		return
+	var host: Node = get_parent()
+	if host == null:
+		return
+	var start_p: Vector3 = _get_death_curse_mage_hand_pos()
+	var end_p: Vector3 = Vector3(target.global_position.x, 1.0, target.global_position.z)
+	var diff := Vector3(end_p.x - start_p.x, 0.0, end_p.z - start_p.z)
+	var dist: float = diff.length()
+	var angle_y: float = atan2(-diff.z, diff.x)
+	var frame_tether: int = int(_death_curse_vfx_elapsed * 12.0) % 8
+	var frame_mark: int = int(_death_curse_vfx_elapsed * 10.0) % 8
+
+	if _death_curse_cap_mage != null and is_instance_valid(_death_curse_cap_mage):
+		_death_curse_cap_mage.global_position = start_p
+		_death_curse_cap_mage.rotation = Vector3(0.0, angle_y, 0.0)
+		_death_curse_cap_mage.frame = frame_tether
+	if _death_curse_cap_target != null and is_instance_valid(_death_curse_cap_target):
+		_death_curse_cap_target.global_position = end_p
+		_death_curse_cap_target.rotation = Vector3(0.0, angle_y, 0.0)
+		_death_curse_cap_target.frame = frame_tether
+	if _death_curse_mark_sprite != null and is_instance_valid(_death_curse_mark_sprite):
+		_death_curse_mark_sprite.global_position = Vector3(target.global_position.x, 0.04, target.global_position.z)
+		_death_curse_mark_sprite.frame = frame_mark
+
+	var tile_tex: Texture2D = load("res://assets/vfx/specials/vfx_death_curse_tether_red_1x8.png") as Texture2D
+	if tile_tex == null:
+		return
+	var tile_px: float = 0.0055
+	var tile_world_len: float = 512.0 * tile_px
+	var needed: int = maxi(1, int(ceil(dist / maxf(0.1, tile_world_len))))
+	while _death_curse_tether_tiles.size() < needed:
+		var sp := Sprite3D.new()
+		sp.name = "DeathCurseTetherTile_%d" % _death_curse_tether_tiles.size()
+		sp.texture = tile_tex
+		sp.hframes = 8
+		sp.vframes = 1
+		sp.region_enabled = true
+		sp.pixel_size = tile_px
+		sp.shaded = false
+		sp.transparent = true
+		sp.double_sided = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = 25
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.add_to_group("arena_transient_fx")
+		host.add_child(sp)
+		_death_curse_tether_tiles.append(sp)
+	var dir_n: Vector3 = diff / maxf(0.001, dist)
+	for i in range(_death_curse_tether_tiles.size()):
+		var tile: Sprite3D = _death_curse_tether_tiles[i]
+		if not is_instance_valid(tile):
+			continue
+		if i >= needed:
+			tile.visible = false
+			continue
+		var seg_start: float = float(i) * tile_world_len
+		var seg_len: float = minf(tile_world_len, maxf(0.05, dist - seg_start))
+		var seg_px_w: float = clampf(seg_len / tile_px, 1.0, 512.0)
+		tile.visible = true
+		tile.region_rect = Rect2(float(frame_tether) * 512.0, 0.0, seg_px_w, 64.0)
+		tile.global_position = start_p + dir_n * (seg_start + seg_len * 0.5)
+		tile.rotation = Vector3(0.0, angle_y, 0.0)
+
+
+func _clear_death_curse_vfx() -> void:
+	for tile in _death_curse_tether_tiles:
+		if tile != null and is_instance_valid(tile):
+			tile.queue_free()
+	_death_curse_tether_tiles.clear()
+	if _death_curse_cap_mage != null and is_instance_valid(_death_curse_cap_mage):
+		_death_curse_cap_mage.queue_free()
+	_death_curse_cap_mage = null
+	if _death_curse_cap_target != null and is_instance_valid(_death_curse_cap_target):
+		_death_curse_cap_target.queue_free()
+	_death_curse_cap_target = null
+	if _death_curse_mark_sprite != null and is_instance_valid(_death_curse_mark_sprite):
+		_death_curse_mark_sprite.queue_free()
+	_death_curse_mark_sprite = null
+
+
+func _spawn_death_curse_break_vfx(world_pos: Vector3) -> void:
+	var host: Node = get_parent()
+	if host == null:
+		return
+	CombatJuice.spawn_sprite_vfx(
+		"res://assets/vfx/specials/vfx_death_curse_break_1x6.png",
+		world_pos,
+		6,
+		24.0,
+		0.011,
+		_facing_dir,
+		host
+	)
