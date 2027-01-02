@@ -13,6 +13,7 @@ signal hot_tick(status_id: String, amount: float)
 signal statuses_changed()
 
 const TICK_INTERVAL: float = 0.5
+const CORRUPT_MIRE_LINGER_DURATION: float = 2.0
 const ICE_DR_WINDOW: float = 8.0
 const DEFAULT_ALCHEMY_REACTION_COOLDOWN: float = 3.0
 const INDEPENDENT_STACK_MAX: int = 5
@@ -23,7 +24,7 @@ const STONE_EXPLODE_DOT_PCT_PER_TICK: float = 0.005  # 每層 -1% Max HP / s => 
 ## 負面狀態清單（invincible_timer > 0 時一律免疫）
 const NEGATIVE_STATUSES: Array[String] = [
 	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "bleed", "armor_break",
-	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "corrupt_dot", "corrupt_mire", "slime_snare",
+	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "corrupt_dot", "corrupt_mire", "corrupt_mire_linger", "slime_snare",
 	"stone_explode_dot", "freeze", "stun", "time_stasis"
 ]
 
@@ -45,6 +46,7 @@ const DEFAULT_SPECS: Dictionary = {
 	"slow_40":            {"duration": 2.0,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"corrupt_aura_dot":   {"duration": 0.65, "tick_damage": 2.0,   "tick_heal": 0.0,   "is_negative": true},
 	"corrupt_aura_slow":  {"duration": 0.50, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"corrupt_mire_linger": {"duration": 2.0, "tick_damage": 0.0, "tick_heal": 0.0, "is_negative": true},
 	"corrupt_mire":       {"duration": 0.25, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"slime_snare":        {"duration": 1.2,  "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
@@ -537,6 +539,9 @@ func get_move_speed_multiplier() -> float:
 	if active_statuses.has("corrupt_mire"):
 		var mire_slow: float = clampf(float(active_statuses["corrupt_mire"].get("intensity", 0.40)), 0.05, 0.90)
 		slow_mult = minf(slow_mult, 1.0 - mire_slow)
+	if active_statuses.has("corrupt_mire_linger"):
+		var linger_slow: float = clampf(float(active_statuses["corrupt_mire_linger"].get("intensity", 0.40)), 0.05, 0.90)
+		slow_mult = minf(slow_mult, 1.0 - linger_slow)
 	# CAVALRY-01 v2：slow_immune 僅豁免移速減緩，絕不解除 corrupt_mire 的 is_movement_skill_locked()
 	if active_statuses.has("slow_immune"):
 		slow_mult = 1.0
@@ -802,7 +807,7 @@ func _tick_corrupt_dot(delta: float) -> void:
 
 
 ## MAGE-01/02 腐化泥沼：AI -40% 移速、-30% 攻速且封鎖新起位移技；主角 -20% 移速、不吃減攻速且可翻滾；Boss 免疫
-func apply_corrupt_mire(duration: float = 0.25, is_hero: bool = false, is_boss: bool = false, target_invincible: bool = false, ai_atk_slow: float = 0.30) -> bool:
+func apply_corrupt_mire(duration: float = 0.25, is_hero: bool = false, is_boss: bool = false, target_invincible: bool = false, ai_atk_slow: float = 0.30, linger_duration: float = CORRUPT_MIRE_LINGER_DURATION) -> bool:
 	if is_boss or target_invincible:
 		return false
 	var slow_val: float = 0.20 if is_hero else 0.40
@@ -811,6 +816,12 @@ func apply_corrupt_mire(duration: float = 0.25, is_hero: bool = false, is_boss: 
 		var entry: Dictionary = active_statuses["corrupt_mire"]
 		var atk_slow_val: float = 0.0 if is_hero else clampf(ai_atk_slow, 0.0, 0.90)
 		entry["atk_slow"] = maxf(float(entry.get("atk_slow", 0.0)), atk_slow_val)
+		# AI 離開泥沼或泥沼消失後，移速與攻速減緩持續 linger_duration 秒；只刷新、取最強、不疊加。
+		# 主角沿用原本規則；位移技鎖定只由區內的 corrupt_mire 提供。
+		if not is_hero and linger_duration > 0.0:
+			if apply_status("corrupt_mire_linger", linger_duration, 0.0, float(entry.get("intensity", slow_val)), target_invincible):
+				var linger: Dictionary = active_statuses["corrupt_mire_linger"]
+				linger["atk_slow"] = maxf(float(linger.get("atk_slow", 0.0)), float(entry.get("atk_slow", 0.0)))
 	return applied
 
 
@@ -830,10 +841,11 @@ func get_attack_speed_multiplier() -> float:
 	if active_statuses.has("chill"):
 		var chill_scale: float = float(active_statuses["chill"]["intensity"])
 		slow_mult = minf(slow_mult, 1.0 - 0.25 * chill_scale)
-	if active_statuses.has("corrupt_mire"):
-		var mire_atk_slow: float = clampf(float(active_statuses["corrupt_mire"].get("atk_slow", 0.0)), 0.0, 0.90)
-		if mire_atk_slow > 0.0:
-			slow_mult = minf(slow_mult, 1.0 - mire_atk_slow)
+	for mire_id in ["corrupt_mire", "corrupt_mire_linger"]:
+		if active_statuses.has(mire_id):
+			var mire_atk_slow: float = clampf(float(active_statuses[mire_id].get("atk_slow", 0.0)), 0.0, 0.90)
+			if mire_atk_slow > 0.0:
+				slow_mult = minf(slow_mult, 1.0 - mire_atk_slow)
 	var mult: float = slow_mult
 	if active_statuses.has("haste"):
 		mult *= 1.25

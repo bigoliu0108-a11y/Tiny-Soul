@@ -6931,7 +6931,7 @@ func _tick_mage_blink(_delta: float) -> void:
 		_finish_current_action(true)
 
 
-# --- corrupt_mire：CD 10、前搖 0.40s、射程 8.5、r2.8、持續 4s ---
+# --- corrupt_mire：CD 7、前搖 0.40s、射程 8.5、r2.8、持續 4s；離開後減速持續 2s ---
 func _start_mage_mire(target: Node3D) -> void:
 	_active_action_name = "corrupt_mire"
 	_action_timer = 0.0
@@ -6973,7 +6973,7 @@ func _tick_mage_mire(_delta: float) -> void:
 			var ai_atk_slow: float = data.get_skill_float("corrupt_mire", "ai_atk_slow", 0.30)
 			CorruptMireZone.spawn(parent_node, _mage_mire_center, data.faction, radius, dur, ai_atk_slow)
 	if _action_timer >= _action_total:
-		_skill_cooldowns["corrupt_mire"] = data.get_skill_float("corrupt_mire", "cd", 10.0) + randf_range(0.0, mob_attack_cd_jitter_max)
+		_skill_cooldowns["corrupt_mire"] = data.get_skill_float("corrupt_mire", "cd", 7.0) + randf_range(0.0, mob_attack_cd_jitter_max)
 		# f7-f9 收招仍略微彎腰，回 Idle 時補 0.18s 垂直彈性過渡
 		_mage_mire_recover_timer = 0.18
 		_finish_current_action(true)
