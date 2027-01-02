@@ -1,6 +1,6 @@
 # MAGE-03 腐化術士（enemy_mage）剋坦調整報告
 
-- 分支：`mage-03`（基準 `cd7f78d`，獨立 worktree `/workspace/Tiny-Soul-mage03`，未合併至 `main`、未 push）
+- 分支：`mage-03`（基準 `cd7f78d`，獨立 worktree `/workspace/Tiny-Soul-mage03`；已推送至 `main` `3271179`）
 - 測試環境：Godot 4.8 headless，`Engine.time_scale = 6.0`，5 槍兵＋2 弓兵＋1 特種兵 vs 5 槍兵＋2 弓兵＋1 腐化術士，主角移出場外並設為無敵（與基準 `/workspace/tinysoul/mage_diag/SUMMARY.md` 完全一致；依指示排除聖焰法師、略過騎兵對照）。
 
 ## 1. 實作變更總覽（B + 1 + 2 + 3 + CSV）
