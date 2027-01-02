@@ -1,7 +1,7 @@
 # 現行數值表（BALANCE_CURRENT）
-最後同步：2026-12-31　commit：見下方變更紀錄（v5 實作後）　對應 WORKLIST：`archive/worklists/WORKLIST_2026-12-31_v5.md`
+最後同步：2027-01-02　commit：待實作（見 `docs/balance/SPECIAL_UNITS_REWORK_v3.4.txt`）　對應 WORKLIST：`SP-REWORK-v3.4`
 
-> 所有數值皆直接讀取自 `resources/units/*.tres`、`resources/weapons/*.tres` 與戰鬥腳本實際值（不寫倍率算式）。
+> 所有數值皆直接讀取自 `resources/units/*.tres`、`resources/weapons/*.tres` 與戰鬥腳本實際值（不寫倍率算式）。**註：6 隻特種兵之 v3.4 目標規格已定案於 `docs/balance/SPECIAL_UNITS_REWORK_v3.4.txt`（詳見 §6 變更紀錄最上方），待 Antigravity 實作完畢後回寫本表現行實裝欄。**
 
 ## 1. 主角與武器
 
@@ -42,7 +42,7 @@
 | `enemy_plant` | 腐化植物 | 97.5 | 23 | 1.35s | 9.5m | 3.5 | 遠程普攻（基礎兵不累暈、無硬直） |
 | `enemy_shield` | 腐化盾兵 | 720 | 16 | 1.40s | 1.6m | 3.5 | 舉盾 60% 減傷 `2.8s`（CD `5.8s`）；盾猛 `20.8` 傷＋衝鋒 `5.0m`（CD `4.5s`）；腐化光環 `2.0/s`（半徑 `2.6m`）；同享反圍毆被動（上限 40%） |
 | `enemy_lancer` | 腐化刺兵 | 480 | 30 | 1.20s | 2.2m | 3.5 | 貫穿尖刺（CD `1.8s`）：主目標 `36` 傷，目標背後 54° 扇形散射 4 發骨刺每發 `42` 傷（距 `9.5m`、速 `16.5 m/s`） |
-| `enemy_mage` | 腐化術士 | 300 | 16.5 | 0.78s | 8.5m | 3.5 | **MAGE-04 v3**：`corrupt_bolt` `0.35x` 疊固定值 `corrupt_dot`（每層 `4.5/0.5s`＝`9 DPS`，上限 2 層 `18 DPS`，4.0s 重置不延長）；`corrupt_burst` `0.55x`（CD `6.5s` 起手算，命中坦克掛 `corrupt_armor_break` +25% 易傷 6.5s）；`corrupt_mire`（CD `7.0s`，AI -40% 移速／-30% 攻速，離圈殘留 2.0s）；`corrupt_blink`（CD `11.0s`）；新技能 `death_curse`「索命咒」（最高優先鎖 `is_tank && !is_boss`，cast `8.5m` / break `10.0m` / 上限 `15.0s` / CD `8.0s` 結束起算；每 `0.5s` 跳目標 `4% maxHP` ×易傷含破甲 +25% ＋ `80%` 緩速，盾兵 `1380 HP` 受 `138.0 DPS` 約 **`10.0s` 融化**） |
+| `enemy_mage` | 腐化術士 | 300 | 16.5 | 0.78s | 8.5m | 3.5 | **SP-REWORK-v3.4**：`is_caster=true`；`corrupt_dot` 固定值 `4.5/0.5s`（9/18 DPS）；`corrupt_mire` 移除位移鎖（AI -40% 移速／-30% 攻速）；`death_curse` 上限 `6.0s`（12 跳 4% maxHP）＋`root` 強控，自然結束與打斷皆留 `2.0s root + 2.0s corrupt_armor_break` |
 | `enemy_wolf` | 腐化狼 | 135 | 9.5 | 0.55s | 1.6m | 3.5 | 爪擊 `5.7`；武士穿梭斬 `20.9` 傷、最多穿透 3 人、距 `7.5m`（CD `4.5s`）；優先切後排 |
 
 ## 4. 首領
@@ -77,6 +77,7 @@
 ## 6. 變更紀錄（新的在上面）
 | 日期 | commit | 改了什麼 | 依據 |
 | :--- | :--- | :--- | :--- |
+| 2027-01-02 | `待實作` | **6 隻特種兵三角剋制統一改版定稿 v3.4（待 Antigravity 實作）**：底層新增 `is_flanker`/`is_caster`、`root` 定身（破舉盾、破狼撲擊霸體、引導期靜默刷新）與 `30%` 當前生命真傷統一規則（遵守 1 HP 鎖血、歸屬施放者）；人類盾兵 M1~M3 `1.92/1.44/4.80x`、盾擊波固定 `18.0`、新 `shield_throw`；腐化盾兵 M1~M3 `1.80/1.35/4.50x`、新 `shield_leap`；腐化術士泥沼移除位移鎖、`death_curse` 改 `6.0s` 上限＋`root` 強控＋`2.0s` 收尾破甲定身；刺客普攻維持 `25.0`、`ambush` 含 `is_ranged` 減半後備、新 `blade_bounce` `90/36/14.4`；腐化狼 `wolf_pounce` 對 `is_caster` 加 `root`+30% 真傷、雙模式 `wolf_cleave`；聖焰法師 `holy_flame_beam` 對齊新版 `death_curse`、新 `holy_beacon`/`flame_blast`。 | `docs/balance/SPECIAL_UNITS_REWORK_v3.4.txt` |
 | 2026-12-31 | `feat(dash)` | 主角 `Space` 翻滾重構為黑帝斯式長距爆發衝刺：距離 `3.5m → 5.2m`（`@export`）、總長 `0.55s → 0.45s`（前 `0.20s` 爆發衝刺 `80%`＋後 `0.25s` 滑停煞車 `20%`）、維持無敵 `0.30s` 與耗耐 `12.5`，新增 `Dust_01.png` 起滾塵煙與 4 個衝刺殘影 | `ACT-01`（大歐手感需求） |
 | 2026-12-31 | `feat(boss-mode)` | 新增 `TestMode.BOSS` 首領模式（WL6-1～WL6-6，全部 19 個 `@export` 可調、預設 S4、S0～S7 場景選單、CSV telemetry）；MOBA 模式未更動 | `WORKLIST_2026-12-31_v6.md` |
 | 2026-12-31 | `3869319` | 非首領 12 單位（我方 6＋敵方 6）`max_hp` 全面調整至 v5 定案值（槍 180 / 弓 97.5 / 盾 690 / 騎 232.5 / 刺 270 / 聖焰 210 / 村 115.5 / 植 97.5 / 腐盾 720 / 腐刺 480 / 腐術 150 / 腐狼 135）；首領與主角不變；確認錯峰 `0.35s` 與停頓 `0.32s` 無覆寫 | `archive/worklists/WORKLIST_2026-12-31_v5.md` |

@@ -98,6 +98,13 @@ var mage_curse_dmg_total: float = 0.0
 var _mage_first_cursed_tank_id: int = -1
 var _mage_first_cursed_start_sec: float = -1.0
 var mage_tank_melt_sec: float = -1.0
+## SP-REWORK-v3.4：新增 6 欄 CSV Telemetry
+var root_applied_total: int = 0
+var true_dmg_total: float = 0.0
+var shield_throw_hits: int = 0
+var shield_leap_hits: int = 0
+var blade_bounce_casts: int = 0
+var holy_beacon_absorb_total: float = 0.0
 
 ## hero_uptime_pct (matches BossModeTelemetry)
 var _hero_uptime_sec: float = 0.0
@@ -201,6 +208,12 @@ func start_stage(cfg: Dictionary) -> void:
 	_mage_first_cursed_tank_id = -1
 	_mage_first_cursed_start_sec = -1.0
 	mage_tank_melt_sec = -1.0
+	root_applied_total = 0
+	true_dmg_total = 0.0
+	shield_throw_hits = 0
+	shield_leap_hits = 0
+	blade_bounce_casts = 0
+	holy_beacon_absorb_total = 0.0
 	_hero_uptime_sec = 0.0
 	_hero_recent_dmg_timer = 0.0
 
@@ -439,6 +452,36 @@ func record_spitter_pin_kill() -> void:
 func record_parry_projectile_shattered() -> void:
 	if active:
 		parry_projectile_shattered += 1
+
+
+func record_root_applied() -> void:
+	if active:
+		root_applied_total += 1
+
+
+func record_true_damage(amount: float) -> void:
+	if active and amount > 0.0:
+		true_dmg_total += amount
+
+
+func record_shield_throw_hit() -> void:
+	if active:
+		shield_throw_hits += 1
+
+
+func record_shield_leap_hit() -> void:
+	if active:
+		shield_leap_hits += 1
+
+
+func record_blade_bounce_cast() -> void:
+	if active:
+		blade_bounce_casts += 1
+
+
+func record_holy_beacon_absorb(amount: float) -> void:
+	if active and amount > 0.0:
+		holy_beacon_absorb_total += amount
 
 
 func record_mage_curse_cast(target_node: Node) -> void:
@@ -737,6 +780,12 @@ func finalize_and_write(outcome: String, ally_alive_end: int, enemy_alive_end: i
 	f.store_line("result,mage_curse_dmg_total,%.1f" % mage_curse_dmg_total)
 	var melt_str: String = "N/A" if mage_tank_melt_sec < 0.0 else ("%.2f" % mage_tank_melt_sec)
 	f.store_line("result,mage_tank_melt_sec,%s" % melt_str)
+	f.store_line("result,root_applied_total,%d" % root_applied_total)
+	f.store_line("result,true_dmg_total,%.1f" % true_dmg_total)
+	f.store_line("result,shield_throw_hits,%d" % shield_throw_hits)
+	f.store_line("result,shield_leap_hits,%d" % shield_leap_hits)
+	f.store_line("result,blade_bounce_casts,%d" % blade_bounce_casts)
+	f.store_line("result,holy_beacon_absorb_total,%.1f" % holy_beacon_absorb_total)
 	f.store_line("")
 
 	f.store_line("[unit_stats]")

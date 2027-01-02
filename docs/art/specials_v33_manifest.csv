@@ -1,0 +1,11 @@
+file,frame_size,frames,fps,hold,hit,pivot,loop
+assets/vfx/specials/vfx_root_chain_ring_1x8.png,256x256,8,10,,,"128,128",yes
+assets/vfx/specials/vfx_root_apply_burst_1x6.png,256x256,6,24,,3,"128,128",no
+assets/vfx/specials/proj_shield_throw_1x8.png,128x128,8,16,,,"64,64",yes
+assets/vfx/specials/vfx_shield_throw_bounce_spark_1x6.png,192x192,6,24,,1,"96,96",no
+assets/vfx/specials/vfx_shield_leap_landing_1x8.png,512x512,8,16,,3,"256,270",no
+assets/vfx/specials/vfx_blade_bounce_1x6.png,256x64,6,16,,1,"52,32",no
+assets/vfx/specials/vfx_blade_bounce_hit_1x6.png,128x128,6,20,,2,"64,64",no
+assets/vfx/specials/vfx_holy_beacon_ring_1x8.png,512x512,8,12,,,"256,256",yes
+assets/vfx/specials/vfx_holy_beacon_shield_bubble_1x8.png,256x256,8,10,,,"128,150",yes
+assets/vfx/specials/vfx_flame_blast_1x8.png,512x512,8,16,,2,"256,280",no

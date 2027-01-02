@@ -28,7 +28,7 @@ const STONE_EXPLODE_DOT_PCT_PER_TICK: float = 0.005  # 每層 -1% Max HP / s => 
 const NEGATIVE_STATUSES: Array[String] = [
 	"burn", "poison", "poison_weaken", "ember", "corrupt_lingering", "holy_flame_dot", "bleed", "armor_break", "corrupt_armor_break",
 	"alchemy_vulnerable", "brittle", "black_powder", "pierce_mark", "chill", "slow_30", "slow_40", "corrupt_aura_dot", "corrupt_aura_slow", "corrupt_dot", "corrupt_mire", "corrupt_mire_linger", "death_curse_slow", "death_curse_dot", "slime_snare",
-	"stone_explode_dot", "freeze", "stun", "time_stasis"
+	"stone_explode_dot", "freeze", "stun", "time_stasis", "root", "flame_blast_slow"
 ]
 
 ## 核心狀態基準預設值（對齊企劃書 5.4 / 5.5 / 7.2 節與破坦法師 DoT 規範）
@@ -58,6 +58,8 @@ const DEFAULT_SPECS: Dictionary = {
 	"freeze":             {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"stun":               {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
 	"time_stasis":        {"duration": 3.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": true},
+	"root":               {"duration": 2.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
+	"flame_blast_slow":   {"duration": 2.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "tick_interval": 0.5, "is_negative": true},
 	"battle_frenzy":      {"duration": 6.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"healing_spring":     {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 0.0,   "is_negative": false},
 	"potion_hot":         {"duration": 4.0, "tick_damage": 0.0,   "tick_heal": 11.25, "is_negative": false},
@@ -171,6 +173,14 @@ func apply_status(
 	# 基礎小兵徹底免疫暈眩狀態
 	if immune_to_stun and status_id == "stun":
 		return false
+
+	# v3.4：首領免疫 root 定身（仍吃 30% 真傷）
+	if status_id == "root":
+		var p_node: Node = get_parent()
+		if p_node != null and is_instance_valid(p_node):
+			var p_ud: Variant = p_node.get("data")
+			if p_ud is UnitData and (p_ud as UnitData).is_boss:
+				return false
 
 	var base_dur: float = duration_override if duration_override > 0.0 else float(spec["duration"])
 	var final_dur: float = base_dur
@@ -517,7 +527,22 @@ func get_remaining(status_id: String) -> float:
 
 
 func is_hard_cc_locked() -> bool:
-	return active_statuses.has("stun") or active_statuses.has("freeze") or active_statuses.has("time_stasis")
+	return active_statuses.has("stun") or active_statuses.has("freeze") or active_statuses.has("time_stasis") or active_statuses.has("root")
+
+
+## v3.4：引導期間靜默刷新 root（max(rem, min_dur)，不重觸發 status_applied 硬控中斷與鎖鏈重建）
+func refresh_root_silent(min_dur: float = 1.0) -> void:
+	var p_node: Node = get_parent()
+	if p_node != null and is_instance_valid(p_node):
+		var p_ud: Variant = p_node.get("data")
+		if p_ud is UnitData and (p_ud as UnitData).is_boss:
+			return
+	if active_statuses.has("root"):
+		var entry: Dictionary = active_statuses["root"]
+		entry["remaining"] = maxf(float(entry.get("remaining", 0.0)), min_dur)
+		entry["duration"] = maxf(float(entry.get("duration", 0.0)), min_dur)
+	else:
+		apply_status("root", min_dur, 0.0, 1.0, false)
 
 
 func has_death_prevention() -> bool:
@@ -560,6 +585,14 @@ func get_move_speed_multiplier() -> float:
 	if active_statuses.has("death_curse_slow"):
 		var dc_slow: float = clampf(float(active_statuses["death_curse_slow"].get("intensity", 0.80)), 0.05, 0.95)
 		slow_mult = minf(slow_mult, 1.0 - dc_slow)
+	# v3.4：聖焰法師 flame_blast 緩速（80% → 0% 線性遞減，取最強不疊加）
+	if active_statuses.has("flame_blast_slow"):
+		var fb_e: Dictionary = active_statuses["flame_blast_slow"]
+		var fb_dur: float = maxf(0.01, float(fb_e.get("duration", 2.0)))
+		var fb_rem: float = maxf(0.0, float(fb_e.get("remaining", 0.0)))
+		var fb_start: float = clampf(float(fb_e.get("intensity", 0.80)), 0.0, 0.95)
+		var fb_cur: float = fb_start * clampf(fb_rem / fb_dur, 0.0, 1.0)
+		slow_mult = minf(slow_mult, 1.0 - fb_cur)
 	# CAVALRY-01 v2：slow_immune 僅豁免移速減緩，絕不解除 corrupt_mire 的 is_movement_skill_locked()
 	if active_statuses.has("slow_immune"):
 		slow_mult = 1.0
@@ -842,9 +875,9 @@ func apply_corrupt_mire(duration: float = 0.25, is_hero: bool = false, is_boss: 
 	return applied
 
 
-## MAGE-01：查詢是否被泥沼封鎖「新起」位移技（僅鎖定新起手，不中斷進行中）
+## v3.4：corrupt_mire 全域移除「禁止位移技／起跳」限制，一律回傳 false
 func is_movement_skill_locked() -> bool:
-	return active_statuses.has("corrupt_mire")
+	return false
 
 
 ## 白絲黏液池壓制閃避（供 HeroController.try_dodge 查詢）

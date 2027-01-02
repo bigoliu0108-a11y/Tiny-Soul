@@ -118,6 +118,34 @@ var _death_curse_cap_mage: Sprite3D = null
 var _death_curse_cap_target: Sprite3D = null
 var _death_curse_mark_sprite: Sprite3D = null
 var _death_curse_vfx_elapsed: float = 0.0
+## SP-REWORK-v3.4：holy_beacon 獨立護盾槽、root 定身腳底 Sprite3D、新技能狀態
+var holy_beacon_shield: float = 0.0
+var holy_beacon_timer: float = 0.0
+var _root_vfx_sprite: Sprite3D = null
+var _root_vfx_elapsed: float = 0.0
+var _holy_beacon_bubble_sprite: Sprite3D = null
+var _holy_beacon_bubble_elapsed: float = 0.0
+var _flame_blast_pending_timer: float = -1.0
+var _flame_blast_pending_origin: Vector3 = Vector3.ZERO
+var _shield_leap_phase: String = ""
+var _shield_leap_start: Vector3 = Vector3.ZERO
+var _shield_leap_target_pos: Vector3 = Vector3.ZERO
+var _shield_leap_elapsed: float = 0.0
+var _shield_leap_dur: float = 0.30
+var _shield_leap_arc: float = 2.2
+var _shield_leap_cancelled_by_parry: bool = false
+var _ambush_dash_target: Node3D = null
+var _ambush_dash_start: Vector3 = Vector3.ZERO
+var _ambush_dash_end: Vector3 = Vector3.ZERO
+var _ambush_dash_elapsed: float = 0.0
+var _ambush_dash_dur: float = 0.25
+var _ambush_is_fallback: bool = false
+var _blade_bounce_target: Node3D = null
+var _holy_beam_target: Node3D = null
+var _holy_beam_elapsed: float = 0.0
+var _holy_beam_tick_acc: float = 0.0
+var _holy_beam_hero_basic_dmg: float = 0.0
+var _last_hit_from_cav_or_spitter: bool = false
 
 ## 動作前搖／衝刺／特殊狀態
 var _active_action_name: String = ""
@@ -1140,6 +1168,19 @@ func _tick_timers(delta: float) -> void:
 		_rts_shield_wall_dr_timer = maxf(0.0, _rts_shield_wall_dr_timer - delta)
 		if _rts_shield_wall_dr_timer <= 0.0:
 			_rts_shield_wall_dr = 0.0
+	# SP-REWORK-v3.4：holy_beacon 獨立護盾倒數＋泡泡 Sprite3D＋root 腳底紫金環＋flame_blast hit 幀延遲結算
+	if holy_beacon_timer > 0.0:
+		holy_beacon_timer = maxf(0.0, holy_beacon_timer - delta)
+		if holy_beacon_timer <= 0.0:
+			holy_beacon_shield = 0.0
+	_update_holy_beacon_bubble_vfx(delta)
+	_update_root_vfx(delta)
+	if _flame_blast_pending_timer >= 0.0:
+		_flame_blast_pending_timer -= delta
+		if _flame_blast_pending_timer <= 0.0:
+			_flame_blast_pending_timer = -1.0
+			_deliver_holy_mage_flame_blast_hit(_flame_blast_pending_origin)
+
 	if _magic_spring_ticks_left > 0 and not is_dead:
 		_magic_spring_tick_timer -= delta
 		while _magic_spring_tick_timer <= 0.0 and _magic_spring_ticks_left > 0:
@@ -1541,21 +1582,30 @@ func _try_attack_or_skill(target: Node3D) -> void:
 				return
 
 		"ally_assassin":
-			if _skill_ready("ambush") and _is_ranged_enemy_target(target):
-				if _start_assassin_ambush(target):
-					return
-			# 若目前目標為近戰但場上仍有敵方遠程且突襲就緒，直接瞬移轉火脫困
+			# v3.4：ambush (is_caster > is_ranged) > blade_bounce > 普攻
 			if _skill_ready("ambush"):
-				var ranged_tgt: Node3D = _find_best_ranged_enemy_target(false)
-				if ranged_tgt != null:
-					current_target = ranged_tgt
-					if _start_assassin_ambush(ranged_tgt):
-						return
+				var amb_pick: Dictionary = _pick_assassin_ambush_v34_target()
+				if amb_pick.get("target") != null:
+					var amb_t: Node3D = amb_pick["target"] as Node3D
+					current_target = amb_t
+					_start_assassin_ambush_v34(amb_t, bool(amb_pick.get("is_fallback", false)))
+					return
+			if _skill_ready("blade_bounce") and _compute_net_distance(target) <= data.get_skill_float("blade_bounce", "cast_range", 1.8):
+				_start_assassin_blade_bounce(target)
+				return
 
 		"ally_holy_mage":
+			# v3.4：holy_flame_beam_v34 > flame_blast (2.0m 內有非免疫敵) > holy_beacon
 			if _skill_ready("holy_flame_beam"):
-				_start_holy_flame_beam(target)
-				_set_skill_cd("holy_flame_beam")
+				var hb_tgt: Node3D = _pick_mage_death_curse_target()
+				if hb_tgt != null:
+					_start_holy_flame_beam_v34(hb_tgt)
+					return
+			if _skill_ready("flame_blast") and _has_flame_blast_valid_target():
+				_cast_holy_mage_flame_blast()
+				return
+			if _skill_ready("holy_beacon"):
+				_cast_holy_mage_holy_beacon()
 				return
 
 		"enemy_shield":
@@ -1633,7 +1683,12 @@ func _try_attack_or_skill(target: Node3D) -> void:
 			_start_ranged_attack("basic_ranged", target, 0.45, r_mult, false)
 		elif data.unit_id == "enemy_wolf":
 			var wolf_mult: float = data.get_skill_float("basic_claw", "mult", 0.6)
-			_start_wolf_claw_attack(target, wolf_mult, data.basic_attack_stun_mult)
+			# v3.4：雙模式攻擊（1.2m 內 >=2 敵時 Mode 1 basic_claw / Mode 2 wolf_cleave 50/50 選招）
+			var cl_r: float = data.get_skill_float("wolf_cleave", "radius", 1.2)
+			if _count_hostiles_within(global_position, cl_r) >= 2 and randf() < 0.5:
+				_execute_wolf_cleave(target)
+			else:
+				_start_wolf_claw_attack(target, wolf_mult, data.basic_attack_stun_mult)
 		else:
 			_start_melee_skill("basic_melee", target, 0.48, 1.0, data.basic_attack_stun_mult, 0.0)
 
@@ -2560,6 +2615,21 @@ func _tick_active_action(delta: float) -> void:
 	if _active_action_name == "death_curse" and _is_mage_v2():
 		_tick_mage_death_curse(delta)
 		return
+	if _active_action_name == "shield_throw" and _is_shield_v2():
+		_tick_shield_throw_action(delta)
+		return
+	if _active_action_name == "shield_leap" and _is_corrupt_shield_v2():
+		_tick_shield_leap_action(delta)
+		return
+	if _active_action_name == "ambush_v34" and data != null and data.unit_id == "ally_assassin":
+		_tick_assassin_ambush_v34(delta)
+		return
+	if _active_action_name == "blade_bounce" and data != null and data.unit_id == "ally_assassin":
+		_tick_assassin_blade_bounce(delta)
+		return
+	if _active_action_name == "holy_flame_beam_v34" and data != null and data.unit_id == "ally_holy_mage":
+		_tick_holy_flame_beam_v34(delta)
+		return
 	if _active_action_name == "charge" and not _cav_charge_phase.is_empty():
 		_tick_cavalry_v2_charge(delta)
 		return
@@ -2954,7 +3024,8 @@ func _is_hostile_ai_ranged(target: Variant) -> bool:
 		return false
 	if target is AIUnit:
 		var other: AIUnit = target as AIUnit
-		return other.data != null and other.data.faction != data.faction and other.data.is_ranged
+		# v3.4：覆蓋 is_caster + is_ranged（兩標籤重疊僅算一次 ×1.8，不疊乘）
+		return other.data != null and other.data.faction != data.faction and (other.data.is_ranged or other.data.is_caster)
 	return false
 
 
@@ -3401,6 +3472,18 @@ func _execute_wolf_pounce_landing() -> void:
 		var td: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
 		if td > aoe_r:
 			continue
+		# v3.4：狼飛撲命中 is_caster → 先扣直傷前當前生命 30% 真傷 + 2.0s root 定身
+		var t_ud_v: Variant = t3.get("data")
+		var is_caster_prey: bool = (t_ud_v is UnitData) and (t_ud_v as UnitData).is_caster and (t_ud_v as UnitData).faction != data.faction
+		if is_caster_prey and t3.has_method("apply_true_damage"):
+			var caster_hp0: float = float(t3.get("current_hp")) if t3.get("current_hp") != null else 0.0
+			var td_pct: float = data.get_skill_float("wolf_pounce", "caster_true_dmg_pct", 0.30)
+			var r_dur: float = data.get_skill_float("wolf_pounce", "caster_root_duration", 2.0)
+			t3.call("apply_true_damage", maxf(0.0, caster_hp0 * td_pct), self, data.faction, "wolf_pounce")
+			var c_sm: StatusManager = t3.get_node_or_null("StatusManager") as StatusManager
+			if c_sm != null and is_instance_valid(t3) and (not t3.has_method("is_alive") or bool(t3.call("is_alive"))):
+				if c_sm.apply_status("root", r_dur, 0.0, 1.0, false) and ArenaManager.is_stage_telemetry_active():
+					ArenaManager.stage_telemetry.record_root_applied()
 		var is_ranged_prey: bool = _is_hostile_ai_ranged(t3)
 		var hit_dmg: float = aoe_dmg * 1.8 if is_ranged_prey else aoe_dmg
 		var prev_hp: float = float(t3.get("current_hp")) if t3.get("current_hp") != null else 0.0
@@ -3571,6 +3654,11 @@ func _cancel_current_action() -> void:
 		_pending_curse_interrupt_source = ""
 		_end_death_curse(true, src_lbl)
 		return
+	elif _active_action_name == "holy_flame_beam_v34":
+		var src_lbl2: String = _pending_curse_interrupt_source if not _pending_curse_interrupt_source.is_empty() else "interrupt"
+		_pending_curse_interrupt_source = ""
+		_end_holy_flame_beam_v34(true, src_lbl2)
+		return
 	elif _active_action_name == "charge" and not _cav_charge_phase.is_empty() and data != null:
 		_clear_charge_indicator()
 		_skill_cooldowns["charge"] = data.get_skill_float("charge", "cd", 7.0) + randf_range(0.0, mob_attack_cd_jitter_max)
@@ -3709,8 +3797,9 @@ func receive_damage(packet: DamagePacket) -> float:
 	if _is_stealth_standby and packet.base_damage > 0.0:
 		_break_assassin_stealth()
 
-	# 我方刺客被動「影步閃避」：30% 機率完全閃避（免疫該次傷害與暈眩，跳青白小字 DODGE）
-	if packet.base_damage > 0.0 and data != null and data.skills.has("shadow_dodge"):
+	# v3.4：shield_throw / shield_leap 不可被 shadow_dodge 閃避
+	var bypass_shadow_dodge: bool = packet.damage_cause in ["shield_throw", "shield_leap"]
+	if not bypass_shadow_dodge and packet.base_damage > 0.0 and data != null and data.skills.has("shadow_dodge"):
 		var dodge_chance: float = data.get_skill_float("shadow_dodge", "chance", 0.30)
 		if randf() < dodge_chance:
 			GameEvents.damage_number_requested.emit(0.0, global_position + Vector3(0.0, data.collision_height + 0.35, 0.0), "dodge")
@@ -3808,15 +3897,23 @@ func receive_damage(packet: DamagePacket) -> float:
 			var dealt_by_hero: bool = packet.attacker != null and is_instance_valid(packet.attacker) and (packet.attacker == ArenaManager.hero or packet.attacker.is_in_group("weapon_minions"))
 			ArenaManager.battle_stats.call("record_damage_dealt", actual, dealt_by_hero)
 
-	# 傷害結算順序：magic_spring_shield → 其他護盾 → HP（戰場號令鎖血最低 1 HP）
+	# 傷害結算順序：magic_spring_shield → holy_beacon_shield（獨立護盾槽）→ HP（戰場號令鎖血最低 1 HP）
 	# 排除 overkill 與鎖血 1 HP 邊界多計：effective_dmg = 實際護盾吸收 + (prev_hp - current_hp)
 	var prev_hp: float = current_hp
 	var absorbed: float = 0.0
 	var hp_loss: float = actual
 	if magic_spring_shield > 0.0 and hp_loss > 0.0:
-		absorbed = minf(magic_spring_shield, hp_loss)
-		magic_spring_shield -= absorbed
-		hp_loss -= absorbed
+		var m_abs: float = minf(magic_spring_shield, hp_loss)
+		magic_spring_shield -= m_abs
+		absorbed += m_abs
+		hp_loss -= m_abs
+	if holy_beacon_shield > 0.0 and hp_loss > 0.0:
+		var hb_abs: float = minf(holy_beacon_shield, hp_loss)
+		holy_beacon_shield -= hb_abs
+		absorbed += hb_abs
+		hp_loss -= hb_abs
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_holy_beacon_absorb(hb_abs)
 	var lock_one_hp: bool = is_instance_valid(status_manager) and status_manager.has_death_prevention()
 	if lock_one_hp:
 		current_hp = maxf(1.0, current_hp - hp_loss)
@@ -3855,26 +3952,43 @@ func receive_damage(packet: DamagePacket) -> float:
 				var cab_bonus: float = float(status_manager.call("get_corrupt_armor_break_bonus"))
 				if cab_bonus > 0.0:
 					ArenaManager.stage_telemetry.record_mage_armor_break_bonus_damage(effective_dmg * (cab_bonus / (1.0 + cab_bonus)))
-		# MAGE-04 索命咒打斷判定（僅術士端處理，不動 WOLF-02；排除零傷、閃避、DoT）
-		if _active_action_name == "death_curse" and _is_mage_v2() and not is_dead and packet.is_direct_hit:
+		# MAGE-04 / v3.4 索命咒與聖焰光束打斷判定（含修復 3 個舊 bug：大小寫比對、騎兵/刺兵暈眩誤斷、護盾全吸算有效命中）
+		if (_active_action_name == "death_curse" or _active_action_name == "holy_flame_beam_v34") and not is_dead and packet.is_direct_hit:
+			var is_beam_ch: bool = (_active_action_name == "holy_flame_beam_v34")
 			var att_is_boss: bool = false
 			if packet.attacker != null and is_instance_valid(packet.attacker):
 				var ab_d: Variant = packet.attacker.get("data")
 				if ab_d is UnitData and (ab_d as UnitData).is_boss:
 					att_is_boss = true
 			if att_is_boss and packet.knockback_dist >= 2.0:
-				_interrupt_death_curse(att_uid if not att_uid.is_empty() else "boss")
-			elif att_uid in ["ally_assassin", "enemy_human_assassin", "enemy_wolf"]:
-				_interrupt_death_curse(att_uid)
-			elif from_hero_g:
-				var h_src_dc: String = BossModeTelemetry.classify_hero_damage_source(packet, ArenaManager.hero)
-				if h_src_dc in ["right_click", "Q", "E", "R"]:
-					_interrupt_death_curse("hero")
+				if is_beam_ch:
+					_end_holy_flame_beam_v34(true, att_uid if not att_uid.is_empty() else "boss")
 				else:
-					_death_curse_hero_basic_dmg += effective_dmg
-					var threshold_pct: float = data.get_skill_float("death_curse", "hero_basic_interrupt_pct", 0.15)
-					if _death_curse_hero_basic_dmg >= effective_max_hp * threshold_pct:
+					_interrupt_death_curse(att_uid if not att_uid.is_empty() else "boss")
+			elif att_uid in ["ally_assassin", "enemy_human_assassin", "enemy_wolf"]:
+				# v3.4：護盾全額吸收（扣血 0、扣盾 > 0 => effective_dmg > 0）仍視為有效命中立即打斷
+				if is_beam_ch:
+					_end_holy_flame_beam_v34(true, att_uid)
+				else:
+					_interrupt_death_curse(att_uid)
+			elif from_hero_g:
+				var h_src_dc: String = BossModeTelemetry.classify_hero_damage_source(packet, ArenaManager.hero).to_lower()
+				if h_src_dc in ["right_click", "q", "e", "r", "heavy", "skill"]:
+					if is_beam_ch:
+						_end_holy_flame_beam_v34(true, "hero")
+					else:
 						_interrupt_death_curse("hero")
+				else:
+					if is_beam_ch:
+						_holy_beam_hero_basic_dmg += effective_dmg
+						var b_pct: float = data.get_skill_float("holy_flame_beam", "hero_basic_interrupt_pct", 0.15)
+						if _holy_beam_hero_basic_dmg >= effective_max_hp * b_pct:
+							_end_holy_flame_beam_v34(true, "hero")
+					else:
+						_death_curse_hero_basic_dmg += effective_dmg
+						var threshold_pct: float = data.get_skill_float("death_curse", "hero_basic_interrupt_pct", 0.15)
+						if _death_curse_hero_basic_dmg >= effective_max_hp * threshold_pct:
+							_interrupt_death_curse("hero")
 	_hurt_flash_timer = maxf(_hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
 	if is_dummy_passive:
 		_dummy_idle_regen_timer = 3.5
@@ -3961,6 +4075,12 @@ func receive_damage(packet: DamagePacket) -> float:
 	var triggered_stun: bool = false
 	# SHIELD-01：舉盾期間正面直擊 0% 累積暈眩值；背面照常累積
 	var v2_skip_stun: bool = (was_v2_guarding and v2_is_front and packet.is_direct_hit) or (was_cs_guarding and packet.is_direct_hit)
+	# v3.4：追蹤此擊是否來自騎兵／腐化刺兵，避免其附帶暈眩誤斷 death_curse / holy_flame_beam_v34
+	_last_hit_from_cav_or_spitter = false
+	if packet.attacker != null and is_instance_valid(packet.attacker):
+		var csa_d: Variant = packet.attacker.get("data")
+		if csa_d is UnitData and (csa_d as UnitData).unit_id in ["ally_cavalry", "enemy_human_cavalry", "enemy_lancer"]:
+			_last_hit_from_cav_or_spitter = true
 	if not basic_minion and not v2_skip_stun and is_instance_valid(stun_component):
 		triggered_stun = stun_component.add_stun_from_damage(actual, packet.get_effective_stun_multiplier(), packet.is_direct_hit, false, packet.allow_stun_accumulation)
 
@@ -3979,7 +4099,7 @@ func receive_damage(packet: DamagePacket) -> float:
 						ArenaManager.stage_telemetry.record_spitter_interrupt()
 		_hurt_timer = maxf(_hurt_timer, packet.charge_interrupt_dur)
 	# 一般直擊硬直 0.2s（首領、基礎小兵、腐化狼飛撲與 SHIELD-01 M2/M3 蓄力霸體期皆不觸發一般硬直）
-	elif not (packet.charge_interrupt_dur > 0.0 and not can_be_charge_interrupted()) and _active_action_name != "death_curse" and not basic_minion and not triggered_stun and not data.is_boss and not _has_action_super_armor() and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
+	elif not (packet.charge_interrupt_dur > 0.0 and not can_be_charge_interrupted()) and _active_action_name != "death_curse" and _active_action_name != "holy_flame_beam_v34" and not basic_minion and not triggered_stun and not data.is_boss and not _has_action_super_armor() and packet.is_direct_hit and packet.causes_hitstun and guard_mult >= 0.99:
 		_cancel_current_action()
 		_hurt_timer = HURT_STUN_DURATION
 
@@ -4062,6 +4182,9 @@ func _die() -> void:
 	_clear_mage_burst_telegraph()
 	if _active_action_name == "death_curse" or _death_curse_target != null:
 		_end_death_curse(true, "death")
+	if _active_action_name == "holy_flame_beam_v34" or _holy_beam_target != null:
+		_end_holy_flame_beam_v34(true, "death")
+	_clear_root_vfx()
 	if ArenaManager.is_stage_telemetry_active():
 		ArenaManager.stage_telemetry.notify_mage_curse_tank_died(self)
 	_cancel_shield_v2_guard_on_death()
@@ -4253,8 +4376,7 @@ func _is_target_mage_role(t3: Node3D) -> bool:
 	var ud: Variant = t3.get("data")
 	if not (ud is UnitData):
 		return false
-	var udata: UnitData = ud as UnitData
-	return udata.is_ranged and (udata.skills.has("holy_flame_beam") or udata.skills.has("corrupt_burst") or udata.placeholder_style in ["holy_mage", "corrupted_mage"])
+	return (ud as UnitData).is_caster
 
 
 func _is_target_ranged_role(t3: Node3D) -> bool:
@@ -5070,14 +5192,22 @@ func _update_visuals() -> void:
 func _on_dot_tick(status_id: String, amount: float) -> void:
 	if is_dead or amount <= 0.0:
 		return
-	# DoT 結算與直傷同軌：magic_spring_shield → 其他護盾 → HP（並遵守 battle_frenzy 1 HP 鎖血）
+	# DoT 結算與直傷同軌：magic_spring_shield → holy_beacon_shield → HP（並遵守 battle_frenzy 1 HP 鎖血）
 	var prev_hp: float = current_hp
 	var absorbed: float = 0.0
 	var hp_loss: float = amount
 	if magic_spring_shield > 0.0 and hp_loss > 0.0:
-		absorbed = minf(magic_spring_shield, hp_loss)
-		magic_spring_shield -= absorbed
-		hp_loss -= absorbed
+		var m_abs: float = minf(magic_spring_shield, hp_loss)
+		magic_spring_shield -= m_abs
+		absorbed += m_abs
+		hp_loss -= m_abs
+	if holy_beacon_shield > 0.0 and hp_loss > 0.0:
+		var hb_abs: float = minf(holy_beacon_shield, hp_loss)
+		holy_beacon_shield -= hb_abs
+		absorbed += hb_abs
+		hp_loss -= hb_abs
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_holy_beacon_absorb(hb_abs)
 	var lock_one_hp: bool = is_instance_valid(status_manager) and status_manager.has_death_prevention()
 	if lock_one_hp:
 		current_hp = maxf(1.0, current_hp - hp_loss)
@@ -5141,6 +5271,10 @@ func _on_hot_tick(_status_id: String, amount: float) -> void:
 func _on_stun_triggered(duration: float) -> void:
 	if is_dead or _is_basic_minion():
 		return
+	# v3.4：騎兵／腐化刺兵暈眩不打斷 death_curse / holy_flame_beam_v34
+	if (_active_action_name == "death_curse" or _active_action_name == "holy_flame_beam_v34") and _last_hit_from_cav_or_spitter:
+		_last_hit_from_cav_or_spitter = false
+		return
 	_cancel_current_action()
 	if is_instance_valid(status_manager):
 		status_manager.apply_status("stun", duration)
@@ -5149,12 +5283,38 @@ func _on_stun_triggered(duration: float) -> void:
 func _on_status_applied(status_id: String, _duration: float) -> void:
 	if status_id == "stun" and is_instance_valid(stun_component):
 		stun_component.set_stun_active(true)
-	if status_id == "stun" or status_id == "freeze" or status_id == "time_stasis" or status_id == "silence":
-		if _active_action_name == "death_curse" and _is_mage_v2():
+	if status_id == "root":
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_root_applied()
+		# specials_v33：定身掛上時在目標腳下播一次 vfx_root_apply_burst_1x6（24fps, 6f, hit=3, 不循環）
+		CombatJuice.spawn_sprite_vfx(
+			"res://assets/vfx/specials/vfx_root_apply_burst_1x6.png",
+			global_position + Vector3(0.0, 0.08, 0.0),
+			6,
+			24.0,
+			0.0085,
+			_facing_dir
+		)
+		# v3.4：root 強制放下盾牌（無自然結束盾擊波）、破除狼飛撲霸體並立刻落地
+		if _shield_v2_guard_active:
+			_force_drop_shield_v2_no_wave()
+		if _cs_guard_active:
+			_break_corrupt_shield_guard()
+		if _active_action_name == "wolf_pounce" and is_instance_valid(visual_root):
+			visual_root.position.y = 0.0
+	# v3.4：騎兵／腐化刺兵暈眩不打斷 death_curse / holy_flame_beam_v34
+	if status_id == "stun" and (_active_action_name == "death_curse" or _active_action_name == "holy_flame_beam_v34") and _last_hit_from_cav_or_spitter:
+		_last_hit_from_cav_or_spitter = false
+		return
+	if status_id == "stun" or status_id == "freeze" or status_id == "time_stasis" or status_id == "silence" or status_id == "root":
+		if (_active_action_name == "death_curse" or _active_action_name == "holy_flame_beam_v34"):
 			_pending_curse_interrupt_source = status_id
 		_cancel_current_action()
 		if _shield_v2_guard_active:
-			_break_shield_v2_guard()
+			if status_id == "root":
+				_force_drop_shield_v2_no_wave()
+			else:
+				_break_shield_v2_guard()
 		if _cs_guard_active:
 			_break_corrupt_shield_guard()
 
@@ -5321,6 +5481,20 @@ func _can_raise_shield_v2() -> bool:
 
 
 func _tick_shield_v2_ai(delta: float, tgt: Node3D) -> void:
+	# v3.4：shield_throw 最高優先，立刻中斷舉盾／M1~M3 插隊，不進也不受限於 2.5s 共用鎖
+	if _skill_ready("shield_throw"):
+		var throw_tgt: Node3D = _pick_hostile_flanker(
+			data.get_skill_float("shield_throw", "min_range", 0.5),
+			data.get_skill_float("shield_throw", "max_range", 8.5)
+		)
+		if throw_tgt != null:
+			if _shield_v2_guard_active:
+				_force_drop_shield_v2_no_wave()
+			_s2_pending_action = ""
+			_s2_turn_timer = 0.0
+			_start_shield_throw_action(throw_tgt)
+			return
+
 	var net_dist: float = _compute_net_distance(tgt)
 	var dec_range: float = data.decision_range if data.decision_range > 0.0 else 3.5
 
@@ -6008,11 +6182,8 @@ func _end_shield_v2_guard_with_wave() -> void:
 	_skill_cooldowns["raise_shield_v2"] = data.get_skill_float("raise_shield_v2", "cd", 10.0)
 	_shield_v2_last_hit_times["wave"] = data.get_skill_float("raise_shield_v2", "duration", 4.0)
 
-	var base_m: float = data.get_skill_float("raise_shield_v2", "wave_base_mult", 1.0)
-	var ratio: float = data.get_skill_float("raise_shield_v2", "wave_absorb_ratio", 0.5)
-	var min_d: float = data.get_skill_float("raise_shield_v2", "wave_min_dmg", 15.0)
-	var max_d: float = data.get_skill_float("raise_shield_v2", "wave_max_dmg", 90.0)
-	var wave_dmg: float = clampf(_get_effective_damage() * base_m + raw_acc * ratio, min_d, max_d)
+	# v3.4：raise_shield_v2 盾擊波改為純固定 18.0（不乘 _get_effective_damage、不吸收承傷轉化）
+	var wave_dmg: float = data.get_skill_float("raise_shield_v2", "wave_min_dmg", 18.0)
 	var wr: float = data.get_skill_float("raise_shield_v2", "wave_radius", 4.0)
 	var wha: float = data.get_skill_float("raise_shield_v2", "wave_half_angle_deg", 105.0)
 	var wkb: float = data.get_skill_float("raise_shield_v2", "wave_kb", 2.5)
@@ -6108,6 +6279,20 @@ func _can_raise_corrupt_shield() -> bool:
 
 
 func _tick_corrupt_shield_ai(delta: float, tgt: Node3D) -> void:
+	# v3.4：shield_leap 最高優先，立刻中斷舉盾／M1~M3 插隊，不進也不受限於 2.5s 共用鎖
+	if _skill_ready("shield_leap"):
+		var leap_tgt: Node3D = _pick_hostile_flanker(
+			data.get_skill_float("shield_leap", "min_range", 0.5),
+			data.get_skill_float("shield_leap", "max_range", 7.0)
+		)
+		if leap_tgt != null:
+			if _cs_guard_active:
+				_break_corrupt_shield_guard()
+			_s2_pending_action = ""
+			_s2_turn_timer = 0.0
+			_start_shield_leap_action(leap_tgt)
+			return
+
 	var net_dist: float = _compute_net_distance(tgt)
 	var dec_range: float = data.decision_range if data.decision_range > 0.0 else 3.5
 
@@ -7272,7 +7457,7 @@ func can_be_charge_interrupted() -> bool:
 		return false
 	if _shield_v2_guard_active or _cs_guard_active:
 		return false
-	if _active_action_name == "death_curse":
+	if _active_action_name == "death_curse" or _active_action_name == "holy_flame_beam_v34":
 		return false
 	return true
 
@@ -8097,12 +8282,11 @@ func _start_mage_death_curse(target: Node3D) -> void:
 	_use_frame_driven_attack = false
 	_face_target(target)
 	target.set_meta("_death_curse_owner_id", get_instance_id())
+	# v3.4：death_curse 改上限 6.0s（12 跳）＋ root 強控（移除 80% 緩速），自然結束與打斷皆留 2.0s root + 2.0s 破甲
 	var sm: StatusManager = target.get_node_or_null("StatusManager") as StatusManager
 	if sm != null:
-		var slow_val: float = data.get_skill_float("death_curse", "slow", 0.80)
-		var max_dur: float = data.get_skill_float("death_curse", "max_duration", 15.0)
 		var ab_bonus: float = data.get_skill_float("death_curse", "armor_break_bonus", 0.25)
-		sm.apply_status("death_curse_slow", max_dur + 0.5, 0.0, slow_val, false)
+		sm.apply_status("root", 2.0, 0.0, 1.0, false)
 		if sm.apply_status("corrupt_armor_break", 6.5, 0.0, ab_bonus, false):
 			sm.set_status_applier("corrupt_armor_break", false, data.faction, data.unit_id)
 			if ArenaManager.is_stage_telemetry_active():
@@ -8150,9 +8334,8 @@ func _tick_mage_death_curse(delta: float) -> void:
 
 	var sm: StatusManager = _death_curse_target.get_node_or_null("StatusManager") as StatusManager
 	if sm != null:
-		var slow_val: float = data.get_skill_float("death_curse", "slow", 0.80)
 		var ab_bonus: float = data.get_skill_float("death_curse", "armor_break_bonus", 0.25)
-		sm.apply_status("death_curse_slow", 1.0, 0.0, slow_val, false)
+		sm.refresh_root_silent(1.0)
 		sm.apply_status("corrupt_armor_break", 1.0, 0.0, ab_bonus, false)
 		sm.set_status_applier("corrupt_armor_break", false, data.faction, data.unit_id)
 		sm.apply_status("death_curse_dot", 1.0, 0.0, 1.0, false)
@@ -8189,6 +8372,9 @@ func _end_death_curse(was_interrupted: bool, by_source: String) -> void:
 		if sm != null:
 			sm.remove_status("death_curse_slow")
 			sm.remove_status("death_curse_dot")
+			# v3.4：自然結束與所有打斷皆延續 2.0s root + 固定 2.0s corrupt_armor_break
+			var r_linger: float = data.get_skill_float("death_curse", "root_linger", 2.0) if data != null else 2.0
+			sm.refresh_root_silent(r_linger)
 			var linger: float = data.get_skill_float("death_curse", "armor_break_linger", 2.0) if data != null else 2.0
 			sm.cap_status_remaining("corrupt_armor_break", linger)
 
@@ -8379,3 +8565,791 @@ func _spawn_death_curse_break_vfx(world_pos: Vector3) -> void:
 		_facing_dir,
 		host
 	)
+
+
+# ==============================================================================
+# SP-REWORK-v3.4：共用真傷／root 視覺／六隻特種兵三角剋制新技能實作
+# ==============================================================================
+
+## v3.4 統一真傷工具：無視一般減傷、舉盾減傷與所有護盾（含 holy_beacon），遵守 battle_frenzy 1 HP 鎖血；傷害與擊殺歸屬施放者
+func apply_true_damage(amount: float, p_attacker: Variant, p_faction: String, cause: String = "") -> float:
+	if is_dead or amount <= 0.0:
+		return 0.0
+	var prev_hp: float = current_hp
+	var lock_one_hp: bool = is_instance_valid(status_manager) and status_manager.has_death_prevention()
+	if lock_one_hp:
+		current_hp = maxf(1.0, current_hp - amount)
+	else:
+		current_hp = maxf(0.0, current_hp - amount)
+	var effective_td: float = maxf(0.0, prev_hp - current_hp)
+	if effective_td <= 0.0:
+		return 0.0
+
+	var from_hero_g: bool = (p_attacker != null and is_instance_valid(ArenaManager.hero) and p_attacker == ArenaManager.hero) or (p_faction == "player")
+	var att_uid: String = ""
+	var att_side: String = p_faction
+	if from_hero_g:
+		att_side = "ally"
+		last_killer_id = "hero"
+		last_killer_side = "ally"
+	elif p_attacker != null and is_instance_valid(p_attacker):
+		var aud: Variant = p_attacker.get("data")
+		if aud is UnitData:
+			att_uid = (aud as UnitData).unit_id
+			att_side = (aud as UnitData).faction
+			last_killer_id = att_uid
+			last_killer_side = att_side
+		else:
+			last_killer_id = cause if not cause.is_empty() else "true_dmg"
+	else:
+		last_killer_id = cause if not cause.is_empty() else "true_dmg"
+
+	if ArenaManager.is_stage_telemetry_active():
+		ArenaManager.stage_telemetry.record_unit_damage(data.faction, data.unit_id, effective_td, from_hero_g, "other" if from_hero_g else "", att_side, att_uid)
+		ArenaManager.stage_telemetry.record_true_damage(effective_td)
+	if data != null and data.is_boss and ArenaManager.test_mode == ArenaManager.TestMode.BOSS:
+		var is_p2: bool = (_stone_slime_behavior != null and _stone_slime_behavior.phase >= 2) or (current_hp <= effective_max_hp * 0.5)
+		ArenaManager.boss_telemetry.record_boss_damage(effective_td, from_hero_g, 0, "other" if from_hero_g else "", att_uid, is_p2)
+	_hurt_flash_timer = maxf(_hurt_flash_timer, CombatJuice.HIT_FLASH_SEC)
+	GameEvents.damage_number_requested.emit(effective_td, global_position + Vector3(0.0, data.collision_height + 0.35, 0.0), "crit")
+	if current_hp <= 0.0:
+		if is_dummy_immortal:
+			current_hp = effective_max_hp
+			return effective_td
+		_die()
+	return effective_td
+
+
+## v3.4：聖火信標獨立護盾槽（不覆蓋 magic_spring_shield，擋不住 30% 真傷）
+func apply_holy_beacon_shield(amount: float, duration: float = 4.0) -> void:
+	if is_dead or amount <= 0.0 or (data != null and data.is_boss):
+		return
+	if amount >= holy_beacon_shield:
+		holy_beacon_shield = amount
+	holy_beacon_timer = maxf(holy_beacon_timer, duration)
+
+
+## v3.4：root 定身時強制放下人類盾兵舉盾（絕不觸發自然結束盾擊波）
+func _force_drop_shield_v2_no_wave() -> void:
+	if not _shield_v2_guard_active:
+		return
+	_shield_v2_guard_active = false
+	_shield_v2_guard_timer = 0.0
+	_shield_v2_raw_taken = 0.0
+	_shield_v2_front_dmg = 0.0
+	_shield_v2_back_dmg = 0.0
+	_clear_shield_v2_barrier_vfx()
+	_clear_shield_v2_taunts()
+	if data != null:
+		_skill_cooldowns["raise_shield_v2"] = data.get_skill_float("raise_shield_v2", "cd", 10.0)
+
+
+## specials_v33：腳底定身鎖鏈環 Sprite3D（vfx_root_chain_ring_1x8，10fps，循環，單位下方）
+func _update_root_vfx(delta: float) -> void:
+	var has_r: bool = not is_dead and is_instance_valid(status_manager) and status_manager.has_status("root")
+	if not has_r:
+		if _root_vfx_sprite != null and is_instance_valid(_root_vfx_sprite):
+			_root_vfx_sprite.visible = false
+		return
+	_root_vfx_elapsed += delta
+	if _root_vfx_sprite == null or not is_instance_valid(_root_vfx_sprite):
+		var tex: Texture2D = load("res://assets/vfx/specials/vfx_root_chain_ring_1x8.png") as Texture2D
+		if tex == null:
+			return
+		var sp := Sprite3D.new()
+		sp.name = "RootBindRing"
+		sp.texture = tex
+		sp.hframes = 8
+		sp.vframes = 1
+		sp.frame = 0
+		sp.pixel_size = 0.0072
+		sp.axis = Vector3.AXIS_Y
+		sp.shaded = false
+		sp.transparent = true
+		sp.double_sided = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = -3
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(sp)
+		sp.position = Vector3(0.0, 0.05, 0.0)
+		_root_vfx_sprite = sp
+	_root_vfx_sprite.visible = true
+	_root_vfx_sprite.frame = int(_root_vfx_elapsed * 10.0) % 8
+
+
+func _clear_root_vfx() -> void:
+	if _root_vfx_sprite != null and is_instance_valid(_root_vfx_sprite):
+		_root_vfx_sprite.visible = false
+	if _holy_beacon_bubble_sprite != null and is_instance_valid(_holy_beacon_bubble_sprite):
+		_holy_beacon_bubble_sprite.visible = false
+
+
+## specials_v33：友軍身上聖火信標護盾泡泡循環（vfx_holy_beacon_shield_bubble_1x8，256x256, 8f, 10fps, pivot=128,150, loop=yes）
+func _update_holy_beacon_bubble_vfx(delta: float) -> void:
+	var show_b: bool = not is_dead and holy_beacon_timer > 0.0 and holy_beacon_shield > 0.0
+	if not show_b:
+		if _holy_beacon_bubble_sprite != null and is_instance_valid(_holy_beacon_bubble_sprite):
+			_holy_beacon_bubble_sprite.visible = false
+		return
+	_holy_beacon_bubble_elapsed += delta
+	if _holy_beacon_bubble_sprite == null or not is_instance_valid(_holy_beacon_bubble_sprite):
+		var tex: Texture2D = load("res://assets/vfx/specials/vfx_holy_beacon_shield_bubble_1x8.png") as Texture2D
+		if tex == null:
+			return
+		var sp := Sprite3D.new()
+		sp.name = "HolyBeaconBubble"
+		sp.texture = tex
+		sp.hframes = 8
+		sp.vframes = 1
+		sp.frame = 0
+		sp.pixel_size = 0.0082
+		sp.offset = Vector2(0.0, 22.0)
+		sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sp.shaded = false
+		sp.transparent = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = 12
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(sp)
+		sp.position = Vector3(0.0, 0.85, 0.0)
+		_holy_beacon_bubble_sprite = sp
+	_holy_beacon_bubble_sprite.visible = true
+	_holy_beacon_bubble_sprite.frame = int(_holy_beacon_bubble_elapsed * 10.0) % 8
+
+
+## 搜尋指定距離內最近敵對 is_flanker
+func _pick_hostile_flanker(min_rng: float, max_rng: float) -> Node3D:
+	var best: Node3D = null
+	var best_d: float = INF
+	for t3 in _collect_hostile_targets():
+		var ud: Variant = t3.get("data")
+		if not (ud is UnitData) or not (ud as UnitData).is_flanker:
+			continue
+		var d_xz: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d_xz < min_rng or d_xz > max_rng:
+			continue
+		if d_xz < best_d:
+			best_d = d_xz
+			best = t3
+	return best
+
+
+# --- [1] 人類盾兵 shield_throw（最高優先、黃色可 PARRY、連鎖 3 名敵對 is_flanker） ---
+func _start_shield_throw_action(target: Node3D) -> void:
+	_active_action_name = "shield_throw"
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("shield_throw", "windup", 0.35)
+	_action_total = data.get_skill_float("shield_throw", "total", 0.65)
+	_action_fired = false
+	_action_glint_fired = false
+	_use_frame_driven_attack = false
+	_shield_leap_start = target.global_position
+	_set_meta_target_node(target)
+	_skill_cooldowns["shield_throw"] = data.get_skill_float("shield_throw", "cd", 7.0)
+	_face_target(target)
+	_play_sprite_anim(&"attack")
+
+
+func _set_meta_target_node(t: Node3D) -> void:
+	set_meta("_v34_skill_target", t)
+
+
+func _tick_shield_throw_action(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	if not _action_glint_fired and _action_timer >= maxf(0.0, _action_windup - 0.30):
+		_action_glint_fired = true
+		CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, global_position + Vector3(0.0, data.collision_height + 0.15, 0.0), _facing_dir)
+	if not _action_fired and _action_timer >= _action_windup:
+		_action_fired = true
+		var t_var: Variant = get_meta("_v34_skill_target", null)
+		var tgt: Node3D = t_var as Node3D if (t_var != null and is_instance_valid(t_var) and t_var is Node3D) else _pick_hostile_flanker(0.5, 8.5)
+		if tgt != null and get_parent() != null:
+			AiProjectile.spawn_shield_throw(
+				get_parent(),
+				global_position,
+				tgt,
+				self,
+				data.faction,
+				data.get_skill_float("shield_throw", "proj_speed", 18.0),
+				data.get_skill_float("shield_throw", "max_dist", 10.5),
+				data.get_skill_float("shield_throw", "proj_radius", 0.45),
+				int(data.get_skill_float("shield_throw", "max_bounces", 3.0)),
+				data.get_skill_float("shield_throw", "bounce_radius", 5.0),
+				data.get_skill_float("shield_throw", "true_dmg_pct", 0.30),
+				data.get_skill_float("shield_throw", "root_duration", 2.0)
+			)
+	if _action_timer >= _action_total:
+		_finish_current_action(true)
+
+
+# --- [2] 腐化盾兵 shield_leap（最高優先、windup=0.15s、落地 2.1m 僅打敵對 is_flanker） ---
+func _start_shield_leap_action(target: Node3D) -> void:
+	_active_action_name = "shield_leap"
+	_shield_leap_phase = "windup"
+	_shield_leap_start = global_position
+	_shield_leap_target_pos = ArenaManager.clamp_to_walkable_oval(Vector3(target.global_position.x, 0.0, target.global_position.z), 0.35)
+	_shield_leap_elapsed = 0.0
+	var dist: float = Vector2(_shield_leap_target_pos.x - _shield_leap_start.x, _shield_leap_target_pos.z - _shield_leap_start.z).length()
+	var spd: float = data.get_skill_float("shield_leap", "leap_speed", 16.0)
+	_shield_leap_dur = clampf(dist / maxf(1.0, spd), 0.10, 0.44)
+	_shield_leap_arc = data.get_skill_float("shield_leap", "arc_height", 2.2)
+	_shield_leap_cancelled_by_parry = false
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("shield_leap", "windup", 0.15)
+	_action_total = _action_windup + _shield_leap_dur + data.get_skill_float("shield_leap", "recovery", 0.30)
+	_action_fired = false
+	_use_frame_driven_attack = false
+	_skill_cooldowns["shield_leap"] = data.get_skill_float("shield_leap", "cd", 7.0)
+	_face_target(target)
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, global_position + Vector3(0.0, data.collision_height + 0.15, 0.0), _facing_dir)
+	_play_sprite_anim(&"attack")
+
+
+func _tick_shield_leap_action(delta: float) -> void:
+	if _shield_leap_phase == "windup":
+		_move_with_velocity(_compute_knockback_velocity())
+		if _action_timer >= _action_windup:
+			_shield_leap_phase = "leap"
+			_shield_leap_elapsed = 0.0
+			_shield_leap_start = global_position
+	elif _shield_leap_phase == "leap":
+		_shield_leap_elapsed += delta
+		var frac: float = clampf(_shield_leap_elapsed / maxf(0.05, _shield_leap_dur), 0.0, 1.0)
+		var next_xz: Vector3 = _shield_leap_start.lerp(_shield_leap_target_pos, frac)
+		next_xz.y = 0.0
+		var clamped_xz: Vector3 = ArenaManager.clamp_to_walkable_oval(next_xz, 0.35)
+		var hit_wall: bool = clamped_xz.distance_to(next_xz) > 0.05
+		global_position = clamped_xz
+		if is_instance_valid(visual_root):
+			visual_root.position.y = sin(frac * PI) * _shield_leap_arc
+		if frac >= 1.0 or hit_wall:
+			_shield_leap_phase = "recovery"
+			if is_instance_valid(visual_root):
+				visual_root.position.y = 0.0
+			_execute_shield_leap_aoe()
+	else:
+		_move_with_velocity(_compute_knockback_velocity())
+	if _action_timer >= _action_total:
+		_shield_leap_phase = ""
+		_finish_current_action(true)
+
+
+func _execute_shield_leap_aoe() -> void:
+	var aoe_r: float = data.get_skill_float("shield_leap", "aoe_radius", 2.1)
+	var td_pct: float = data.get_skill_float("shield_leap", "true_dmg_pct", 0.30)
+	var r_dur: float = data.get_skill_float("shield_leap", "root_duration", 2.0)
+	# specials_v33：vfx_shield_leap_landing_1x8（512x512, 8f, 16fps, hit=3, pivot=256,270, loop=no），依半徑 2.1m 縮放
+	var leap_tex: Texture2D = load("res://assets/vfx/specials/vfx_shield_leap_landing_1x8.png") as Texture2D
+	if leap_tex != null and get_parent() != null:
+		var sp := Sprite3D.new()
+		sp.name = "ShieldLeapLandingVfx"
+		sp.texture = leap_tex
+		sp.hframes = 8
+		sp.vframes = 1
+		sp.frame = 0
+		sp.pixel_size = (aoe_r * 2.0) / 512.0
+		sp.offset = Vector2(0.0, 14.0)
+		sp.axis = Vector3.AXIS_Y
+		sp.shaded = false
+		sp.transparent = true
+		sp.double_sided = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = -2
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.add_to_group("arena_transient_fx")
+		get_parent().add_child(sp)
+		sp.global_position = Vector3(global_position.x, 0.07, global_position.z)
+		var tw := sp.create_tween()
+		tw.tween_method(func(idx: float) -> void:
+			if is_instance_valid(sp):
+				sp.frame = clampi(int(idx), 0, 7)
+		, 0.0, 7.99, 8.0 / 16.0)
+		tw.tween_callback(sp.queue_free)
+	if _shield_leap_cancelled_by_parry:
+		return
+	for t3 in _collect_hostile_targets():
+		var ud: Variant = t3.get("data")
+		if not (ud is UnitData) or not (ud as UnitData).is_flanker:
+			continue
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d > aoe_r:
+			continue
+		if t3.has_method("apply_true_damage"):
+			var t_hp: float = float(t3.get("current_hp")) if t3.get("current_hp") != null else 0.0
+			t3.call("apply_true_damage", maxf(0.0, t_hp * td_pct), self, data.faction, "shield_leap")
+		var sm: StatusManager = t3.get_node_or_null("StatusManager") as StatusManager
+		if sm != null and is_instance_valid(t3) and (not t3.has_method("is_alive") or bool(t3.call("is_alive"))):
+			if sm.apply_status("root", r_dur, 0.0, 1.0, false) and ArenaManager.is_stage_telemetry_active():
+				ArenaManager.stage_telemetry.record_root_applied()
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_shield_leap_hit()
+
+
+# --- [4] 刺客 v3.4：ambush 直線突擊（is_caster 30%+root / 後備 is_ranged 15% 無 root）＋ blade_bounce（3.6x 3 跳） ---
+func _pick_assassin_ambush_v34_target() -> Dictionary:
+	var max_rng: float = data.get_skill_float("ambush", "max_range", 8.5)
+	var best_caster: Node3D = null
+	var best_caster_d: float = INF
+	var best_ranged: Node3D = null
+	var best_ranged_d: float = INF
+	for t3 in _collect_hostile_targets():
+		if is_instance_valid(ArenaManager.hero) and t3 == ArenaManager.hero:
+			continue
+		var ud: Variant = t3.get("data")
+		if not (ud is UnitData):
+			continue
+		var udata: UnitData = ud as UnitData
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d > max_rng:
+			continue
+		if udata.is_caster and d < best_caster_d:
+			best_caster_d = d
+			best_caster = t3
+		elif udata.is_ranged and d < best_ranged_d:
+			best_ranged_d = d
+			best_ranged = t3
+	if best_caster != null:
+		return {"target": best_caster, "is_fallback": false}
+	if best_ranged != null:
+		return {"target": best_ranged, "is_fallback": true}
+	return {"target": null, "is_fallback": false}
+
+
+func _start_assassin_ambush_v34(target: Node3D, is_fallback: bool) -> void:
+	_break_assassin_stealth()
+	_active_action_name = "ambush_v34"
+	_ambush_dash_target = target
+	_ambush_is_fallback = is_fallback
+	_ambush_dash_start = global_position
+	_ambush_dash_end = ArenaManager.clamp_to_walkable_oval(Vector3(target.global_position.x, 0.0, target.global_position.z), 0.35)
+	var dist: float = Vector2(_ambush_dash_end.x - _ambush_dash_start.x, _ambush_dash_end.z - _ambush_dash_start.z).length()
+	var spd: float = data.get_skill_float("ambush", "dash_speed", 18.0)
+	_ambush_dash_dur = clampf(dist / maxf(1.0, spd), 0.08, 0.55)
+	_ambush_dash_elapsed = 0.0
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("ambush", "windup", 0.25)
+	_action_total = _action_windup + _ambush_dash_dur + 0.15
+	_action_fired = false
+	_use_frame_driven_attack = false
+	_skill_cooldowns["ambush"] = data.get_skill_float("ambush", "cd", 7.0)
+	_face_target(target)
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, global_position + Vector3(0.0, data.collision_height + 0.15, 0.0), _facing_dir)
+	_play_sprite_anim(&"attack")
+
+
+func _tick_assassin_ambush_v34(delta: float) -> void:
+	if _action_timer < _action_windup:
+		_move_with_velocity(_compute_knockback_velocity())
+		return
+	if not _action_fired:
+		if _ambush_dash_target != null and is_instance_valid(_ambush_dash_target):
+			_ambush_dash_end = ArenaManager.clamp_to_walkable_oval(Vector3(_ambush_dash_target.global_position.x, 0.0, _ambush_dash_target.global_position.z), 0.35)
+		_ambush_dash_elapsed += delta
+		var frac: float = clampf(_ambush_dash_elapsed / maxf(0.05, _ambush_dash_dur), 0.0, 1.0)
+		var pos: Vector3 = ArenaManager.clamp_to_walkable_oval(_ambush_dash_start.lerp(_ambush_dash_end, frac), 0.35)
+		pos.y = 0.0
+		global_position = pos
+		if frac >= 1.0:
+			_action_fired = true
+			if _ambush_dash_target != null and is_instance_valid(_ambush_dash_target) and (not _ambush_dash_target.has_method("is_alive") or bool(_ambush_dash_target.call("is_alive"))):
+				var t: Node3D = _ambush_dash_target
+				var pct: float = data.get_skill_float("ambush", "fallback_true_dmg_pct", 0.15) if _ambush_is_fallback else data.get_skill_float("ambush", "true_dmg_pct", 0.30)
+				if t.has_method("apply_true_damage"):
+					var t_hp: float = float(t.get("current_hp")) if t.get("current_hp") != null else 0.0
+					t.call("apply_true_damage", maxf(0.0, t_hp * pct), self, data.faction, "ambush")
+				# 確保打斷 is_caster 引導技（即使目標有護盾亦算有效命中）
+				if not _ambush_is_fallback and is_instance_valid(t) and (not t.has_method("is_alive") or bool(t.call("is_alive"))):
+					var sm: StatusManager = t.get_node_or_null("StatusManager") as StatusManager
+					if sm != null:
+						var r_dur: float = data.get_skill_float("ambush", "root_duration", 2.0)
+						if sm.apply_status("root", r_dur, 0.0, 1.0, false) and ArenaManager.is_stage_telemetry_active():
+							ArenaManager.stage_telemetry.record_root_applied()
+				CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/vfx_assassin_backstab_cross_1x6.png", t.global_position + Vector3(0.0, 0.9, 0.0), 6, 22.0, 0.011, _facing_dir)
+	if _action_timer >= _action_total:
+		_ambush_dash_target = null
+		_finish_current_action(true)
+
+
+func _start_assassin_blade_bounce(target: Node3D) -> void:
+	_active_action_name = "blade_bounce"
+	_blade_bounce_target = target
+	_action_timer = 0.0
+	_action_windup = data.get_skill_float("blade_bounce", "windup", 0.25)
+	_action_total = _action_windup + 0.25
+	_action_fired = false
+	_use_frame_driven_attack = false
+	_skill_cooldowns["blade_bounce"] = data.get_skill_float("blade_bounce", "cd", 4.5)
+	_face_target(target)
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_GLINT_YELLOW, global_position + Vector3(0.0, data.collision_height + 0.15, 0.0), _facing_dir)
+	_play_sprite_anim(&"attack")
+
+
+func _tick_assassin_blade_bounce(_delta: float) -> void:
+	_move_with_velocity(_compute_knockback_velocity())
+	if not _action_fired and _action_timer >= _action_windup:
+		_action_fired = true
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_blade_bounce_cast()
+		var base_dmg: float = _get_effective_damage() * data.get_skill_float("blade_bounce", "mult", 3.6)
+		var bounce_r: float = data.get_skill_float("blade_bounce", "bounce_radius", 4.0)
+		var max_hits: int = int(data.get_skill_float("blade_bounce", "max_hits", 3.0))
+		var decay: float = data.get_skill_float("blade_bounce", "decay", 0.40)
+		var visited: Array = []
+		var cur: Node3D = _blade_bounce_target
+		var dmg: float = base_dmg
+		var prev_pos: Vector3 = global_position
+		for _hop in range(max_hits):
+			if cur == null or not is_instance_valid(cur) or (cur.has_method("is_alive") and not bool(cur.call("is_alive"))):
+				break
+			if cur.has_method("is_invincible") and bool(cur.call("is_invincible")):
+				break
+			visited.append(cur)
+			_spawn_blade_bounce_3slice_vfx(prev_pos, cur.global_position)
+			var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, 1.0, true, 0.0)
+			pkt.allow_parry = true
+			pkt.set_source_position(global_position)
+			var dealt: float = 0.0
+			if cur.has_method("receive_damage"):
+				dealt = float(cur.call("receive_damage", pkt))
+			CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/vfx_blade_bounce_hit_1x6.png", cur.global_position + Vector3(0.0, 0.9, 0.0), 6, 20.0, 0.010, _facing_dir)
+			prev_pos = cur.global_position
+			# 任一跳被格擋／PARRY 擋住即終止後續連鎖
+			if pkt.was_parried or dealt <= 0.0:
+				break
+			var next_t: Node3D = null
+			var best_d: float = INF
+			for cand in _collect_hostile_targets():
+				if visited.has(cand):
+					continue
+				if cand.has_method("is_invincible") and bool(cand.call("is_invincible")):
+					continue
+				var d: float = Vector2(cand.global_position.x - cur.global_position.x, cand.global_position.z - cur.global_position.z).length()
+				if d <= bounce_r and d < best_d:
+					best_d = d
+					next_t = cand
+			cur = next_t
+			dmg *= decay
+	if _action_timer >= _action_total:
+		_blade_bounce_target = null
+		_finish_current_action(true)
+
+
+# --- [5] 腐化狼 wolf_cleave（1.2m 內 >=2 敵 50/50 順劈 2 目標，吃 ×1.8 與 3% 噬血上限 2 人次） ---
+func _execute_wolf_cleave(target: Node3D) -> void:
+	_face_target(target)
+	_basic_cd_timer = data.basic_attack_cooldown
+	var r: float = data.get_skill_float("wolf_cleave", "radius", 1.2)
+	var half_deg: float = data.get_skill_float("wolf_cleave", "half_angle_deg", 90.0)
+	var max_t: int = int(data.get_skill_float("wolf_cleave", "max_targets", 2.0))
+	var mult: float = data.get_skill_float("wolf_cleave", "mult", 0.6)
+	var cos_lim: float = cos(deg_to_rad(half_deg))
+	var cands: Array[Node3D] = []
+	for t3 in _collect_hostile_targets():
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d > r + 0.35:
+			continue
+		var rel := Vector3(t3.global_position.x - global_position.x, 0.0, t3.global_position.z - global_position.z)
+		if rel.length_squared() > 0.001 and _facing_dir.dot(rel.normalized()) < cos_lim:
+			continue
+		cands.append(t3)
+	cands.shuffle()
+	var slash_pos: Vector3 = global_position + _facing_dir * (collision_radius + 0.55) + Vector3(0.0, data.collision_height * 0.48, 0.0)
+	CombatJuice.spawn_vfx_slot(CombatJuice.VFX_SLOT_ENEMY_SLASH_YELLOW, slash_pos, _facing_dir)
+	var hit_cnt: int = 0
+	var base_dmg: float = _get_effective_damage() * mult
+	for t3 in cands:
+		if hit_cnt >= max_t:
+			break
+		hit_cnt += 1
+		var is_ranged_prey: bool = _is_hostile_ai_ranged(t3)
+		var dmg: float = base_dmg * 1.8 if is_ranged_prey else base_dmg
+		var prev_hp: float = float(t3.get("current_hp")) if t3.get("current_hp") != null else 0.0
+		var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, data.basic_attack_stun_mult, true, 0.0)
+		pkt.allow_parry = true
+		pkt.set_source_position(global_position)
+		if t3.has_method("receive_damage"):
+			t3.call("receive_damage", pkt)
+		var new_hp: float = float(t3.get("current_hp")) if (is_instance_valid(t3) and t3.get("current_hp") != null) else 0.0
+		if new_hp < prev_hp and is_ranged_prey:
+			apply_wolf_lifesteal_heal(0.03)
+			if new_hp <= 0.0:
+				apply_wolf_lifesteal_heal(0.20)
+
+
+# --- [6] 聖焰法師 v3.4：holy_flame_beam_v34（對齊新版 death_curse）＋ holy_beacon ＋ flame_blast ---
+func _start_holy_flame_beam_v34(target: Node3D) -> void:
+	_active_action_name = "holy_flame_beam_v34"
+	_holy_beam_target = target
+	_holy_beam_elapsed = 0.0
+	_holy_beam_tick_acc = 0.0
+	_holy_beam_hero_basic_dmg = 0.0
+	_pending_curse_interrupt_source = ""
+	_action_timer = 0.0
+	_action_windup = 0.0
+	_action_total = data.get_skill_float("holy_flame_beam", "max_duration", 6.0)
+	_action_fired = true
+	_use_frame_driven_attack = false
+	_face_target(target)
+	target.set_meta("_death_curse_owner_id", get_instance_id())
+	var sm: StatusManager = target.get_node_or_null("StatusManager") as StatusManager
+	if sm != null:
+		sm.apply_status("root", 2.0, 0.0, 1.0, false)
+		var ab_bonus: float = data.get_skill_float("holy_flame_beam", "armor_break_bonus", 0.25)
+		if sm.apply_status("corrupt_armor_break", 6.5, 0.0, ab_bonus, false):
+			sm.set_status_applier("corrupt_armor_break", false, data.faction, data.unit_id)
+		if sm.apply_status("death_curse_dot", 1.0, 0.0, 1.0, false):
+			sm.set_status_applier("death_curse_dot", false, data.faction, data.unit_id)
+	_build_holy_flame_beam_vfx()
+	_play_sprite_anim(_resolve_attack_anim_name("holy_flame_beam"))
+
+
+func _tick_holy_flame_beam_v34(delta: float) -> void:
+	velocity = Vector3.ZERO
+	if _holy_beam_target == null or not is_instance_valid(_holy_beam_target) or _holy_beam_target.is_queued_for_deletion():
+		_end_holy_flame_beam_v34(false, "")
+		return
+	if _holy_beam_target.has_method("is_alive") and _holy_beam_target.call("is_alive") != true:
+		_end_holy_flame_beam_v34(false, "")
+		return
+	var break_rng: float = data.get_skill_float("holy_flame_beam", "break_range", 10.0)
+	var max_dur: float = data.get_skill_float("holy_flame_beam", "max_duration", 6.0)
+	var d_xz: float = Vector2(_holy_beam_target.global_position.x - global_position.x, _holy_beam_target.global_position.z - global_position.z).length()
+	if d_xz > break_rng or _holy_beam_elapsed >= max_dur:
+		_end_holy_flame_beam_v34(false, "")
+		return
+	_face_target(_holy_beam_target)
+	_holy_beam_elapsed += delta
+	var sm: StatusManager = _holy_beam_target.get_node_or_null("StatusManager") as StatusManager
+	if sm != null:
+		sm.refresh_root_silent(1.0)
+		sm.apply_status("corrupt_armor_break", 1.0, 0.0, data.get_skill_float("holy_flame_beam", "armor_break_bonus", 0.25), false)
+		sm.set_status_applier("corrupt_armor_break", false, data.faction, data.unit_id)
+		sm.apply_status("death_curse_dot", 1.0, 0.0, 1.0, false)
+		sm.set_status_applier("death_curse_dot", false, data.faction, data.unit_id)
+	var tick_iv: float = data.get_skill_float("holy_flame_beam", "tick_interval", 0.5)
+	_holy_beam_tick_acc += delta
+	while _holy_beam_tick_acc >= tick_iv:
+		_holy_beam_tick_acc -= tick_iv
+		if _holy_beam_target == null or not is_instance_valid(_holy_beam_target):
+			break
+		var eff_hp_v: Variant = _holy_beam_target.get("effective_max_hp")
+		var tgt_max_hp: float = float(eff_hp_v) if (eff_hp_v != null and float(eff_hp_v) > 0.0) else 100.0
+		var pct: float = data.get_skill_float("holy_flame_beam", "hp_pct_per_tick", 0.04)
+		var vuln_m: float = sm.get_vulnerability_multiplier() if sm != null else 1.0
+		var tick_dmg: float = tgt_max_hp * pct * vuln_m
+		if sm != null:
+			sm.set_status_applier("death_curse_dot", false, data.faction, data.unit_id)
+			sm.dot_tick.emit("death_curse_dot", tick_dmg)
+
+
+func _end_holy_flame_beam_v34(was_interrupted: bool, _by_source: String) -> void:
+	var tgt: Node3D = _holy_beam_target
+	if tgt != null and is_instance_valid(tgt):
+		if tgt.has_meta("_death_curse_owner_id") and int(tgt.get_meta("_death_curse_owner_id")) == get_instance_id():
+			tgt.remove_meta("_death_curse_owner_id")
+		var sm: StatusManager = tgt.get_node_or_null("StatusManager") as StatusManager
+		if sm != null:
+			sm.remove_status("death_curse_dot")
+			sm.refresh_root_silent(data.get_skill_float("holy_flame_beam", "root_linger", 2.0) if data != null else 2.0)
+			sm.cap_status_remaining("corrupt_armor_break", data.get_skill_float("holy_flame_beam", "armor_break_linger", 2.0) if data != null else 2.0)
+	_clear_holy_flame_beam()
+	var was_active: bool = (_active_action_name == "holy_flame_beam_v34")
+	_holy_beam_target = null
+	_holy_beam_elapsed = 0.0
+	_holy_beam_tick_acc = 0.0
+	_holy_beam_hero_basic_dmg = 0.0
+	if data != null and (was_active or tgt != null):
+		_skill_cooldowns["holy_flame_beam"] = data.get_skill_float("holy_flame_beam", "cd", 8.0)
+	if was_active:
+		_finish_current_action(false)
+
+
+func _cast_holy_mage_holy_beacon() -> void:
+	var r: float = data.get_skill_float("holy_beacon", "radius", 8.0)
+	var dur: float = data.get_skill_float("holy_beacon", "duration", 4.0)
+	var pct: float = data.get_skill_float("holy_beacon", "hp_pct", 0.10)
+	var flat: float = data.get_skill_float("holy_beacon", "flat", 30.0)
+	_skill_cooldowns["holy_beacon"] = data.get_skill_float("holy_beacon", "cd", 8.0)
+	var grp: String = "ally_units" if data.faction == "ally" else "enemy_units"
+	for node in get_tree().get_nodes_in_group(grp):
+		if not (node is Node3D) or not is_instance_valid(node) or node == ArenaManager.hero:
+			continue
+		if node.has_method("is_alive") and not bool(node.call("is_alive")):
+			continue
+		var d: float = Vector2(node.global_position.x - global_position.x, node.global_position.z - global_position.z).length()
+		if d > r:
+			continue
+		if node.has_method("apply_holy_beacon_shield"):
+			var hp_v: Variant = node.get("effective_max_hp")
+			var mhp: float = float(hp_v) if (hp_v != null and float(hp_v) > 0.0) else 100.0
+			node.call("apply_holy_beacon_shield", mhp * pct + flat, dur)
+	# specials_v33：vfx_holy_beacon_ring_1x8（512x512, 8f, 12fps, pivot=256,256, loop=yes），依半徑 8.0m 縮放
+	var beacon_tex: Texture2D = load("res://assets/vfx/specials/vfx_holy_beacon_ring_1x8.png") as Texture2D
+	if beacon_tex != null and get_parent() != null:
+		var sp := Sprite3D.new()
+		sp.name = "HolyBeaconRingVfx"
+		sp.texture = beacon_tex
+		sp.hframes = 8
+		sp.vframes = 1
+		sp.frame = 0
+		sp.pixel_size = (r * 2.0) / 512.0
+		sp.axis = Vector3.AXIS_Y
+		sp.shaded = false
+		sp.transparent = true
+		sp.double_sided = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = -4
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.add_to_group("arena_transient_fx")
+		get_parent().add_child(sp)
+		sp.global_position = Vector3(global_position.x, 0.04, global_position.z)
+		var tw := sp.create_tween()
+		tw.tween_method(func(t_s: float) -> void:
+			if is_instance_valid(sp):
+				sp.frame = int(t_s * 12.0) % 8
+		, 0.0, dur, dur)
+		tw.tween_callback(sp.queue_free)
+
+
+func _has_flame_blast_valid_target() -> bool:
+	var r: float = data.get_skill_float("flame_blast", "radius", 2.0)
+	for t3 in _collect_hostile_targets():
+		if is_instance_valid(ArenaManager.hero) and t3 == ArenaManager.hero:
+			continue
+		var ud: Variant = t3.get("data")
+		if not (ud is UnitData) or (ud as UnitData).is_flanker or (ud as UnitData).is_boss:
+			continue
+		var d: float = Vector2(t3.global_position.x - global_position.x, t3.global_position.z - global_position.z).length()
+		if d <= r:
+			return true
+	return false
+
+
+func _cast_holy_mage_flame_blast() -> void:
+	var r: float = data.get_skill_float("flame_blast", "radius", 2.0)
+	_skill_cooldowns["flame_blast"] = data.get_skill_float("flame_blast", "cd", 8.0)
+	_flame_blast_pending_origin = global_position
+	# specials_v33：hit 幀 = 2 @ 16fps (0.125s) 觸發傷害、擊退與線性緩速
+	_flame_blast_pending_timer = 2.0 / 16.0
+	# vfx_flame_blast_1x8（512x512, 8f, 16fps, hit=2, pivot=256,280, loop=no），依半徑 2.0m 縮放
+	var fb_tex: Texture2D = load("res://assets/vfx/specials/vfx_flame_blast_1x8.png") as Texture2D
+	if fb_tex != null and get_parent() != null:
+		var sp := Sprite3D.new()
+		sp.name = "FlameBlastVfx"
+		sp.texture = fb_tex
+		sp.hframes = 8
+		sp.vframes = 1
+		sp.frame = 0
+		sp.pixel_size = (r * 2.0) / 512.0
+		sp.offset = Vector2(0.0, 24.0)
+		sp.axis = Vector3.AXIS_Y
+		sp.shaded = false
+		sp.transparent = true
+		sp.double_sided = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = 4
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.add_to_group("arena_transient_fx")
+		get_parent().add_child(sp)
+		sp.global_position = Vector3(global_position.x, 0.10, global_position.z)
+		var tw := sp.create_tween()
+		tw.tween_method(func(idx: float) -> void:
+			if is_instance_valid(sp):
+				sp.frame = clampi(int(idx), 0, 7)
+		, 0.0, 7.99, 8.0 / 16.0)
+		tw.tween_callback(sp.queue_free)
+
+
+func _deliver_holy_mage_flame_blast_hit(origin: Vector3) -> void:
+	if is_dead or data == null:
+		return
+	var r: float = data.get_skill_float("flame_blast", "radius", 2.0)
+	var dmg: float = data.get_skill_float("flame_blast", "dmg", 30.0)
+	var kb: float = data.get_skill_float("flame_blast", "kb", 2.0)
+	var slow_dur: float = data.get_skill_float("flame_blast", "slow_duration", 2.0)
+	var slow_start: float = data.get_skill_float("flame_blast", "slow_start", 0.80)
+	for t3 in _collect_hostile_targets():
+		# v3.4：對 is_flanker、is_boss、玩家完全無效
+		if is_instance_valid(ArenaManager.hero) and t3 == ArenaManager.hero:
+			continue
+		var ud: Variant = t3.get("data")
+		if not (ud is UnitData) or (ud as UnitData).is_flanker or (ud as UnitData).is_boss:
+			continue
+		var d: float = Vector2(t3.global_position.x - origin.x, t3.global_position.z - origin.z).length()
+		if d > r:
+			continue
+		var pkt := DamagePacket.create(self, data.faction, DamagePacket.AttackType.MELEE, dmg, 1.0, true, kb)
+		pkt.set_source_position(origin)
+		if t3.has_method("receive_damage"):
+			t3.call("receive_damage", pkt)
+		var sm: StatusManager = t3.get_node_or_null("StatusManager") as StatusManager
+		if sm != null:
+			sm.apply_status("flame_blast_slow", slow_dur, 0.0, slow_start, false)
+
+
+## specials_v33：刺客刀刃彈跳 3 段式水平拼接 Sprite3D（x0–80 斬痕端 / x80–200 重複拼接中段 / x200–256 箭尖端；嚴禁沿 X 縮放）
+func _spawn_blade_bounce_3slice_vfx(from_pos: Vector3, to_pos: Vector3) -> void:
+	var host: Node = get_parent()
+	if host == null:
+		return
+	var tex: Texture2D = load("res://assets/vfx/specials/vfx_blade_bounce_1x6.png") as Texture2D
+	if tex == null:
+		return
+	var p0 := Vector3(from_pos.x, 0.90, from_pos.z)
+	var p1 := Vector3(to_pos.x, 0.90, to_pos.z)
+	var diff := Vector3(p1.x - p0.x, 0.0, p1.z - p0.z)
+	var dist: float = diff.length()
+	if dist < 0.05:
+		return
+	var dir_n: Vector3 = diff / dist
+	var angle_y: float = atan2(-diff.z, diff.x)
+	var px: float = 0.0085
+	var tail_w: float = 80.0 * px
+	var mid_w: float = 120.0 * px
+	var tip_w: float = 56.0 * px
+	var mid_total: float = maxf(0.0, dist - tail_w - tip_w)
+	var slices: Array[Sprite3D] = []
+	var specs: Array = [[0.0, 80.0, tail_w * 0.5]]
+	var cur_x: float = tail_w
+	while cur_x < tail_w + mid_total - 0.001:
+		var seg_w: float = minf(mid_w, (tail_w + mid_total) - cur_x)
+		specs.append([80.0, seg_w / px, cur_x + seg_w * 0.5])
+		cur_x += seg_w
+	specs.append([200.0, 56.0, maxf(tail_w + mid_total, dist - tip_w) + tip_w * 0.5])
+
+	for sc in specs:
+		var sp := Sprite3D.new()
+		sp.texture = tex
+		sp.hframes = 6
+		sp.vframes = 1
+		sp.region_enabled = true
+		sp.region_rect = Rect2(float(sc[0]), 0.0, float(sc[1]), 64.0)
+		sp.pixel_size = px
+		sp.shaded = false
+		sp.transparent = true
+		sp.double_sided = true
+		sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		sp.render_priority = 24
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sp.add_to_group("arena_transient_fx")
+		host.add_child(sp)
+		sp.global_position = p0 + dir_n * float(sc[2])
+		sp.rotation = Vector3(0.0, angle_y, 0.0)
+		slices.append(sp)
+
+	if not slices.is_empty():
+		var tw := slices[0].create_tween()
+		tw.tween_method(func(idx: float) -> void:
+			var fi: int = clampi(int(idx), 0, 5)
+			for i in range(slices.size()):
+				var s: Sprite3D = slices[i]
+				if is_instance_valid(s):
+					var base_x: float = float(specs[i][0])
+					var w_px: float = float(specs[i][1])
+					s.region_rect = Rect2(float(fi) * 256.0 + base_x, 0.0, w_px, 64.0)
+		, 0.0, 5.99, 6.0 / 16.0)
+		tw.tween_callback(func() -> void:
+			for s in slices:
+				if is_instance_valid(s):
+					s.queue_free()
+		)

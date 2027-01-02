@@ -34,6 +34,15 @@ var is_spitter_fan_spike: bool = false
 var spitter_fan_spec: Dictionary = {}
 var spitter_fan_shared_hits: Array = []
 var spitter_isolation_flag: Array = []
+## SP-REWORK-v3.4：人類盾兵連鎖飛盾 shield_throw
+var is_shield_throw: bool = false
+var shield_throw_target: Node3D = null
+var shield_throw_bounces_left: int = 0
+var shield_throw_bounce_radius: float = 5.0
+var shield_throw_true_dmg_pct: float = 0.30
+var shield_throw_root_dur: float = 2.0
+var shield_throw_hit_radius: float = 0.45
+var _shield_throw_visited: Array = []
 
 const MAX_PROJECTILE_POOL: int = 48
 ## PARRY-PROJ-01 / MAGE-04 美術包：黃色投射物被精準格擋碎裂 VFX（256x256, 6f, 24fps, hit=1, 不循環）
@@ -95,6 +104,14 @@ static func _acquire(parent: Node) -> AiProjectile:
 	proj.spitter_fan_spec.clear()
 	proj.spitter_fan_shared_hits = []
 	proj.spitter_isolation_flag = []
+	proj.is_shield_throw = false
+	proj.shield_throw_target = null
+	proj.shield_throw_bounces_left = 0
+	proj.shield_throw_bounce_radius = 5.0
+	proj.shield_throw_true_dmg_pct = 0.30
+	proj.shield_throw_root_dur = 2.0
+	proj.shield_throw_hit_radius = 0.45
+	proj._shield_throw_visited.clear()
 	proj._traveled = 0.0
 	proj._hit_targets.clear()
 	proj._anim_elapsed = 0.0
@@ -338,6 +355,46 @@ static func spawn_bone_spike(
 	return proj
 
 
+static func spawn_shield_throw(
+	parent: Node,
+	start_pos: Vector3,
+	target: Node3D,
+	p_attacker: Variant,
+	p_faction: String,
+	p_speed: float = 18.0,
+	p_max_dist: float = 10.5,
+	p_hit_radius: float = 0.45,
+	p_max_bounces: int = 3,
+	p_bounce_radius: float = 5.0,
+	p_true_dmg_pct: float = 0.30,
+	p_root_dur: float = 2.0
+) -> AiProjectile:
+	var proj: AiProjectile = _acquire(parent)
+	proj.attacker = p_attacker
+	proj.attacker_tier = DamagePacket.resolve_attacker_tier(p_attacker)
+	proj.source_faction = p_faction
+	proj.is_shield_throw = true
+	proj.shield_throw_target = target
+	proj.shield_throw_bounces_left = maxi(1, p_max_bounces)
+	proj.shield_throw_bounce_radius = p_bounce_radius
+	proj.shield_throw_true_dmg_pct = p_true_dmg_pct
+	proj.shield_throw_root_dur = p_root_dur
+	proj.shield_throw_hit_radius = p_hit_radius
+	proj.speed = p_speed
+	proj.max_range = p_max_dist
+	proj.allow_parry = true
+	proj.damage = 0.0
+	proj.global_position = Vector3(start_pos.x, 0.95, start_pos.z)
+	if target != null and is_instance_valid(target):
+		var d := Vector3(target.global_position.x - start_pos.x, 0.0, target.global_position.z - start_pos.z)
+		proj.direction = d.normalized() if d.length_squared() > 0.0001 else (Vector3.RIGHT if p_faction == "ally" else Vector3.LEFT)
+	else:
+		proj.direction = Vector3.RIGHT if p_faction == "ally" else Vector3.LEFT
+	# specials_v33：正式飛盾序列幀（128x128, 8f, 16fps, pivot 64,64, loop=yes，黃色可 PARRY）
+	proj._build_sprite_proj("res://assets/vfx/specials/proj_shield_throw_1x8.png", 8, 16.0, 0.0110, Color.WHITE)
+	return proj
+
+
 func _build_sprite_proj(tex_path: String, frames: int, fps: float, ps: float, tint: Color) -> void:
 	if ResourceLoader.exists(tex_path):
 		var tex: Texture2D = load(tex_path) as Texture2D
@@ -402,6 +459,9 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(_anim_sprite) and _anim_frames > 1:
 		_anim_elapsed += delta
 		_anim_sprite.frame = int(_anim_elapsed * _anim_fps) % _anim_frames
+	if is_shield_throw:
+		_tick_shield_throw(delta)
+		return
 	var step: float = speed * delta
 	var old_pos: Vector3 = global_position
 	var new_pos: Vector3 = old_pos + direction * step
@@ -486,6 +546,87 @@ func _physics_process(delta: float) -> void:
 
 	var out_of_arena: bool = absf(new_pos.x) >= ArenaManager.ARENA_HALF_EXTENT or absf(new_pos.z) >= ArenaManager.ARENA_HALF_EXTENT
 	if _traveled >= max_range or out_of_arena:
+		_recycle()
+
+
+func _tick_shield_throw(delta: float) -> void:
+	# 任意段飛行途中目標死亡即刻回收飛盾
+	if shield_throw_target == null or not is_instance_valid(shield_throw_target) or shield_throw_target.is_queued_for_deletion():
+		_recycle()
+		return
+	if shield_throw_target.has_method("is_alive") and shield_throw_target.call("is_alive") != true:
+		_recycle()
+		return
+	var to_t := Vector3(shield_throw_target.global_position.x - global_position.x, 0.0, shield_throw_target.global_position.z - global_position.z)
+	if to_t.length_squared() > 0.0001:
+		direction = to_t.normalized()
+	var step: float = speed * delta
+	var old_pos: Vector3 = global_position
+	var new_pos: Vector3 = old_pos + direction * step
+	global_position = new_pos
+	_traveled += step
+
+	# 主角 PARRY-PROJ-01 攔截檢查（飛盾為黃色可 PARRY，碎裂取消效果、不跨距硬直盾兵）
+	var hero_node: Node3D = ArenaManager.hero if is_instance_valid(ArenaManager.hero) else null
+	if hero_node != null and source_faction == "enemy" and hero_node.get("current_state") != 8:
+		var hr_v: Variant = hero_node.get("collision_radius")
+		var hr: float = float(hr_v) if hr_v != null else 0.45
+		if _point_segment_dist_xz(hero_node.global_position, old_pos, new_pos) <= hr + shield_throw_hit_radius:
+			var pkt := DamagePacket.create(null, source_faction, DamagePacket.AttackType.PROJECTILE, 0.0, 0.0, true, 0.0, direction)
+			pkt.allow_parry = true
+			pkt.set_source_position(old_pos)
+			if hero_node.has_method("receive_damage"):
+				hero_node.call("receive_damage", pkt)
+			if pkt.was_parried:
+				_handle_parried_shatter(old_pos, hero_node)
+				_recycle()
+				return
+
+	# 穿透所有非目標（含 is_tank），僅判定目前鎖定的敵對 is_flanker
+	var tr_v: Variant = shield_throw_target.get("collision_radius")
+	var tr: float = float(tr_v) if tr_v != null else 0.35
+	if _point_segment_dist_xz(shield_throw_target.global_position, old_pos, new_pos) <= tr + shield_throw_hit_radius:
+		var hit_t: Node3D = shield_throw_target
+		_shield_throw_visited.append(hit_t)
+		shield_throw_bounces_left -= 1
+		# 30% 當前生命真傷（遵守 battle_frenzy 1 HP 鎖血、歸屬施放者、shadow_dodge 不可閃避）+ 2.0s root
+		if hit_t.has_method("apply_true_damage"):
+			var t_hp: float = float(hit_t.get("current_hp")) if hit_t.get("current_hp") != null else 0.0
+			var td: float = maxf(0.0, t_hp * shield_throw_true_dmg_pct)
+			hit_t.call("apply_true_damage", td, attacker if is_instance_valid(attacker) else null, source_faction, "shield_throw")
+		var sm: StatusManager = hit_t.get_node_or_null("StatusManager") as StatusManager
+		if sm != null:
+			if sm.apply_status("root", shield_throw_root_dur, 0.0, 1.0, false) and ArenaManager.is_stage_telemetry_active():
+				ArenaManager.stage_telemetry.record_root_applied()
+		if ArenaManager.is_stage_telemetry_active():
+			ArenaManager.stage_telemetry.record_shield_throw_hit()
+		CombatJuice.spawn_sprite_vfx("res://assets/vfx/specials/vfx_shield_throw_bounce_spark_1x6.png", hit_t.global_position + Vector3(0.0, 0.9, 0.0), 6, 24.0, 0.0095, direction, get_parent())
+
+		# 尋找下一名不重複的敵對 is_flanker（連鎖半徑 5.0m）
+		if shield_throw_bounces_left > 0:
+			var next_t: Node3D = null
+			var best_d: float = INF
+			var enemy_grp: String = "enemy_units" if source_faction == "ally" else "ally_units"
+			for node in get_tree().get_nodes_in_group(enemy_grp):
+				if not (node is Node3D) or not is_instance_valid(node) or _shield_throw_visited.has(node):
+					continue
+				if node.has_method("is_alive") and node.call("is_alive") != true:
+					continue
+				var ud: Variant = node.get("data")
+				if not (ud is UnitData) or not (ud as UnitData).is_flanker:
+					continue
+				var d: float = Vector2(node.global_position.x - hit_t.global_position.x, node.global_position.z - hit_t.global_position.z).length()
+				if d <= shield_throw_bounce_radius and d < best_d:
+					best_d = d
+					next_t = node as Node3D
+			if next_t != null:
+				shield_throw_target = next_t
+				_traveled = 0.0
+				return
+		_recycle()
+		return
+
+	if _traveled >= max_range:
 		_recycle()
 
 

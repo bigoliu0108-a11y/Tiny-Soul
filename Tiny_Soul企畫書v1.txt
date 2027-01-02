@@ -260,16 +260,16 @@
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | **我方小兵** | **槍兵** | 中距離近戰 | `360` | `72` | `15` | `3.5 m/s` | `0.35m / 1.5m` | 基礎近戰普攻（`1.0x`）。 |
 | **我方小兵** | **弓兵** | 遠距離輸出 | `195` | `39` | `23` | `3.5 m/s` | `0.35m / 1.5m` | 基礎遠程射擊（`1.0x`）。 |
-| **我方特種** | **盾兵**（`ally_shield`） | 前線防護守點 | `1380` | `276` | `15` | `3.5 m/s` | `0.58m / 1.9m` | **M1 `shield_quick_swing`** `0.85x`；**M2 `shield_cleave_270`** 三段每段 `1.5x`（CD `6.0s`）；**M3 `shield_heavy_slam`** `4.0x`（CD `7.0s`）；**`raise_shield_v2`**：正面 `±105°` 減傷 `80%`（`4.0s`，CD `10.0s`），自然結束釋放盾擊波（詳見下方「人類盾兵 `SHIELD-01`」）。 |
-| **我方特種** | **騎兵** | 高速突擊切後 | `620`（CAVALRY-02） | `93` | `16` | `4.8 m/s`（CAVALRY-02） | `0.35m / 1.5m` | **CAVALRY-01 v2 二連折返破陣衝鋒**：`2.5x`、`12 m/s`、每段 `8m`、無限穿透、橫向擊飛 `2.2m`（CD `7.0s`）；**突圍整隊**：`1.0x`、擊退 `1.5m`、`+50%` 移速 `2.0s`、免減速 `1.5s`（CD `6.5s`）。`is_tank = false`。詳見文末【CAVALRY-01 v2】。 |
-| **我方特種** | **刺客** | 偷襲部隊／切後排 | `540` | `108` | `25` | `3.5 m/s` | `0.35m / 1.5m` | **鎖敵範圍 `1.3x`**；開戰前潛行跟隨我方側後方 `3.0m～4.0m`；滿足交戰／遠程施法／孤立 `1.5s` 時以 **突襲 `1.5x`**（CD `10.0s`）瞬移切敵後排；受擊或敵進 `3.5m` 破隱；維持 `30%` 影步閃避與 `80%` 紅圈單次側步閃避。 |
-| **我方特種** | **聖焰法師** | 遠程破甲破坦 | `420` | `84` | `27` | `3.5 m/s` | `0.35m / 1.5m` | **引導型追蹤火焰噴槍**：`4.0s` 直線貫穿破甲＋破坦百分比 DoT。 |
+| **我方特種** | **盾兵**（`ally_shield`） | 前線防護守點（`is_tank`） | `1380` | `276` | `15` | `3.5 m/s` | `0.58m / 1.9m` | **（v3.4 定稿待實作）** **M1** `1.92x`（`28.8`）；**M2** `1.44x`（`21.6×3`）；**M3** `4.80x`（`72.0`）；**`raise_shield_v2` 盾擊波** 固定 `18.0`（被 `root` 強制放盾）；**新技 `shield_throw`**（CD `7.0s`, `0.5–8.5m`, 連鎖 3 名敵對 `is_flanker` 各吃 `30%` 當前 HP 真傷＋`2.0s root`，不可被 `shadow_dodge` 閃避）。 |
+| **我方特種** | **騎兵** | 高速突擊切後 | `620`（CAVALRY-02） | `93` | `16` | `4.8 m/s`（CAVALRY-02） | `0.35m / 1.5m` | **CAVALRY-01 v2 二連折返破陣衝鋒**：`2.5x`、`12 m/s`、每段 `8m`、無限穿透、橫向擊飛 `2.2m`（CD `7.0s`）；**突圍整隊**：`1.0x`、擊退 `1.5m`、`+50%` 移速 `2.0s`、免減速 `1.5s`（CD `6.5s`）。`is_tank = false`、`is_flanker = false`。詳見文末【CAVALRY-01 v2】。 |
+| **我方特種** | **刺客** | 偷襲部隊／切法師（`is_flanker`） | `540` | `108` | `25` | `3.5 m/s` | `0.35m / 1.5m` | **（v3.4 定稿待實作）** 普攻維持 `25.0`；`shadow_dodge` `30%`（不可閃 `shield_throw`/`shield_leap`）；**`ambush`** 直線突擊（CD `7.0s`）：優先 `is_caster` `30%` 真傷＋`2.0s root`，無 `is_caster` 時後備 `is_ranged` `15%` 真傷無 `root`；**新技 `blade_bounce`**（CD `4.5s`, `mult 3.6×`, 3 目標 `90/36/14.4`, 可 PARRY 斷連鎖）。 |
+| **我方特種** | **聖焰法師** | 遠程破甲破坦（`is_caster`） | `420` | `84` | `27` | `3.5 m/s` | `0.35m / 1.5m` | **（v3.4 定稿待實作）** **`holy_flame_beam`** 完全對齊新版 `death_curse`（`6.0s` 上限 `4% maxHP/0.5s`＋`root` 強控＋`2.0s` 收尾破甲定身）；**新技 `holy_beacon`**（`r=8.0m`, `10% maxHP+30` 護盾 `4.0s`, CD `8.0s`）；**新技 `flame_blast`**（`r=2.0m`, `30` 傷＋擊退＋緩速，`is_flanker`/`is_boss`/玩家免疫，CD `8.0s`）。 |
 | **敵方小兵** | **腐化村民** | 近距離快速兵 | `231` | `46.2` | `8.8` | `3.5 m/s` | `0.35m / 1.5m` | **撲擊**：`0.3x` 蓄力前搖撲擊，CD `3.5s`。 |
 | **敵方小兵** | **腐化植物** | 遠程定點火力 | `195` | `39` | `23` | `3.5 m/s` | `0.35m / 1.5m` | 基礎遠程射擊（比照我方弓兵）。 |
-| **敵方特種** | **腐化盾兵**（`enemy_shield`） | 前線防護推進 | `1440` | `288` | `16` | `3.5 m/s` | `0.58m / 1.9m` | **M1 `shield_quick_swing`** `0.85x`（`1.10s`）；**M2 `shield_cleave_270`** 三段 `1.5x`（`r=2.4m`, `4.60s`, CD `6.0s`）；**M3 `shield_heavy_slam`** `4.0x`（`r=2.4m`, `4.00s`, CD `7.0s`）；**`raise_shield`** `360°` `-60%`（`4.0s`, CD `12.0s`, 累積 `144` 破盾、疊層加強光環）；**`shield_slam`** 衝鋒 `5.0m`＋`210°/3.2m` 震擊波 `2.0x`（CD `12.0s`）；**`corrupt_aura`** `3.0m` 最高 `18 DPS`＋`-15%` 緩速（詳見下方「腐化盾兵 `SHIELD-02`」）。 |
+| **敵方特種** | **腐化盾兵**（`enemy_shield`） | 前線防護推進（`is_tank`） | `1440` | `288` | `16` | `3.5 m/s` | `0.58m / 1.9m` | **（v3.4 定稿待實作）** **M1** `1.80x`（`28.8`）；**M2** `1.35x`（`21.6×3`）；**M3** `4.50x`（`72.0`）；保留 `raise_shield`（被 `root` 強制放盾）與 `shield_slam`（`32` 傷）；**新技 `shield_leap`**（CD `7.0s`, `0.5–7.0m`, `windup 0.15s`, 落地 `r=2.1m` 僅打敵對 `is_flanker` `30%` 當前 HP 真傷＋`2.0s root`，不可閃避）。 |
 | **敵方特種** | **腐化刺兵** | 中距離貫穿孤立 | `550` | `110` | `16` | `4.2 m/s` | `0.35m / 1.5m` | **SPITTER-01 v2 貫穿尖刺**：射程 `6.5m`、`2.0x` 主刺（`22 m/s`、`7.5m`、`0.4s` 蓄力打斷）＋背後 4 發骨刺 `±20°/±50°`（`0.8x`、擊退 `2.5m`，CD `6.5s`）；**撤退整隊**：推開 `1.5m`＋`+40%` 移速 `1.8s`（CD `6.5s`）。`is_tank = false`。詳見文末【SPITTER-01 v2】。 |
-| **敵方特種** | **腐化術士** | 遠程法術破坦 | `300` | `60` | `16.5` | `3.5 m/s` | `0.35m / 1.5m` | **腐化爆裂**：破坦百分比 DoT＋離圈 `2.0s` 殘留；**腐化增幅**：`+25%` 攻（CD `9.0s`）。 |
-| **敵方特種** | **腐化狼** | 高機動切後排 | `270` | `54` | `19.0` (基準 `×2`) | `5.25 m/s` (基準 `1.5×`) | `0.35m / 1.5m` | **普攻 `basic_claw`**：單體近戰 `0.6x`（`0.0～0.16s` 瞄準＋`0.16～0.32s` 等速 `7.5 m/s` 鎖向短突進上限 `1.2m`，撞單位／正面牆／目標死即停，無霸體，`vfx_enemy_slash_yellow`）；**指定飛撲 `wolf_pounce`**（`2.0～7.0m`、CD `6.0s`、前搖 `0.50s` 黃色預警霸體、前搖斷 CD `1.0s`／滯空斷 CD `6.0s`、優先鎖敵對 AI 遠程不含主角、起跳鎖點上限 `8.0m` 跨前排躍撲、撞牆仍觸發、主角 PARRY/看破取消全 AOE）：落地 `2.0m` AOE `2.2x`＋**流血 DoT**（總 `1.2x`／`3.0s`／`0.5s` 一跳、最多 2 層獨立計時覆蓋最短剩餘層）＋**僵直 `0.4s`＋緩速 `30%`/`2.0s`**（僅非玩家有效）；**獵殺遠程 `×1.8`**（直傷對敵對非主角 `is_ranged` ×1.8，DoT 不吃）；**噬血續航**（限敵對非主角 `is_ranged` 實扣 HP 回 `3%` `effective_max_hp`，飛撲上限 3 人次 `9%`／普攻 1 人次 `3%`；擊殺敵對非主角遠程額外回 `20%`，流血 DoT 擊殺僅致命一跳施加狼得 `20%`）。狼在撲擊前搖與空中期間免疫嘲諷，落地後才吃嘲諷。 |
+| **敵方特種** | **腐化術士** | 遠程法術破坦（`is_caster`） | `300` | `60` | `16.5` | `3.5 m/s` | `0.35m / 1.5m` | **（v3.4 定稿待實作）** **`corrupt_mire`** 全域移除位移鎖（AI 移速 `-40%`/攻速 `-30%`＋`2.0s` 殘留）；**`death_curse`** 改為壓血＋強控（上限 `6.0s`, 12 跳 `4% maxHP`, 改套 `root` 靜默刷新並強制放盾, 結束/斷招留 `2.0s root`＋`2.0s corrupt_armor_break`）；`corrupt_dot` 維持 9/18 DPS。 |
+| **敵方特種** | **腐化狼** | 高機動切後排（`is_flanker`） | `270` | `54` | `19.0` (基準 `×2`) | `5.25 m/s` (基準 `1.5×`) | `0.35m / 1.5m` | **（v3.4 定稿待實作）** **`wolf_pounce`** 優先 `is_caster > is_ranged`（命中 `is_caster` 追加 `2.0s root`＋扣直傷前 `30%` 當前 HP 真傷）；被動 `×1.8` 覆蓋 `is_caster`＋`is_ranged`（不疊乘）；雙模式普攻 `basic_claw`（單體）與 **`wolf_cleave`**（1.2m `>=2` 敵時 50/50 順劈 2 目標，黃色可格擋）。其餘保留 `WOLF-02` 噬血與流血。 |
 | **戰場首領** | **腐化守將** | 重裝近戰首領 | `4800` | `960` | `45` | `3.5 m/s` | `0.8m～1.2m` | **橫掃重擊** `1.4x`（`4.5s`）、**盾牌衝鋒** `1.5x`（`7.0s`）、**震地重擊** `1.8x` `GROUND_AOE`（`8.0s`）、**腐化號令** `+25%` 攻（`12.0s`）。HP `<= 50%` 全冷卻 `×0.65`。 |
 | **戰場首領** | **石怪／黏液巨人** | 雙階段首領 | `5200` | `1040` | `42` | `3.5 m/s` | `1.1m / 2.6m` | P1（HP > 50%）技能 1～4；P2（HP <= `2600`）外殼崩解解鎖技能 5～6＋可破壞石頭雙向結算。 |
 
@@ -599,3 +599,26 @@ Agent 驅動主角 `AnimatedSprite3D.play(name)` 時，必須使用以下精確�
 - 正式美術接入（`mage04_pack.zip` + `docs/art/mage04_manifest.csv`）：`skill_death_curse_channel_start_1x4`（12fps 不循環）→ `skill_death_curse_channel_loop_1x6`（10fps 循環）、水平 `tile` 拼接鎖鏈 `vfx_death_curse_tether_red_1x8`＋雙端 `cap_mage`/`cap_target`（12fps 循環）、腳底咒印 `vfx_death_curse_mark_red_1x8`（10fps 循環、`render_priority=-4`）、打斷特效 `vfx_death_curse_break_1x6`（24fps hit=2 不循環）、黃色投射物碎彈 `vfx_parry_projectile_shatter_yellow_1x6`（24fps hit=1 不循環，套用至 `PARRY-PROJ-01`）。
 - CSV Telemetry v1.1（`result` 末尾新增 5 欄）：`mage_curse_casts`、`mage_curse_interrupted`、`mage_curse_interrupted_by`、`mage_curse_dmg_total`、`mage_tank_melt_sec`。
 - 驗收腳本：`tools/check_mage_04.gd`（保留 `tools/check_mage_03.gd`）。
+
+【SP-REWORK-v3.4 特種兵統一改版定稿同步（2027-01-02，待實作／待簽核）】
+- 完整規格檔：`docs/balance/SPECIAL_UNITS_REWORK_v3.4.txt`（已整合 Rev R2 + Grok 三輪意見與硬規則區塊）。
+- 硬規則：新特效一律純 Sprite3D 序列幀（禁 Mesh）；DoT 一律走 `StatusManager._on_dot_tick`；不動 `.translation`、`weapon_katana.gd`、`QA-FIX-01` 與 `WOLF-02` 核心。
+- 底層新規範：新增 `UnitData.is_flanker`（刺客／狼）、`UnitData.is_caster`（術士／聖焰法師）；新增無遞減 `root` 定身（破舉盾、破狼撲擊霸體、引導期靜默刷新、`is_boss` 免疫）；三角反制統一造成 `2.0s root + 30% 當前生命真傷`（遵守 `battle_frenzy` 1 HP 鎖血，歸屬施放者，`holy_beacon` 護盾擋不住真傷為刻意設計）；保留主角引導打斷規則、排除騎兵／刺兵暈眩誤斷、護盾全吸算有效命中打斷、併修 3 個舊打斷 bug。
+- 6 隻特種兵摘要：人類盾兵（M1/M2/M3 `1.92/1.44/4.80x`、盾擊波固定 `18.0`、新 `shield_throw` 連鎖 3 名 `is_flanker`）、腐化盾兵（M1/M2/M3 `1.80/1.35/4.50x`、新 `shield_leap` `0.15s` 快起手躍擊 `r=2.1m`）、腐化術士（泥沼移去位移鎖、`death_curse` 改 `6.0s` 上限 `4% maxHP`＋`root` 強控＋`2.0s` 收尾破甲定身，作廢 15s 融坦上限）、刺客（普攻維持 `25.0`、`ambush` 優先 `is_caster` 30% 真傷＋root、後備 `is_ranged` 15% 真傷無 root、新 `blade_bounce` 3 跳 `90/36/14.4`）、腐化狼（`wolf_pounce` 優先 `is_caster > is_ranged` 命中 `is_caster` 追加 root＋扣直傷前 30% 真傷、雙模式 `basic_claw`/`wolf_cleave`）、聖焰法師（`holy_flame_beam` 對齊新版 `death_curse`、新 `holy_beacon` 與 `flame_blast`）。
+- 驗收門檻（每邊 `5 槍 + 2 弓 + 1 特種`）：盾 vs 騎 `3/5`、盾 vs 刺 `5/5`、盾 vs 術 `0/5`、刺 vs 腐術 `>=4/5`、腐狼 vs 聖焰 `>=4/5`、腐盾 vs 刺 `>=4/5`、純鏡像 40 場 `16–24` 勝；CSV v1.1 `result` 末尾新增 6 欄（`root_applied_total`、`true_dmg_total`、`shield_throw_hits`、`shield_leap_hits`、`blade_bounce_casts`、`holy_beacon_absorb_total`）。
+
+【SP-REWORK-v3.4 六隻特種兵三角剋制統一改版（2027-01-02，待簽核）】
+- 底層標籤：`unit_data.gd` 新增 `is_flanker`（刺客含鏡像與腐化狼；`ally_cavalry = false`）與 `is_caster`（腐化術士、聖焰法師含鏡像）；`ai_unit.gd` 法師判定收斂改讀 `is_caster`。
+- 新增無遞減 `root` 定身狀態（`status_manager.gd` + 腳底紫金環 Sprite3D）：強制放下舉盾（無盾擊波）、靜默刷新（`refresh_root_silent`）、`is_boss` 免疫、可破狼飛撲全程霸體並立刻落地。
+- 統一真傷工具 `apply_true_damage()`：無視護盾（含 `holy_beacon`）／減傷，遵守 `battle_frenzy` 1 HP 鎖血，傷害與擊殺歸屬施放者。
+- 修復 `death_curse`／`holy_flame_beam_v34` 3 個舊打斷 bug（英雄來源大小寫比對、騎兵／刺兵暈眩誤斷於 `_on_stun_triggered` 攔截、護盾全吸算刺客／狼有效命中打斷）。
+- 六隻特種兵實裝明細（皆同步至 `enemy_human_*` 鏡像）：
+  1. 人類盾兵 `ally_shield`：M1~M3 `1.92/1.44/4.80`、盾擊波固定 `18.0`、新 `shield_throw`（連鎖 3 名敵對 `is_flanker`，黃色可 PARRY，禁 `shadow_dodge`）。
+  2. 腐化盾兵 `enemy_shield`：M1~M3 `1.80/1.35/4.50`、新 `shield_leap`（`windup=0.15s`、落地 `2.1m` 僅打 `is_flanker`）。
+  3. 腐化術士 `enemy_mage`：`corrupt_mire` 全域移除位移鎖；`death_curse` 上限 `6.0s`（12 跳）改 `root` 強控，自然結束與打斷皆留 `2.0s root` + `2.0s corrupt_armor_break`。
+  4. 刺客 `ally_assassin`：普攻維持 `25.0`；`ambush` 改直線突擊（優先 `is_caster` `30%` 真傷＋`root`，後備 `is_ranged` `15%` 無 `root`）；新 `blade_bounce`（`3.6x`、3 跳 `90/36/14.4`、可 PARRY）。
+  5. 腐化狼 `enemy_wolf`：`wolf_pounce` 命中 `is_caster` 追加 `2.0s root` + `30%` 當前 HP 真傷；被動 `×1.8` 涵蓋 `is_caster` 不疊乘；雙模式 `basic_claw`/`wolf_cleave` 50/50（`1.2m >=2` 敵）。
+  6. 聖焰法師 `ally_holy_mage`：`holy_flame_beam_v34` 對齊新版 `death_curse`；新 `holy_beacon`（獨立護盾槽 `10% maxHP + 30`，`4.0s`，`r=8.0m`）；新 `flame_blast`（`r=2.0m`、`30` 傷、擊退 `2.0m`、`80%→0%` 線性緩速 `2.0s`，`is_flanker`/`is_boss`/玩家免疫）。
+- CSV Telemetry v1.1 新增 6 欄（`result` 末尾）：`root_applied_total`、`true_dmg_total`、`shield_throw_hits`、`shield_leap_hits`、`blade_bounce_casts`、`holy_beacon_absorb_total`（`mage_tank_melt_sec` 改標參考）。
+- 驗收腳本與實測：`check_sp_rework_v34.gd` **35/35 PASS**、`check_spitter_02.gd` **44/44 PASS**、`check_form_human_01.gd` **125/125 PASS**、3 項基本回歸 **3/3 PASS (exit 0)**。
+- 對戰矩陣（40s 上限）：第 4 組刺客 vs 術士 **5/5 勝（達標）**、第 5 組狼 vs 聖焰法師 **4/5 勝（達標）**；其餘含盾兵對戰因 M1~M3 下修與固定 18.0 盾擊波後戰鬥超過 40s～60s 未分勝負（待後續決定是否拉長模擬上限或調整數值）。

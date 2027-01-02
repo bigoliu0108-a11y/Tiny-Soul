@@ -1,0 +1,147 @@
+Tiny Soul — 特種兵統一改版定稿 v3.4（已整合 Rev R2 + Grok 三輪意見）
+狀態：定案（零阻斷項，可直接交接給實作 agent / Antigravity）
+靜態換算基準：ally_spearman.max_hp = 360.0（各 .tres 內 mult 為靜態快照倍率）
+適用鏡像：人類盾兵／刺客／聖焰法師的改動自動同步至敵方鏡像單位（enemy_human_*）
+
+========================================================================
+零、硬規則（實作前必守）
+========================================================================
+- 新特效一律用純 Sprite3D 序列幀，美術還沒交件前先借用現有素材，禁止用 Mesh。
+- DoT 一律走 StatusManager 的 _on_dot_tick。
+- 不手動改 .translation、不動 weapon_katana.gd、不動 QA-FIX-01 和 WOLF-02 的核心。
+
+========================================================================
+一、通用底層新規範
+========================================================================
+1. 新增兩個標籤（scripts/ai/unit_data.gd，保留既有 prefer_backline 不動）
+   - @export var is_flanker: bool = false
+     僅 ally_assassin（含鏡像 enemy_human_assassin）與 enemy_wolf 為 true（ally_cavalry 維持 false）。
+   - @export var is_caster: bool = false
+     僅 enemy_mage 與 ally_holy_mage（含鏡像 enemy_human_holy_mage）為 true
+     （ai_unit.gd 原辨識法師／術士之輔助函式收斂改讀此標籤，不綁定舊行號）。
+
+2. 新增控場狀態 "root"（定身，比照 time_stasis 範本註冊於 status_manager.gd）
+   - STATUS_DEFS["root"] = {"duration": 2.0, "tick_damage": 0.0, "tick_heal": 0.0, "is_negative": true}
+   - 加入 status_manager.gd 行動鎖定判斷與 ai_unit.gd 硬控中斷清單（首次掛上立刻中斷當前動作與進行中 Hitbox）。
+   - 無衰減／無遞減（不進 StunComponent、不吃 4.0s 暈眩免疫與 8.0s 冰控遞減）。
+   - 效果：持續時間內不可移動、不可普攻、不可施放技能。
+   - 盾兵互動（v3.2 定案）：被 root 定身時，強制放下已舉起之盾牌（中斷 raise_shield_v2 / raise_shield，吃滿全部傷害，且不觸發人類盾兵自然結束盾擊波）。
+   - 重複施加／引導刷新：一般重複採 max(剩餘時間, 2.0s)，不疊加延長；於 death_curse／holy_flame_beam 6.0s 引導期間改為靜默刷新（max(rem, 1.0s)，不重觸發硬控中斷事件與鎖鏈重建）。
+   - 免疫與破霸體：is_boss == true 免疫 root；可強制打斷腐化狼 wolf_pounce 全程霸體（前搖斷 1.0s CD、滯空斷 6.0s CD，滯空被斷立刻落回地面不懸空凍結）與刺客突襲動作。
+   - 視覺區隔：腳底紫金鎖鏈／定身環（不用頭頂黃色暈眩條）。
+
+3. 三角剋制統一規則
+   - 盾兵 剋 is_flanker（刺客／腐化狼）
+   - 刺客與腐化狼 剋 is_caster（腐化術士／聖焰法師）
+   - 腐化術士與聖焰法師 剋 is_tank（盾兵）
+   - 被剋制反制技命中一律吃：root 定身 2.0s ＋ 目標當前生命 30% 真實傷害（無視一般減傷、舉盾減傷與護盾吸收，直扣 HP；若未來具標籤之 is_boss 僅免疫 root 仍吃 30% 真傷）。
+   - 真傷鎖血與歸屬（v3.3 補齊）：所有真傷（含 30% 反制真傷與刺客後備 15% 真傷）皆「遵守 battle_frenzy 1 HP 鎖血」；傷害與擊殺歸屬一律算在「施放者」身上。
+   - 防誤報備註：聖焰法師 holy_beacon 護盾擋不住 30% 真傷（此為刻意設計，非 bug）。
+
+4. 引導技打斷條件與併修舊 bug（v3.2 補齊）
+   - 保留主角打斷規則：主角重擊／技能立即打斷 death_curse／holy_flame_beam；主角普攻累計 >= 15% maxHP（45）打斷。
+   - 騎兵／刺兵例外（v3.2 修正）：騎兵衝鋒與刺兵衝鋒附帶之暈眩／0.4s 打斷與一般擊退「不打斷」索命咒與聖焰光束。
+   - 護盾全吸收打斷判定：對刺客／狼打斷條件，護盾全額吸收（扣血 0、扣盾 > 0）仍視為「有效命中」並立即打斷引導。
+   - 併修 v3 驗出之 3 個舊打斷 bug：大小寫比對錯誤、騎兵暈眩誤斷、長槍擊退誤斷。
+
+========================================================================
+二、六隻特種兵改版明細
+========================================================================
+
+[1] 人類盾兵（ally_shield, base_damage=15.0；鏡像 enemy_human_shield 同步）
+- M1 shield_quick_swing：8% 槍兵 HP = 28.8（mult: 3.6 → 1.92）
+- M2 shield_cleave_270：單下 6% = 21.6，3 段全中 64.8（mult: 3.2 → 1.44）
+- M3 shield_heavy_slam：20% = 72.0（mult: 7.2 → 4.80）
+- raise_shield_v2 盾擊波：純固定 5% = 18.0（wave_base_mult=0.0、wave_absorb_ratio=0.0、wave_min_dmg=wave_max_dmg=18.0，移除承傷轉化計算，置於全局增傷乘算外）
+- 新技能 shield_throw（盾牌投擲）：
+  * 目標：敵對 is_flanker；最高優先（立刻中斷舉盾／M1~M3 插隊，不進也不受限於 2.5s 共用鎖）。
+  * 參數：cd=7.0（起手起算）、min_range=0.5、max_range=8.5、windup=0.35、recovery=0.30、total=0.65、proj_speed=18.0、proj_radius=0.45、max_dist=10.5（單段飛行上限）、黃色可 PARRY（allow_parry=true）。
+  * 連鎖：最多 3 名敵對 is_flanker、不重複彈同一隻、連鎖半徑 5.0m，每跳各自以「該目標自己的當前血量」計算 30% 真傷（遵守鎖血、歸屬施放者）＋ 2.0s root 定身（滿血刺客 162／滿血狼 81）。
+  * 穿透／防呆／閃避：穿過所有非目標（含 is_tank）；等速輕追蹤 homing 鎖目標；遵守 PARRY-PROJ-01（主角在路徑上 PARRY 成功，飛盾碎裂取消效果、不跨距硬直盾兵）；任意段飛行途中目標死亡即刻回收飛盾並恢復手持盾牌視覺；刺客 shadow_dodge 不可閃避此招。
+
+[2] 腐化盾兵（enemy_shield, base_damage=16.0）
+- M1 shield_quick_swing：8% 槍兵 HP = 28.8（mult: 3.375 → 1.80）
+- M2 shield_cleave_270：單下 6% = 21.6，3 段全中 64.8（mult: 3.0 → 1.35）
+- M3 shield_heavy_slam：20% = 72.0（mult: 6.75 → 4.50）
+- 保留 raise_shield（疊層不影響 shield_leap；但被 root 定身時強制放下盾）與 shield_slam（mult=2.0, 32 傷）。
+- 新技能 shield_leap（躍擊）：
+  * 目標：敵對 is_flanker；最高優先（立刻中斷當前動作插隊，不進也不受限於 2.5s 共用鎖，優於 shield_slam）。
+  * 參數：cd=7.0（起手起算）、min_range=0.5、max_range=7.0、windup=0.15（超快突襲反制技）、recovery=0.30、leap_speed=16.0（滯空 clamp(dist/16.0, 0.10, 0.44)）、arc_height=2.2、黃色可 PARRY（被近戰 PARRY 吃 1.2s 硬直並取消該圈 AOE）。
+  * 落地 AOE：半徑 2.1m，僅對圈內敵對 is_flanker 造成 30% 當前生命真傷（遵守鎖血、歸屬施放者）＋ 2.0s root 定身；滯空不穿牆（撞牆提前落地並於受阻點放 AOE）、無霸體；目標起跳後死亡仍躍向最後座標放 AOE；刺客 shadow_dodge 不可閃避此招。
+
+[3] 腐化術士（enemy_mage, max_hp=300, is_caster=true）
+- 泥沼 corrupt_mire：
+  * 全域移除「禁止位移技／起跳」限制（_is_mire_locked() / is_movement_skill_locked() 一律回傳 false，含騎兵／狼／盾兵全統一）。
+  * 區內與離圈 2.0s 殘留統一套用 AI 移速 -40%、攻速 -30%（取最強不疊加；主角與 Boss 不變）。
+- 索命咒 death_curse（v3.2 確認方向轉向：壓血＋強控，作廢 v3 15s 融到死上限）：
+  * 目標與射程：最高優先鎖定 is_tank && !is_boss 單體（互斥鎖），cast_range=8.5m、break_range=10.0m。
+  * 節奏與傷害：CD=8.0s（結束起算）、引導上限 6.0s（12 跳，每 0.5s 跳 4% maxHP；無破甲 48% / 含破甲 +25% 為 60%，對 1380 HP 盾兵上限約 828 傷）。
+  * 控制與收尾：移除原本 80% 緩速，改為套用 root 定身（引導期間靜默刷新，盾兵強制放下盾）；自然結束（滿 6.0s）與所有打斷路徑（允許之硬控、刺客／狼有效命中［含護盾全吸］、主角重擊/技能或普攻累傷 >=45、超距 10m、術士死亡），一律留給該坦克目標延續 2.0s root（max(rem, 2.0s)）＋ 固定 2.0s corrupt_armor_break。
+  * 驗收門檻變更：mage_tank_melt_sec 改標參考（允許 N/A），主驗收改看下方量化對戰門檻。
+
+[4] 刺客（ally_assassin, max_hp=540, is_flanker=true；鏡像 enemy_human_assassin 同步）
+- 普攻（v3.2 調回）：維持 base_damage = 25.0（原值，CD=1.0s，不改為 36.0）。
+- 被動 shadow_dodge：維持 30% 閃避一般攻擊；明確不可閃避 shield_throw／shield_leap。
+- 突襲 ambush（v3.2 新增後備目標）：
+  * 改為直線突擊（max_range=8.5m、dash_speed=18.0 m/s、穿兵不穿牆、保留開局潛行待機）、windup=0.25s、CD=7.0s（起手起算）、黃色可 PARRY。
+  * 目標優先序：
+    1) 優先敵對 is_caster（術士／聖焰法師）：命中造成 2.0s root ＋ 純 30% 當前生命真傷（不疊普攻；遵守鎖血、歸屬施放者；滿血術士 90.0／聖焰法師 126.0）。
+    2) 後備（無敵對 is_caster 時）：改突襲敵對非主角 is_ranged（弓兵／植物），效果減半 → 純 15% 當前生命真傷（遵守鎖血、歸屬施放者）、無 root 定身。
+- 新技能 blade_bounce（刀刃彈跳）：
+  * 近戰瞬間連鎖、施放距離 1.8m、連鎖半徑 4.0m（多目標採距離最近）、排除無敵／不可選取、windup=0.25s、CD=4.5s、黃色可 PARRY。
+  * 傷害倍率（依 base_damage=25.0 同步更新）：主目標 25% 槍兵 max_hp = 90.0（mult = 3.6×），共命中 3 名不重複目標、每次遞減 60%（保留 40%）→ 90.0 / 36.0 / 14.4。
+  * 主角互動：敵方刺客 blade_bounce 可命中主角；任一跳被格擋／PARRY（含主角 PARRY）擋住即終止後續連鎖。
+- 優先序：ambush > blade_bounce > 普攻。
+
+[5] 腐化狼（enemy_wolf, max_hp=270, base_damage=19.0, is_flanker=true）
+- 飛撲 wolf_pounce：
+  * 目標優先級：is_caster > is_ranged（仍排除主角）。
+  * 新增：若命中 is_caster，追加 2.0s root ＋ 扣直傷前之目標當前生命 30% 真傷（遵守鎖血、歸屬施放者；僅對法師／術士有效；滿血術士合計 75.24 + 90.0 = 165.24／聖焰法師合計 75.24 + 126.0 = 201.24）。
+- 被動「獵殺遠程增傷 ×1.8」：覆蓋 is_caster ＋ is_ranged（兩標籤重疊僅乘一次 ×1.8，不疊乘）。
+- 雙模式攻擊：
+  * Mode 1 basic_claw：單體普攻（0.6× = 11.4／遠程或法師 20.52）。
+  * Mode 2 wolf_cleave：順劈斬（傷害同普攻 11.4／遠程或法師 20.52、無獨立 CD、1.2m 內 >=2 敵時與 Mode 1 採 50/50 權重選招、前方 180° 扇形半徑 1.2m、最多隨機 2 目標、黃色可格擋；吃 ×1.8 與 3% 噬血上限 2 人次，單人格擋不影響第 2 人結算）。
+
+[6] 聖焰法師（ally_holy_mage, max_hp=420, is_caster=true；鏡像 enemy_human_holy_mage 同步）
+- holy_flame_beam：保留聖焰光束美術，邏輯完全對齊新版 death_curse（鎖 is_tank && !is_boss、互斥鎖、cast=8.5m / break=10.0m、上限 6.0s 12 跳每 0.5s 4% maxHP、CD=8.0s 結束起算、移除緩速改 root 靜默刷新、自然結束／被打斷留給坦克目標 2.0s root ＋ 複用 corrupt_armor_break 固定 2.0s、護盾全吸算有效命中打斷、排除騎兵／刺兵暈眩誤斷並保留主角打斷規則）。
+- 新技能 holy_beacon（聖火信標）：半徑 8.0m 友軍（排除玩家／首領），賦予受盾友軍自身 10% max_hp + 30 護盾（獨立護盾槽，不覆蓋 magic_spring_shield；擋不住 30% 真傷為刻意設計）、4.0s 消失、CD=8.0s、取最強／刷新不疊加。
+- 新技能 flame_blast（火焰衝擊）：半徑 2.0m 敵人，30 傷 ＋ 擊退 2.0m ＋ 2.0s 緩速（80% → 0% 線性遞減）；對 is_flanker、is_boss、玩家完全無效；CD=8.0s。
+- 優先序：不中斷引導中光束；非引導期間依序為 holy_flame_beam > flame_blast（2.0m 內有非免疫敵）> holy_beacon。
+
+========================================================================
+三、驗收腳本、量化驗收門檻與 CSV Telemetry（v3.4 定案）
+========================================================================
+1. 驗收腳本更新：
+   - check_shield_01.gd、check_shield_02.gd
+   - check_mage_01.gd、check_mage_03.gd、check_mage_04.gd（含 3 個舊打斷 bug 回歸驗證）
+   - check_cavalry_02.gd、check_form_human_01.gd
+   - check_parry_proj_01.gd（含新增黃色可格擋技能與飛盾攔截）
+   - 新增刺客／狼／聖焰法師基礎斷言測試
+
+2. 量化對戰驗收門檻（v3.4 修訂）：
+   - 對戰陣容：沿用現行矩陣，每邊 5 槍 + 2 弓 + 1 隻特種兵。
+   - 盾兵 vs 騎兵（5 場）：我方盾兵贏 3 場
+   - 盾兵 vs 刺客（5 場）：我方盾兵贏 5 場
+   - 盾兵 vs 術士（5 場）：我方盾兵贏 0 場（術士側全勝）
+   - 刺客 vs 腐化術士（5 場）：刺客側至少 4 勝
+   - 腐化狼 vs 聖焰法師（我方）（5 場）：狼側至少 4 勝
+   - 腐化盾兵 vs 刺客（我方）（5 場）：腐化盾兵側至少 4 勝
+   - 純鏡像對戰（40 場）：我方 16–24 勝
+
+3. CSV Telemetry 新增 6 欄（v3.3 規定位置與格式）：
+   - 格式與位置：依 v1.1 扁平三欄格式，加在 result 區塊最後面，沒資料時填 0。
+   - 新增欄位：
+     * result,root_applied_total,<值或0>
+     * result,true_dmg_total,<值或0>
+     * result,shield_throw_hits,<值或0>
+     * result,shield_leap_hits,<值或0>
+     * result,blade_bounce_casts,<值或0>
+     * result,holy_beacon_absorb_total,<值或0>
+   - （mage_tank_melt_sec 保留欄位但改標參考／允許 N/A）
+
+========================================================================
+四、文件同步清單（每次 push 必同步）
+========================================================================
+- STATUS.md：新增本輪改版條目，狀態標為「待簽核」。
+- Tiny_Soul企畫書v1.txt：同步更新第 6.1 節數值與技能表，並於文末同步區塊補記本版變更。
+- docs/balance/BALANCE_CURRENT.md：更新 6 隻特種兵現行數值與技能規格摘要。
